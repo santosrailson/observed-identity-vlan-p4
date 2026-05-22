@@ -241,22 +241,6 @@ preventing Stage B accounting (Stage C), and epoch rotation bumping the
 
 ---
 
-## Roadmap (mestrado-defendable contributions, ordered by effort)
-
-1. Quantify E1–E4 under different traffic mixes and write up. **Required.**
-2. Move Stage C trigger fully into P4 (no controller in the reaction path).
-   Add an explicit comparison: controller-driven CoA vs. in-DP register flip.
-3. Add a multi-switch topology with two BMv2 switches and a trunk; verify
-   identity continuity across the trunk.
-4. Replace the synthetic priors in `synth_training_data()` with a captured
-   trace (CICIDS, IoT-23) and report classifier accuracy in that regime.
-5. Port to Tofino (real hardware) and report resource usage (stages, SRAM,
-   TCAM, register width).
-
-Items 1–3 are a tight mestrado scope. Items 4–5 push toward doctorate territory.
-
----
-
 ## References worth reading before submitting anything
 
 - Hauser et al., **P4sec** (IEEE Access 2023) — 802.1X / MACsec / IPsec in P4
