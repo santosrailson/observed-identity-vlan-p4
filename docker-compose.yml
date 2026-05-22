@@ -1,0 +1,12 @@
+services:
+  p4-lab:
+    image: p4lang/behavioral-model:latest
+    container_name: p4-colorless-poc
+    platform: linux/amd64
+    privileged: true
+    tty: true
+    stdin_open: true
+    volumes:
+      - .:/root/colorless_poc
+    working_dir: /root/colorless_poc
+    entrypoint: ["sleep", "infinity"]
