@@ -34,6 +34,9 @@ documentam as extensões implementadas sobre o PoC original:
 - **Resiliência** — Controlador autônomo com eleição Bully, heartbeat UDP,
   rotação de epoch em duas fases e state dump para nós que (re)entram
   (`ctrl_node.py`, `config_s{1,2,3}.json`).
+- **Autenticação do anel** — HMAC-SHA256 com anti-replay por timestamp em
+  todas as mensagens TCP e UDP do anel de controle; subchave isolada do
+  master key; mTLS documentado como caminho de produção (§14.11).
 
 Essas extensões coexistem com o projeto original: `colorless.p4` e `topo.py` na
 raiz permanecem intactos. O pipeline estendido reside em `p4src/colorless.p4`.
@@ -2176,6 +2179,157 @@ python3 experiments_d1.py e12-reentry --timeout 20
 Arquivos originais **não modificados:** `colorless.p4` (raiz), `topo.py`,
 `experiments.py`, `admission.py`, `device_registry.py`, `registrar.py`.
 
+### 14.11 Autenticação do anel de controle (HMAC-SHA256)
+
+#### 14.11.1 Motivação
+
+Sem autenticação, qualquer processo com acesso à porta TCP 929x pode injetar
+mensagens no anel de controle — por exemplo, um `epoch_commit` forjado que
+avança o epoch de todos os switches sem que o Global tenha iniciado a rotação,
+ou um `quarantine` que isola um dispositivo legítimo. O anel opera em loopback
+no laboratório, mas a dissertação identifica a ausência de autenticação como
+limitação P12 (Capítulo 11).
+
+A solução implementada usa **HMAC-SHA256** com proteção anti-replay por
+timestamp. É suficiente para o lab e documentada honestamente como alternativa
+inferior ao mTLS para produção.
+
+#### 14.11.2 Derivação de subchave
+
+O master key já existe em `secrets.json` (usado para HMAC dos tokens de
+identidade). Para isolar os dois caminhos criptográficos, uma subchave
+dedicada ao anel é derivada:
+
+```python
+ring_key = HMAC-SHA256(master_key, b"colorless-ctrl-ring-v1")
+```
+
+A derivação garante que comprometer uma mensagem do anel não fornece
+informação sobre tokens de identidade, e vice-versa. Ambos os paths
+compartilham o mesmo material de chave raiz, mas as funções HMAC são
+independentes.
+
+#### 14.11.3 Formato da mensagem assinada
+
+Cada mensagem JSON enviada pelo anel recebe dois campos extras antes do envio:
+
+| Campo | Tipo | Conteúdo |
+|-------|------|----------|
+| `timestamp` | float (segundos Unix) | Momento do envio — faz parte do dado assinado |
+| `sig` | string hex (64 chars) | HMAC-SHA256 sobre a forma canônica |
+
+**Forma canônica:** JSON com chaves em ordem alfabética, sem whitespace,
+incluindo todos os campos exceto `sig`. Exemplo:
+
+```python
+# Mensagem original
+msg = {"type": "ELECTION", "from": 1}
+
+# Após sign_message(msg, ring_key):
+{
+  "type":      "ELECTION",
+  "from":      1,
+  "timestamp": 1716581234.567,
+  "sig":       "a3f8c2...64-char-hex..."
+}
+
+# Forma canônica usada no HMAC:
+# '{"from":1,"timestamp":1716581234.567,"type":"ELECTION"}'
+```
+
+O `timestamp` é incluído na forma canônica — alterá-lo invalida a assinatura,
+o que impede que um adversário manipule a janela anti-replay sem conhecer a
+chave.
+
+#### 14.11.4 Janela anti-replay (30 segundos)
+
+O receptor verifica:
+
+```python
+HMAC_WINDOW_S = 30
+
+age = time.time() - msg["timestamp"]
+if age > HMAC_WINDOW_S or age < -5.0:
+    # rejeita — timestamp expirado ou do futuro (tolerância de 5 s para
+    # pequeno skew de relógio entre processos)
+    return False
+```
+
+A janela de 30 s é conservadora: o heartbeat tem intervalo de 2 s e o
+timeout de eleição é 3 s. Uma mensagem legítima nunca chega com mais de
+5–10 s de atraso no ambiente do laboratório.
+
+#### 14.11.5 Verificação e rejeição silenciosa
+
+O `ControlServer._handle` verifica toda mensagem TCP antes de despachar:
+
+```python
+if not verify_message(msg, self._node._ring_key):
+    self._node.log.warning(
+        "dropped message from %s: invalid HMAC or stale timestamp "
+        "(type=%s ts=%s)", peer, msg.get("type"), msg.get("timestamp"))
+    return   # fecha a conexão, não propaga exceção
+```
+
+A conexão é encerrada mas não derrubar o servidor — o peer pode tentar
+novamente. Mensagens inválidas são logadas em nível `WARNING` para facilitar
+diagnóstico sem expor detalhes ao possível adversário.
+
+O `HeartbeatReceiver` aplica a mesma lógica ao UDP:
+
+```python
+if verify_message(msg, key):
+    self.refresh()          # atualiza last_hb, evita eleição desnecessária
+else:
+    log.warning("dropped heartbeat from %s ...", addr)
+    # last_hb NÃO é atualizado — heartbeat forjado não impede detecção de falha
+```
+
+Este último ponto é sutil: um adversário que injeta heartbeats falsos
+**não consegue mascarar a falha real do Global** porque a verificação falha
+e `last_hb` não é atualizado.
+
+#### 14.11.6 Cobertura dos vetores de ataque
+
+| Ataque | Mecanismo | Resultado |
+|--------|-----------|-----------|
+| Injeção de `epoch_commit` forjado | HMAC inválido (sem a ring_key) | Rejeitado no `_handle` |
+| Replay de `quarantine` legítimo | Timestamp expirado (> 30 s) | Rejeitado na janela anti-replay |
+| Adulteração do campo `from` | HMAC inválido (canonical form mudou) | Rejeitado no `_handle` |
+| Heartbeat forjado para mascarar falha | HMAC inválido | `last_hb` não atualizado; eleição ocorre normalmente |
+| Manipulação do timestamp (avanço) | HMAC inválido (ts faz parte do canonical) | Rejeitado |
+
+#### 14.11.7 Limitação honesta: autenticação de grupo, não por-par
+
+O HMAC com chave compartilhada autentica que **algum nó do anel** assinou a
+mensagem, não *qual* nó específico. Se o nó s1 for comprometido, ele pode
+assinar mensagens com a `ring_key` e elas serão aceitas por s2 e s3.
+
+Em produção, **mTLS** (Mutual TLS) é o mecanismo correto:
+
+- Cada nó tem seu próprio certificado X.509 emitido por uma CA interna.
+- `ssl.SSLContext` com `CERT_REQUIRED` autentica o par pelo certificado,
+  não por uma chave compartilhada.
+- TLS 1.3 garante confidencialidade e anti-replay por sessão (chaves
+  efêmeras com forward secrecy).
+
+A substituição do HMAC por mTLS **não altera nenhuma linha da lógica de
+negócio** do `ctrl_node.py` — apenas as funções `send_tcp_message` e
+`ControlServer.run` precisam de `ssl.wrap_socket`. O capítulo de decisões
+arquiteturais (`docs/D1_D2_design.md`, seção "Control-ring authentication")
+documenta o procedimento completo de geração de certificados e exemplo de
+código.
+
+```
+HMAC (implementado)          mTLS (produção)
+─────────────────────        ─────────────────────────────
+Integridade: ✓               Integridade: ✓
+Anti-replay: ✓               Anti-replay: ✓ (por sessão TLS)
+Confidencialidade: ✗         Confidencialidade: ✓
+Autenticação por-par: ✗      Autenticação por-par: ✓
+Infra necessária: nenhuma    Infra necessária: CA + PEM files
+```
+
 ### Glossário do Capítulo 14
 
 | Sigla/Termo | Significado |
@@ -2187,6 +2341,11 @@ Arquivos originais **não modificados:** `colorless.p4` (raiz), `topo.py`,
 | state_dump | snapshot completo de estado enviado a nó novo |
 | two-phase commit | protocolo de confirmação em duas fases |
 | ctrl_node | processo único por switch que combina Global e Local |
+| ring_key | subchave HMAC derivada do master_key para o anel de controle |
+| sign_message | função que adiciona `timestamp` e `sig` a uma mensagem JSON |
+| verify_message | função que verifica HMAC e janela de timestamp anti-replay |
+| mTLS | Mutual TLS — autenticação por certificado X.509 nos dois lados da conexão |
+| HMAC_WINDOW_S | janela máxima de aceitação de mensagens (30 s); proteção anti-replay |
 
 ---
 
@@ -2221,7 +2380,9 @@ complementares:
   controlador assuma o papel de Global em < 9 s após falha do líder. A rotação
   de epoch em duas fases e o protocolo de state_dump eliminam as janelas de
   inconsistência que afetariam tráfego autenticado durante eventos de
-  manutenção.
+  manutenção. O anel de controle passou a ter autenticação HMAC-SHA256 com
+  anti-replay por timestamp (§14.11), fechando a sugestão P12 do Capítulo 11
+  e documentando mTLS como caminho de produção.
 
 **Treze sugestões de pesquisa**
 
