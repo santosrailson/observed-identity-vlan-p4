@@ -758,6 +758,12 @@ def main(argv=None):
     p_watch.add_argument("--retrain-every", type=float, default=20.0)
     p_watch.add_argument("--max-depth", type=int, default=4)
 
+    # D2: register-based digest polling
+    p_dp = sub.add_parser("digest-poll",
+                          help="D2: poll feature-ready digests, retrain RF")
+    p_dp.add_argument("--interval", type=float, default=2.0)
+    p_dp.add_argument("--max-identity", type=int, default=64)
+
     args = p.parse_args(argv)
 
     if args.command == "show":
@@ -795,7 +801,145 @@ def main(argv=None):
     if args.command == "watch":
         cmd_watch(args)
         return 0
+    if args.command == "digest-poll":
+        cmd_digest_poll(args)
+        return 0
     return 1
+
+
+# --------------------------------------------------------------------------- #
+#  D2: Feature digest handler
+# --------------------------------------------------------------------------- #
+
+def handle_feature_digest(thrift_port: int = THRIFT_PORT,
+                           max_identity: int = 64) -> List[Tuple[int, str]]:
+    """Poll digest_pending registers, retrain RF, reinstall classifier.
+
+    This function replaces the polling loop in cmd_watch for D2-enabled
+    deployments.  The data plane sets digest_pending[id] = 1 when an
+    identity's temporal window first closes (features_ready 0→1 transition).
+    We read the flag, snapshot the counters, retrain, push the new tree and
+    thresholds back into the data plane, then clear the flag.
+
+    Design note: P4v16 v1model provides a digest() primitive that pushes
+    notifications to the controller via the BMv2 learning Thrift API.  This
+    implementation uses a register-based polling approach for compatibility
+    with the existing Thrift-only control plane.  A full digest() deployment
+    would use bm_learning_get_digest() and avoid the polling overhead.
+
+    Returns list of (identity_id, action) pairs for logging.
+    """
+    try:
+        from ml.rf_trainer import TemporalRFTrainer
+    except ImportError:
+        raise SystemExit("ml package not found — run from project root")
+
+    inventory = load_inventory()
+    id_to_class = {d["identity_id"]: d.get("intended_class", "unknown")
+                   for d in inventory["devices"].values()}
+
+    # Read digest_pending flags
+    cmds = [f"register_read digest_pending {i}" for i in range(max_identity)]
+    out, _ = run_cli(cmds, thrift_port=thrift_port, quiet=True)
+
+    pending_ids = []
+    for line in out.splitlines():
+        if "digest_pending[" in line and "=" in line:
+            try:
+                idx_str = line.split("[")[1].split("]")[0]
+                val_str = line.split("=")[-1].strip()
+                if int(val_str) == 1:
+                    pending_ids.append(int(idx_str))
+            except (ValueError, IndexError):
+                pass
+
+    if not pending_ids:
+        return []
+
+    # Snapshot feature counters for pending identities
+    snap = read_feature_registers(thrift_port=thrift_port,
+                                   max_identity=max_identity)
+
+    # Enrich snapshot with temporal data from registers
+    for ident in pending_ids:
+        elapsed_cmds = [
+            f"register_read first_seen   {ident}",
+            f"register_read window_count {ident}",
+        ]
+        t_out, _ = run_cli(elapsed_cmds, thrift_port=thrift_port, quiet=True)
+        if ident not in snap:
+            snap[ident] = {"pkts": 0, "bytes": 0, "syn": 0, "fanout": 0}
+        for line in t_out.splitlines():
+            if "first_seen[" in line and "=" in line:
+                try:
+                    snap[ident]["first_seen"] = int(
+                        line.split("=")[-1].strip())
+                except (ValueError, IndexError):
+                    pass
+            if "window_count[" in line and "=" in line:
+                try:
+                    snap[ident]["window_count"] = int(
+                        line.split("=")[-1].strip())
+                except (ValueError, IndexError):
+                    pass
+
+    # Convert to trainer format
+    trainer_snap = {}
+    for ident, c in snap.items():
+        if ident not in pending_ids:
+            continue
+        trainer_snap[ident] = {
+            "pkts":        c.get("pkts",   0),
+            "bytes_total": c.get("bytes",  0),
+            "syn_total":   c.get("syn",    0),
+            "fanout":      c.get("fanout", 0),
+            "elapsed_us":  c.get("first_seen", 60_000_000),
+            "window_count": c.get("window_count", 0),
+            "elapsed_since_quarantine_check": 0,
+            "window_completions": 1,
+        }
+
+    # Bootstrapped trainer
+    trainer = TemporalRFTrainer.bootstrap()
+    result  = trainer.update(trainer_snap, id_to_class)
+
+    actions: List[Tuple[int, str]] = []
+    if result:
+        leaves     = result["leaves"]
+        thresholds = result["thresholds"]
+        cmds  = build_behavior_commands(leaves)
+        cmds += [
+            f"register_write threshold_fanout 0 {thresholds['threshold_fanout']}",
+            f"register_write threshold_syn    0 {thresholds['threshold_syn']}",
+        ]
+        run_cli(cmds, thrift_port=thrift_port)
+        for ident in pending_ids:
+            actions.append((ident, f"rf_v{result['version']}_updated"))
+
+    # Clear processed flags
+    reset_cmds = [f"register_write digest_pending {i} 0"
+                  for i in pending_ids]
+    run_cli(reset_cmds, thrift_port=thrift_port)
+
+    return actions
+
+
+def cmd_digest_poll(args):
+    """Continuously poll for D2 feature digests and react."""
+    print(f"[digest-poll] polling every {args.interval}s")
+    while True:
+        try:
+            actions = handle_feature_digest(thrift_port=args.thrift_port,
+                                             max_identity=args.max_identity)
+            ts = time.strftime("%H:%M:%S")
+            for ident, action in actions:
+                print(f"[{ts}] D2 digest id={ident} action={action}")
+        except KeyboardInterrupt:
+            print("\n[digest-poll] bye")
+            return
+        except Exception as e:
+            print(f"[digest-poll] error: {e}")
+        time.sleep(args.interval)
 
 
 if __name__ == "__main__":

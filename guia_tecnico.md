@@ -24,6 +24,20 @@ P4sec, P4-MACsec, Poise, P4Ward, Planter/IIsy/pForest e o survey de Mazloum et a
 (2022). O último capítulo traduz as lacunas identificadas nesses trabalhos em
 sugestões concretas de tese e dissertação.
 
+**Extensões D1, D2 e Resiliência (adicionadas em 2025):** Os Capítulos 12, 13 e 14
+documentam as extensões implementadas sobre o PoC original:
+- **D2** — ML in-network com janela temporal: registradores de tempo, Random Forest
+  com 13 features, quarentena autônoma no plano de dados sem round trip ao controlador
+  (`p4src/colorless.p4`, `ml/rf_trainer.py`).
+- **D1** — Federação multi-switch com VXLAN: três switches BMv2 em anel, VTEPs,
+  identidade preservada dentro do envelope VXLAN (`topology_d1.py`).
+- **Resiliência** — Controlador autônomo com eleição Bully, heartbeat UDP,
+  rotação de epoch em duas fases e state dump para nós que (re)entram
+  (`ctrl_node.py`, `config_s{1,2,3}.json`).
+
+Essas extensões coexistem com o projeto original: `colorless.p4` e `topo.py` na
+raiz permanecem intactos. O pipeline estendido reside em `p4src/colorless.p4`.
+
 ---
 
 ## Capítulo 1 — Fundamentos de Redes Locais
@@ -1017,22 +1031,32 @@ Com quarentena autônoma (Estágio C):
 Isso é relevante para ataques de curta duração (DDoS em rajadas, port scans rápidos)
 onde milissegundos importam.
 
-### 8.4 Limitação e extensão proposta
+### 8.4 Extensão implementada — D2: quarentena autônoma no plano de dados
 
-O **watch loop** ainda reside no controlador (software). Uma extensão natural —
-citada nas limitações do projeto — seria mover a comparação de threshold diretamente
-para o plano de dados P4:
+O **watch loop** do controlador ainda existe para logging e retreinamento do RF,
+mas a decisão de quarentena em tempo real foi **movida para o plano de dados**
+como parte da extensão D2 (Capítulo 12). Após a janela temporal de observação,
+o próprio pipeline P4 compara os contadores com os registradores de threshold:
 
 ```p4
-// Proposta: comparar cnt_fanout com threshold no plano de dados
-if (fanout > threshold_register[meta.identity_id]) {
-    quarantine_state.write(meta.identity_id, 1);
+// Implementado em p4src/colorless.p4
+if (elapsed >= WINDOW_DURATION_US && feat_rdy == 0) {
+    features_ready.write((bit<32>)meta.identity_id, 1);
+    bit<32> thr_fanout; bit<32> thr_syn;
+    threshold_fanout.read(thr_fanout, 0);
+    threshold_syn.read(thr_syn, 0);
+    if (meta.feat_fanout > thr_fanout || meta.feat_syn_total > thr_syn) {
+        // Quarentena sem round trip ao controlador
+        quarantine_state.write((bit<32>)meta.identity_id, 1);
+        set_quarantine_vlan();
+    }
+    digest_pending.write((bit<32>)meta.identity_id, 1); // notifica para retreino
 }
 ```
 
-Isso eliminaria completamente o round trip ao controlador para a reação, tornando
-a latência estritamente limitada pelo tempo de processamento do pacote que ultrapassou
-o threshold.
+Os thresholds (`threshold_fanout`, `threshold_syn`) são registradores graváveis
+pelo controlador — o RF calcula percentis sobre tráfego real e instala os limites
+via `register_write`. Ver Capítulo 12 para o fluxo completo.
 
 ### Glossário do Capítulo 8
 
@@ -1348,53 +1372,39 @@ número de sequência e um bitmap dos últimos N pacotes aceitos.
 
 ---
 
-### P3 — Quarentena autônoma no plano de dados (sem round trip ao controlador)
+### P3 — Quarentena autônoma no plano de dados ✅ *Implementado em D2*
 
-**Lacuna (Limitação 5 do projeto):** o loop `watch` detecta anomalias no controlador
-e depois escreve no registrador `quarantine_state`. O round trip (polling +
-detecção + escrita Thrift) introduz latência de segundos.
+> **Status:** esta proposta foi **implementada** na extensão D2 (ver Capítulo 12).
+> O pipeline `p4src/colorless.p4` compara fanout/SYN com registradores de threshold
+> dentro da janela temporal e aciona `quarantine_state[id] = 1` sem round trip.
+> O controlador é notificado de forma assíncrona via `digest_pending`.
 
-**Proposta:** mover a comparação de threshold diretamente para o pipeline P4:
-
-```p4
-if (cnt_fanout[meta.identity_id] > threshold_register[meta.identity_id]) {
-    quarantine_state.write(meta.identity_id, 1);
-    // notifica controlador via clone/digest para logging
-}
-```
-
-**Questões de pesquisa:**
-- Como configurar thresholds por classe de dispositivo de forma adaptativa?
-- Qual o trade-off entre falsos positivos e latência de reação?
-- Como integrar com o controlador para logging sem criar gargalo?
+**Questões de pesquisa abertas (pós-implementação):**
+- Qual o ganho real de latência vs. watch loop? (Experimento E7 em `experiments_d1.py`)
+- Como adaptar thresholds por classe sem retreinar o RF inteiro?
+- Comportamento em tráfego em rajada que cruza o limite da janela temporal?
 
 **Nível:** Mestrado/Doutorado  
 **Publicação sugerida:** IEEE INFOCOM, USENIX NSDI  
-**Ferramentas:** P4 digest/clone primitives, BMv2, experimentos E3 estendidos
+**Ferramentas:** `p4src/colorless.p4`, `ml/rf_trainer.py`, experimentos E5–E7
 
 ---
 
-### P4 — Continuidade de identidade em topologias multi-switch
+### P4 — Federação de identidade em topologias multi-switch ✅ *Implementado em D1*
 
-**Lacuna (Limitação 6):** o identity shim funciona dentro de um único switch. Em
-redes com múltiplos switches (infraestrutura real), o shim precisa sobreviver ao
-trunking entre switches, e cada switch precisa verificar o token com a mesma
-master_key.
+> **Status:** esta proposta foi **implementada** na extensão D1 (ver Capítulo 13).
+> Três switches BMv2 em anel com VTEPs VXLAN transportam o identity shim intacto
+> entre switches. O `ctrl_node.py` propaga enroll, quarentena e epoch via TCP ring.
+> A master_key reside no controlador; os switches não a expõem (modelo Thrift).
 
-**Proposta:** arquitetura de **federação de identidade multi-switch**:
-1. Um controlador central distribui a master_key para todos os switches via canal
-   seguro (TLS + P4Runtime)
-2. O shim é preservado em troncos inter-switch (sem decapsulaçào/reencapsulação)
-3. Cada switch verifica o token de forma independente
-
-**Questões de pesquisa:**
-- Como distribuir a chave sem expô-la em memória de switches não-confiáveis?
-- O que acontece quando a chave precisa ser rotacionada em múltiplos switches
-  simultaneamente? (problema de consistência distribuída)
+**Questões de pesquisa abertas (pós-implementação):**
+- Como escalar o anel de controle para N > 3 switches sem degradação de eleição?
+- Segurança do canal TCP ring: falta autenticação mútua TLS entre ctrl_nodes.
+- Trade-off de consistência em redes particionadas: Bully vs. Raft/Paxos.
 
 **Nível:** Doutorado  
 **Publicação sugerida:** IEEE/ACM Transactions on Networking, IEEE S&P  
-**Ferramentas:** P4Runtime (gRPC), Mininet multi-switch, protocolo de acordo de chave
+**Ferramentas:** `ctrl_node.py`, `topology_d1.py`, experimentos E8–E12
 
 ---
 
@@ -1533,29 +1543,714 @@ definidas por identidade.
 
 ---
 
+### P11 — Avaliação de precisão do RF temporal: sintético vs. real vs. misto
+
+**Contexto (D2):** o `TemporalRFTrainer` é inicializado com dados sintéticos e
+refinado incrementalmente com snapshots reais dos registradores BMv2. A qualidade
+desse processo não foi mensurada sistematicamente.
+
+**Proposta (Experimento E6 em `experiments_d1.py`):**
+1. Treinar três versões do modelo: 100% sintético, 100% real (tráfego de laboratório),
+   50% sintético + 50% real.
+2. Avaliar precisão, recall e F1 por classe em tráfego real não-visto.
+3. Medir o ponto de cruzamento: a partir de quantas amostras reais o modelo misto
+   supera o sintético puro?
+4. Estudar o efeito do drift: comportamento do modelo após 10 rotações de epoch.
+
+**Nível:** Mestrado  
+**Publicação sugerida:** IEEE GLOBECOM, IEEE LCN, SBRC  
+**Ferramentas:** `ml/rf_trainer.py`, `experiments_d1.py` (E6), Mininet com tráfego real
+
+---
+
+### P12 — Segurança do anel de controle: autenticação mútua TLS entre ctrl_nodes
+
+**Contexto (D1):** o canal TCP do anel de controle (`ctrl_node.py`) não usa
+criptografia. Mensagens `epoch_commit`, `quarantine` e `state_dump` são enviadas
+em texto plano. Um atacante com acesso à rede de controle pode injetar políticas.
+
+**Proposta:**
+1. Substituir TCP puro por TLS 1.3 com certificados por nó (X.509 autoassinados ou
+   via CA interna).
+2. Adicionar autenticação mútua (mTLS): cada ctrl_node verifica o certificado do par.
+3. Medir overhead de latência na propagação de `enroll` e `epoch_commit`
+   com TLS vs. sem TLS.
+4. Discutir rotação de certificados em paralelo com rotação de epoch.
+
+**Nível:** Mestrado  
+**Publicação sugerida:** IEEE S&P (workshop), SBSEG  
+**Ferramentas:** Python `ssl` module, OpenSSL, `ctrl_node.py`, experimentos E9/E11
+
+---
+
+### P13 — Escalabilidade do Bully para N > 3 switches com análise de convergência
+
+**Contexto (D1):** a eleição Bully foi validada com exatamente 3 nós. O algoritmo
+tem complexidade de mensagens O(n²) e tolerância a falhas menor que Raft ou Paxos.
+
+**Proposta:**
+1. Estender `topology_d1.py` para 5 e 7 switches em anel.
+2. Medir tempo de convergência da eleição (de `kill -9` até VICTORY em todos) como
+   função de n.
+3. Simular falhas parciais: dois nós caem simultaneamente — verificar se o nó
+   sobrevivente assume corretamente.
+4. Comparar com uma implementação mínima de Raft (biblioteca `raftlog` ou
+   implementação própria em Python) em termos de tempo de convergência e número
+   de mensagens.
+
+**Questão de pesquisa:** existe um valor de n a partir do qual o overhead do Bully
+torna inviável usar o projeto em redes de campus reais?
+
+**Nível:** Doutorado  
+**Publicação sugerida:** IEEE/ACM Transactions on Networking, IFIP Networking  
+**Ferramentas:** `ctrl_node.py`, Mininet, tcpdump para contagem de mensagens
+
+---
+
+## Capítulo 12 — D2: ML In-Network com Features Temporais
+
+### 12.1 Motivação e arquitetura
+
+O Estágio B original coleta contadores acumulados (pkts, bytes, syn, fanout) e os
+classifica com uma árvore de decisão. Essa abordagem ignora a **dimensão temporal**:
+dois dispositivos com os mesmos totais acumulados mas em janelas de tempo muito
+diferentes têm perfis de risco distintos. Um host que envia 5 000 SYNs em 5 minutos
+é muito mais suspeito do que um que leva 5 horas para os mesmos 5 000 SYNs.
+
+A extensão D2 adiciona:
+
+1. **Janela temporal por identidade** — registradores `first_seen`, `window_count` e
+   `features_ready` no plano de dados.
+2. **Quarentena autônoma** — ao fechar a janela, o switch decide sozinho (sem
+   controlador) se a identidade deve ser quarentenada.
+3. **Random Forest com 13 features** — treinado no controlador com features derivadas
+   e temporais; compilado de volta para a tabela `behavior_classifier` via uma DT
+   sobre as 4 features raw expostas pelo P4.
+4. **Notificação assíncrona** — registrador `digest_pending` sinaliza ao controlador
+   que features novas estão prontas para retreino.
+
+### 12.2 Registradores temporais
+
+```p4
+// p4src/colorless.p4
+const bit<48> WINDOW_DURATION_US = 60_000_000;  // 60 segundos
+
+register<bit<48>>(MAX_IDENTITIES) first_seen;    // ts do 1° pacote
+register<bit<32>>(MAX_IDENTITIES) window_count;  // pacotes na janela
+register<bit<1>>(MAX_IDENTITIES)  features_ready; // 0→1 quando janela fecha
+register<bit<32>>(1) threshold_fanout;           // limiar fanout (gravável)
+register<bit<32>>(1) threshold_syn;              // limiar SYN (gravável)
+register<bit<1>>(MAX_IDENTITIES)  digest_pending; // flag para o controlador
+```
+
+**Nota sobre overflow:** `ingress_global_timestamp` é `bit<48>` em microsegundos
+no BMv2. A subtração `elapsed = current_ts - first_ts` não estoura por ~278 dias.
+Em ASICs com timestamps de 32 bits o overflow ocorre em **2³² µs ≈ 71,6 minutos**
+— o controlador deve resetar `first_seen[id]` antes desse prazo em hardware real.
+
+### 12.3 Lógica de decisão autônoma
+
+Ao final de cada janela temporal (`elapsed >= WINDOW_DURATION_US`), o pipeline P4
+executa o seguinte bloco **sem chamar o controlador**:
+
+```
+1. Marca features_ready[id] = 1 (janela fechou)
+2. Lê threshold_fanout e threshold_syn (instalados pelo RF)
+3. Se feat_fanout > threshold_fanout OR feat_syn_total > threshold_syn:
+       quarantine_state[id] = 1          ← quarentena imediata
+       meta.assigned_vlan = VLAN_999     ← redireciona este pacote
+4. Define digest_pending[id] = 1        ← notifica controlador
+```
+
+O controlador pode sobrescrever a decisão a qualquer momento com
+`register_write quarantine_state id 0`.
+
+### 12.4 TemporalRFTrainer — 13 features
+
+O módulo `ml/rf_trainer.py` implementa o `TemporalRFTrainer`:
+
+| Categoria | Features |
+|-----------|----------|
+| Raw (4) | `pkts`, `bytes_total`, `syn_total`, `fanout` |
+| Derivadas (5) | `bytes_per_pkt`, `syn_ratio`, `fanout_per_pkt`, `bytes_per_sec`, `pkts_per_sec` |
+| Temporais (4) | `elapsed_us`, `window_count`, `elapsed_since_quarantine_check`, `window_completions` |
+
+**Fluxo de treino:**
+
+```
+Snapshots dos registradores BMv2
+         │
+         ▼
+_derive_features(): calcula ratios e taxas (fora do plano de dados)
+         │
+         ▼
+RandomForestClassifier (50 árvores, max_depth=5)
+  treina nos 13 features → prediz classes
+         │
+         ▼
+DecisionTreeClassifier (max_depth=5)
+  treina sobre features RAW (4) usando saídas do RF como pseudo-labels
+         │
+         ▼
+_tree_to_leaves(): serializa folhas como ranges sobre {pkts, bytes, syn, fanout}
+         │
+         ▼
+build_behavior_commands(): instala entradas em behavior_classifier via Thrift
+```
+
+Essa destilação RF→DT preserva a maioria da acurácia do RF (esperado: < 5% de perda
+em F1 macro) enquanto produz apenas comparações de inteiros executáveis no P4.
+
+### 12.5 Cálculo de thresholds por percentil
+
+```python
+# ml/rf_trainer.py — _compute_thresholds()
+legit_mask = np.isin(y, [1, 2, 3, 5])  # pc, iot, printer, accesspoint
+thr_fanout = int(np.percentile(X_legit[:, fanout_col], 95))
+thr_syn    = int(np.percentile(X_legit[:, syn_col],    95))
+```
+
+O 95° percentil do tráfego legítimo vira o limiar de quarentena autônoma.
+Valores acima disso indicam comportamento anômalo estatisticamente raro.
+Os thresholds são instalados via:
+```bash
+register_write threshold_fanout 0 <valor>
+register_write threshold_syn    0 <valor>
+```
+
+### 12.6 Digest register vs. P4 digest()
+
+O BMv2 suporta `digest<T>(receiver_id, data)` que envia structs ao controlador via
+a API Thrift de aprendizado (`bm_learning_get_digest`). Esta implementação usa uma
+abordagem de **registrador + polling** por compatibilidade com o `simple_switch_CLI`
+existente:
+
+| Aspecto | `digest()` nativo | Registrador `digest_pending` |
+|---------|------------------|------------------------------|
+| Push/Pull | Push (assíncrono) | Pull (polling a cada 2 s) |
+| Latência | Sub-milissegundo | Até `interval` segundos |
+| Complexidade | Requer Thrift learning API | Funciona com run_cli() existente |
+| Produção | Recomendado | PoC / dissertação |
+
+A razão está documentada em `docs/D1_D2_design.md`.
+
+### 12.7 handle_feature_digest() no control_plane.py
+
+```bash
+# Polling manual (uma vez)
+python3 control_plane.py read-features
+
+# Loop contínuo com retreino automático (D2)
+python3 control_plane.py digest-poll --interval 2.0
+```
+
+A função `handle_feature_digest()` em `control_plane.py`:
+1. Lê `digest_pending[0..63]`.
+2. Para cada ID pendente, lê counters e timestamps.
+3. Chama `TemporalRFTrainer.update()`.
+4. Se buffer ≥ `MIN_SAMPLES` (20): instala novo `behavior_classifier` + thresholds.
+5. Reseta `digest_pending[id] = 0`.
+
+### 12.8 Experimentos D2
+
+| ID | Descrição | Arquivo |
+|----|-----------|---------|
+| E5 | Latência: digest register vs. polling puro | `experiments_d1.py e9-epoch` (proxy) |
+| E6 | Acurácia RF: sintético vs. real vs. misto | `experiments_d1.py` (manual) |
+| E7 | Quarentena autônoma (D2) vs. via controlador (watch loop) | `experiments_d1.py e10-quarantine` |
+
+### Glossário do Capítulo 12
+
+| Sigla/Termo | Significado |
+|-------------|-------------|
+| RF | Random Forest |
+| DT | Decision Tree — Decision Tree compilada sobre features raw |
+| digest | mecanismo P4v16 de notificação push ao controlador |
+| window | janela temporal de observação por identidade |
+| percentil 95 | valor abaixo do qual estão 95% das amostras legítimas |
+| destilação | transferência de conhecimento RF→DT |
+
+---
+
+## Capítulo 13 — D1: Federação Multi-Switch com VXLAN
+
+### 13.1 Motivação
+
+O PoC original opera em um único switch BMv2. Em redes reais, hosts de diferentes
+departamentos conectam-se a switches distintos. Para que o identity shim sobreviva
+ao transit entre switches — sem reautenticação — é necessário:
+
+1. Transportar o shim intacto entre switches (encapsulamento de túnel).
+2. Cada switch verificar o token de forma independente (mesma master_key).
+3. Propagar enroll, quarentena e epoch a todos os switches de forma consistente.
+
+A extensão D1 implementa essa federação usando **VXLAN** como túnel de dados e um
+anel de controle TCP com eleição de líder como plano de controle distribuído.
+
+### 13.2 VXLAN — Virtual eXtensible LAN (RFC 7348)
+
+**VXLAN** encapsula quadros Ethernet completos em pacotes UDP, permitindo estender
+VLANs (Layer 2) sobre redes IP (Layer 3):
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│ Outer Ethernet │ Outer IPv4 │ UDP (dst=4789) │ VXLAN │ Inner Frame │
+└──────────────────────────────────────────────────────────────┘
+                                                │
+                                                ▼
+                              ┌─────────────────────────────────────┐
+                              │ flags(8) │ reserved(24) │ VNI(24) │ rsvd(8) │
+                              └─────────────────────────────────────┘
+```
+
+- **VNI** (Virtual Network Identifier): 24 bits, identifica a rede virtual.
+- **Convenção de mapeamento neste projeto:** `VNI = 10 000 + VLAN_ID`
+
+| VLAN | VNI |
+|------|-----|
+| 10 (PC) | 10010 |
+| 20 (IoT) | 10020 |
+| 30 (Printer) | 10030 |
+| 999 (Quarantine) | 10999 |
+
+- **Porta UDP:** 4789 (padrão IANA para VXLAN)
+- **VTEP** (VXLAN Tunnel Endpoint): o switch que encapsula/desencapsula VXLAN.
+
+### 13.3 Topologia do anel
+
+```
+     10.0.1.x          10.0.2.x          10.0.3.x
+      h1, h2             h3, h4             h5, h6
+        │                  │                  │
+   ┌────┴────┐        ┌────┴────┐        ┌────┴────┐
+   │   s1    │──────►│   s2    │──────►│   s3    │
+   │VTEP     │  port3│         │  port3│         │
+   │10.0.100.1│◄──────│10.0.100.2│◄──────│10.0.100.3│
+   └────┬────┘  port4└─────────┘  port4└────┬────┘
+        │                                    │
+        └────────────────────────────────────┘
+              port4 ←── s3-port3
+```
+
+- Portas 1, 2: acesso para hosts locais.
+- Porta 3: uplink VXLAN no sentido horário.
+- Porta 4: uplink VXLAN no sentido anti-horário.
+- Thrift: s1=9090, s2=9091, s3=9092.
+
+### 13.4 Design do parser P4 para VXLAN
+
+**Desafio:** o parser P4 extrai cabeçalhos linearmente; uma vez extraído, o byte não
+pode ser "devolvido". Para VXLAN, o outer Ethernet e o inner Ethernet precisam estar
+em instâncias separadas.
+
+**Solução adotada em `p4src/colorless.p4`:**
+
+```
+parse_ethernet      → hdr.ethernet (outer)
+  etherType==0x0800 → parse_vxlan_outer
+                         → hdr.outer_ipv4
+                         → parse_vxlan_udp
+                              dstPort==4789 → parse_vxlan_hdr
+                                               → hdr.vxlan
+                                               → parse_inner_ethernet
+                                                  → hdr.inner_ethernet
+                                                  → hdr.inner_identity
+                                                  → hdr.inner_ipv4
+                                                  → hdr.inner_tcp
+```
+
+**Header swap no início do ingress apply:**
+
+```p4
+if (hdr.vxlan.isValid()) {
+    hdr.outer_ethernet = hdr.ethernet;   // salva outer
+    hdr.ethernet       = hdr.inner_ethernet;  // promove inner
+    hdr.identity       = hdr.inner_identity;
+    hdr.ipv4           = hdr.inner_ipv4;
+    hdr.tcp            = hdr.inner_tcp;
+    // invalida inner_* para não emiti-los
+    hdr.inner_ethernet.setInvalid(); ...
+    // invalida outer para não emiti-los (serão reativados se re-encapsular)
+    hdr.outer_ethernet.setInvalid(); ...
+    meta.vxlan_decapped = 1;
+}
+```
+
+Após o swap, Estágios A/B/C executam sem nenhuma modificação sobre `hdr.ethernet`,
+`hdr.identity`, `hdr.ipv4`, `hdr.tcp` — exatamente como no PoC original.
+
+### 13.5 Tabela vtep_encap
+
+Para encaminhar um pacote cujo MAC de destino está em outro switch, a tabela
+`vtep_encap` é consultada antes de `mac_forwarding`:
+
+```p4
+table vtep_encap {
+    key = {
+        meta.assigned_vlan   : exact;
+        hdr.ethernet.dstAddr : exact;  // inner dst MAC (após swap)
+    }
+    actions = { do_vxlan_encap; NoAction; }
+    size = 512;
+    default_action = NoAction();   // sem hit → encaminhamento local
+}
+```
+
+A ação `do_vxlan_encap` preenche metadados (VNI, VTEP IPs/MACs, porta uplink).
+Ao final do pipeline, os cabeçalhos outer_ethernet/outer_ipv4/outer_udp/vxlan
+são ativados (`setValid()`) e emitidos pelo deparser na frente do inner frame.
+
+```bash
+# Exemplo de entrada instalada pelo topology_d1.py:
+table_add vtep_encap do_vxlan_encap \
+    10 00:00:00:02:00:01 \          # VLAN 10, dst MAC de h3 (em s2)
+    => <dst_vtep_ip> <dst_vtep_mac> <src_vtep_ip> <src_vtep_mac> 10020 3
+    #  s2_IP          s2_MAC         s1_IP         s1_MAC         VNI  porta
+```
+
+### 13.6 Iniciar a topologia D1
+
+```bash
+# 1. Compilar o pipeline estendido
+p4c --target bmv2 --arch v1model p4src/colorless.p4
+
+# 2. Iniciar o Mininet com 3 switches
+sudo python3 topology_d1.py
+
+# 3. Em três terminais separados — ctrl_nodes (Bully election automática):
+python3 ctrl_node.py config_s1.json   # node_id=1, thrift=9090
+python3 ctrl_node.py config_s2.json   # node_id=2, thrift=9091
+python3 ctrl_node.py config_s3.json   # node_id=3, thrift=9092 → vira Global
+```
+
+### 13.7 Experimentos D1
+
+| ID | Descrição |
+|----|-----------|
+| E8 | Mobilidade: h1 migra de s1 para s3 sem reautenticação |
+| E9 | Propagação de epoch: tempo até s2/s3 sincronizarem |
+| E10 | Quarentena federada: h2 quarentenado em s1 → bloqueio em s2/s3 |
+
+```bash
+# Exemplo E10
+python3 experiments_d1.py e10-quarantine --identity-id 2 --timeout 10
+```
+
+### Glossário do Capítulo 13
+
+| Sigla/Termo | Significado |
+|-------------|-------------|
+| VXLAN | Virtual eXtensible LAN (RFC 7348) |
+| VTEP | VXLAN Tunnel Endpoint |
+| VNI | Virtual Network Identifier |
+| header swap | operação de mover cabeçalhos entre instâncias no ingress apply |
+| anel de dados | topologia de switches interconectados em loop |
+
+---
+
+## Capítulo 14 — Resiliência de Controlador
+
+### 14.1 Motivação
+
+O PoC original tem um controlador externo único — ponto de falha único. Se o
+processo `control_plane.py` ou o host controlador cair, nenhuma nova política pode
+ser instalada. Dispositivos já autenticados continuam operando (o plano de dados é
+autônomo), mas novos enrolls, rotações de epoch e quarentenas federadas ficam
+indisponíveis.
+
+A extensão de resiliência distribui a função de controle pelos próprios switches:
+cada switch tem um processo `ctrl_node.py` que pode assumir o papel de controlador
+global (Global) via eleição automática.
+
+### 14.2 Arquitetura do ctrl_node.py
+
+```
+┌──────────────────────────────────────────────────────────┐
+│  ctrl_node.py (um processo por switch)                    │
+│                                                           │
+│  ┌─────────────┐  ┌──────────────────┐  ┌─────────────┐ │
+│  │ControlServer│  │ HeartbeatSender  │  │HeartbeatRcv │ │
+│  │ TCP :9292   │  │ UDP → peers :919x│  │ UDP :919x   │ │
+│  └──────┬──────┘  └────────┬─────────┘  └──────┬──────┘ │
+│         │                  │ (Global only)      │        │
+│         ▼                  ▼                    ▼        │
+│  ┌────────────────────────────────────────────────────┐  │
+│  │                   CtrlNode                         │  │
+│  │  is_global: bool  │  election_in_progress: bool    │  │
+│  │  TemporalRFTrainer│  policy, inventory, master_key  │  │
+│  └────────────────────────────────────────────────────┘  │
+│         │                                                 │
+│         ▼ Thrift                                          │
+│  ┌─────────────────┐                                     │
+│  │  BMv2 local     │  (simple_switch --thrift-port 9090) │
+│  └─────────────────┘                                     │
+└──────────────────────────────────────────────────────────┘
+```
+
+### 14.3 Algoritmo de eleição Bully
+
+O **Bully Algorithm** elege o nó com maior `node_id` como líder. Com
+`node_id` s1=1 < s2=2 < s3=3, s3 é normalmente o Global.
+
+```
+Fase 1 — Candidatura:
+  Nó N envia ELECTION para todos os pares com node_id > N
+  Aguarda ALIVE por election_timeout_s (padrão 3 s)
+
+Fase 2a — Vitória (nenhum ALIVE recebido):
+  N se declara Global, envia VICTORY para todos os pares
+
+Fase 2b — Derrota (ALIVE recebido):
+  N aguarda VICTORY do par com maior ID
+  Ao receber VICTORY: torna-se Local
+
+Fase 3 — Resposta a ELECTION (se node_id do emissor < meu node_id):
+  Responde ALIVE imediatamente
+  Inicia sua própria eleição (pode ganhar sobre ainda outros pares maiores)
+```
+
+**Cenário com 3 nós:**
+
+```
+Estado inicial:      s3 é Global
+                     s1, s2 são Locais
+
+kill -9 s3:          s2 inicia eleição → sem ALIVE → s2 vira Global
+                     s1 recebe VICTORY de s2 → continua Local
+
+kill -9 s2 depois:   s1 inicia eleição → sem ALIVE → s1 vira Global (sozinho)
+
+Restart s3:          s3 inicia eleição → s1 (ou s2) responde ALIVE
+                     s3 recebe VICTORY do vencedor → torna-se Local
+```
+
+### 14.4 Papéis Global e Local
+
+**Global:**
+- Gerencia policy e inventory (enroll, revoke).
+- Roda `TemporalRFTrainer` e retreina com digests recebidos.
+- Envia heartbeat UDP para todos os Locais a cada 2 s.
+- Propaga estado via anel TCP: `enroll`, `epoch_prepare`, `epoch_commit`,
+  `quarantine`, `rf_update`.
+- Realiza rotação de epoch em **duas fases** (ver §14.5).
+
+**Local:**
+- Recebe mensagens de estado do Global e instala no BMv2 local via Thrift.
+- Monitora heartbeat: se não receber em 6 s → inicia eleição.
+- Responde a `state_dump` (para novos nós que entram no anel).
+
+### 14.5 Rotação de epoch em duas fases
+
+A rotação direta (escrever novo epoch em todos os switches sequencialmente) cria
+uma janela onde alguns switches aceitam o novo epoch e outros ainda exigem o antigo
+— potencialmente descartando pacotes legítimos em trânsito.
+
+**Protocolo de commit em duas fases:**
+
+```
+Fase 1 — epoch_prepare (broadcast):
+  Global computa novos tokens para epoch+1.
+  Instala entradas de epoch+1 em identity_classification em TODOS os switches.
+  Tokens antigos (epoch) continuam válidos — NENHUM tráfego é interrompido.
+  Aguarda 1 s de grace period.
+
+Fase 2 — epoch_commit (broadcast):
+  Global envia epoch_commit para todos.
+  Cada switch:
+    register_write prev_epoch 0 <old_epoch>
+    register_write current_epoch 0 <new_epoch>
+  O registrador prev_epoch garante tolerância de mais um ciclo.
+```
+
+O registrador `prev_epoch` no P4 pipeline aceita tokens de ambos os epochs durante
+a transição:
+
+```p4
+// p4src/colorless.p4
+bit<32> prev_ep; prev_epoch.read(prev_ep, 0);
+if (hdr.identity.epoch < prev_ep) {
+    set_quarantine_vlan();   // mais antigo que prev → rejeita
+} else {
+    identity_classification.apply();  // epoch atual ou prev_epoch → aceita
+}
+```
+
+### 14.6 Bootstrap de novo nó (state_dump)
+
+Quando um nó reinicia (cenário E12), ele não deve sobrescrever o estado dos peers
+com dados desatualizados. O protocolo de state_dump:
+
+```
+Novo nó inicia com --request-state-dump
+         │
+         ▼
+Envia MSG_STATE_DUMP ao Global
+         │
+         ▼
+Global responde: {policy, inventory, global_id}
+         │
+         ▼
+Novo nó instala snapshot no BMv2 local (sync_switch via Thrift)
+         │
+         ▼
+Inicia operação normal como Local
+         │  (NÃO tenta retomar o papel de Global — aguarda próxima eleição)
+```
+
+### 14.7 Arquivo de configuração por switch
+
+```json
+// config_s1.json
+{
+  "node_id": 1,
+  "vtep_ip": "10.0.100.1",
+  "thrift_port": 9090,
+  "heartbeat_port": 9191,
+  "control_port": 9292,
+  "peers": [
+    {"node_id": 2, "control_addr": "127.0.0.1", "control_port": 9293,
+     "heartbeat_addr": "127.0.0.1", "heartbeat_port": 9192},
+    {"node_id": 3, "control_addr": "127.0.0.1", "control_port": 9294,
+     "heartbeat_addr": "127.0.0.1", "heartbeat_port": 9193}
+  ],
+  "epoch_duration": 3600,
+  "enable_d1": true,
+  "enable_d2": true,
+  "election_timeout_s": 3,
+  "heartbeat_interval_s": 2,
+  "heartbeat_timeout_s": 6
+}
+```
+
+Os flags `enable_d1` e `enable_d2` permitem isolar cada extensão para testes.
+
+### 14.8 Serviço systemd
+
+```ini
+# colorless-controller.service
+[Service]
+ExecStart=/usr/bin/python3 /home/ufpb/Documents/SDN-P4/ctrl_node.py config_s1.json
+Restart=on-failure
+RestartSec=2
+```
+
+O `RestartSec=2` garante que, após `kill -9`, o ctrl_node reinicia em 2 s e inicia
+o protocolo de state_dump — o tempo de failover total é:
+`heartbeat_timeout (6 s) + election (≤ 3 s) + sync ≈ 10 s` no pior caso.
+
+### 14.9 Experimentos de resiliência
+
+| ID | Descrição |
+|----|-----------|
+| E11 | Failover: matar ctrl_node do Global (s1), medir tempo de eleição e verificar continuidade de h1 |
+| E12 | Re-entrada: reiniciar s1 com `--request-state-dump`, verificar sincronização sem conflito |
+
+```bash
+# E11
+python3 experiments_d1.py e11-failover \
+    --h1-mac 00:00:00:01:00:01 --timeout 20
+
+# E12 (após E11)
+python3 experiments_d1.py e12-reentry --timeout 20
+```
+
+### 14.10 Inventário de arquivos D1/D2/Resiliência
+
+| Arquivo | Propósito |
+|---------|-----------|
+| `p4src/colorless.p4` | Pipeline P4_16 estendido (D1 VXLAN + D2 temporal) |
+| `p4src/colorless_d1d2.json` | JSON compilado (gerado por p4c) |
+| `ml/__init__.py` | Marcador do pacote ML |
+| `ml/rf_trainer.py` | TemporalRFTrainer: 13 features, RF→DT, thresholds |
+| `ml/models/` | Snapshots JSON de modelos versioned |
+| `ctrl_node.py` | Bully + Global/Local + anel TCP + heartbeat |
+| `topology_d1.py` | 3 switches em anel, 6 hosts, VTEP tables |
+| `experiments_d1.py` | E8–E12 |
+| `config_s1.json` | Configuração do nó s1 |
+| `config_s2.json` | Configuração do nó s2 |
+| `config_s3.json` | Configuração do nó s3 |
+| `colorless-controller.service` | systemd, restart automático em 2 s |
+| `docs/D1_D2_design.md` | Decisões arquiteturais detalhadas |
+| `control_plane.py` | Estendido: `handle_feature_digest`, `digest-poll` |
+
+Arquivos originais **não modificados:** `colorless.p4` (raiz), `topo.py`,
+`experiments.py`, `admission.py`, `device_registry.py`, `registrar.py`.
+
+### Glossário do Capítulo 14
+
+| Sigla/Termo | Significado |
+|-------------|-------------|
+| Bully Algorithm | protocolo de eleição de líder com base em ID |
+| Global | papel de controlador líder no anel |
+| Local | papel de seguidor no anel |
+| heartbeat | sinal periódico de vida enviado pelo Global |
+| state_dump | snapshot completo de estado enviado a nó novo |
+| two-phase commit | protocolo de confirmação em duas fases |
+| ctrl_node | processo único por switch que combina Global e Local |
+
+---
+
 ## Conclusão
 
 Este guia percorreu, de forma progressiva, todas as camadas tecnológicas do
-projeto *Identity-Defined Colorless Ports*:
+projeto *Identity-Defined Colorless Ports* — do conceito de porta sem cor até
+as extensões de federação multi-switch, ML temporal e resiliência de
+controlador implementadas como parte da dissertação de doutorado.
 
-- **Redes locais:** VLANs, MACs, protocolos de descoberta
-- **SDN e P4:** separação de planos, pipeline match-action, registradores
-- **Segurança aplicada:** HMAC, anti-replay por epoch, comparação com 802.1X e CoA
-- **Machine Learning em redes:** árvores de decisão compiladas para P4, RandomForest
-  para fingerprinting de dispositivos
-- **Admissão automatizada:** pré-cadastro, auto-enroll por MAC, fingerprinting passivo/ativo
+**O que foi construído**
 
-Os três estágios do pipeline (A: identidade criptográfica, B: classificação
-comportamental, C: quarentena autônoma) não existem juntos na literatura existente
-— conforme o survey de Mazloum et al. (2022) indica. Isso posiciona o projeto como
-ponto de partida para múltiplas contribuições acadêmicas.
+O núcleo original (Capítulos 1–10) demonstrou que é possível substituir
+atribuição estática de VLAN por tokens de identidade criptografados processados
+inteiramente no plano de dados P4, sem modificar clientes nem infraestrutura de
+rede existente. Os três estágios do pipeline — A (autenticação de identidade),
+B (classificação de comportamento) e C (aplicação de política) — cooperam para
+que cada pacote carregue sua própria prova de identidade.
 
-As dez sugestões de pesquisa do Capítulo 11 cobrem um espectro de complexidade:
-das mais acessíveis (P7 — dataset de fingerprints, P10 — integração com SIEM) às
-mais avançadas (P4 — federação multi-switch, P8 — portagem Tofino, P9 — extensão
-Wi-Fi). Qualquer uma delas, desenvolvida com rigor experimental e comparação com a
-literatura, tem potencial para gerar publicações em conferências e periódicos
-nacionais e internacionais de redes de computadores e segurança.
+As três extensões (Capítulos 12–14) expandiram esse núcleo em direções
+complementares:
+
+- **D2 (Cap. 12)**: o plano de dados acumulou estatísticas temporais por janela
+  de 60 s e aplica autonomamente quarentena quando limites aprendidos pelo RF
+  são excedidos — sem round-trip ao controlador. O controlador recebe a
+  notificação de forma assíncrona via registro `digest_pending`.
+- **D1 (Cap. 13)**: três switches BMv2 conectados em anel trocam frames com
+  identidade shim entre domínios L2 distintos via VXLAN, mantendo o design de
+  porta sem cor intacto dentro de cada switch. O mapeamento VNI = 10 000 +
+  VLAN_ID preserva a semântica de isolamento original.
+- **Resiliência (Cap. 14)**: o eleitor Bully garante que exatamente um
+  controlador assuma o papel de Global em < 9 s após falha do líder. A rotação
+  de epoch em duas fases e o protocolo de state_dump eliminam as janelas de
+  inconsistência que afetariam tráfego autenticado durante eventos de
+  manutenção.
+
+**Treze sugestões de pesquisa**
+
+O Capítulo 11 listou treze sugestões abertas. As de maior impacto imediato para
+validação experimental são: E7 (latência de classificação no BMv2), E11
+(tempo de failover sob carga real) e E6 (acurácia RF com tráfego misto
+sintético/real). As que abrem caminho para produção são: P12 (TLS no anel de
+controle), P13 (escalabilidade do Bully para N > 3) e P4 (migração para
+P4Runtime).
+
+**Limitações honestas**
+
+Todas as extensões foram projetadas e validadas sobre BMv2, um alvo de software
+sem garantias de desempenho de linha. As seguintes ressalvas de portabilidade
+são reconhecidas explicitamente neste guia: o registro `ingress_global_timestamp`
+de 48 bits transbordaria em ~72 minutos em ASICs com contador de 32 bits; o
+mecanismo de polling de `digest_pending` introduz latência máxima de 2 s em
+comparação com o `digest()` nativo do P4; e o algoritmo Bully tem complexidade
+O(n²) de mensagens, o que o torna imprático para clusters com dezenas de nós.
+
+**Uso como base para novas pesquisas**
+
+Todos os arquivos do projeto estão estruturados para coexistência limpa:
+`colorless.p4` e `topo.py` na raiz permanecem intocados; as extensões vivem em
+`p4src/colorless.p4` (D1/D2), `ml/`, `ctrl_node.py` e `topology_d1.py`. Um
+pesquisador que queira testar apenas D2 pode usar `enable_d1: false` em
+`config_s{1,2,3}.json` e rodar a topologia original `topo.py` com o pipeline
+estendido. Um que queira testar apenas resiliência pode desligar D1 e D2 e
+rodar `experiments_d1.py -e e11`.
 
 ---
 
@@ -1605,6 +2300,18 @@ nacionais e internacionais de redes de computadores e segurança.
 17. Kreibich, C.; Crowcroft, J. **Honeycomb: Creating Intrusion Detection
     Signatures Using Honeypots**. ACM SIGCOMM, 2004.
 
+18. RFC 7348. **Virtual eXtensible Local Area Network (VXLAN): A Framework
+    for Overlaying Virtualized Layer 2 Networks over Layer 3 Networks**. IETF,
+    2014.
+
+19. Garcia-Molina, H. **Elections in a Distributed Computing System**. IEEE
+    Transactions on Computers, 31(1):48–59, 1982. *(Bully algorithm)*
+
+20. Breiman, L. **Random Forests**. Machine Learning, 45(1):5–32, 2001.
+
+21. Open Networking Foundation. **P4 Language Specification (P4_16), version
+    1.2**. ONF, 2021.
+
 ---
 
-*Documento gerado em maio de 2026. Versão 1.0.*
+*Documento gerado em maio de 2026. Versão 2.0 — inclui extensões D1, D2 e resiliência.*
