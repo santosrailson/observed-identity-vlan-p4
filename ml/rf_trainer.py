@@ -274,4 +274,5 @@ class TemporalRFTrainer:
         trainer = cls()
         for raw, cid in cls.synthetic_samples():
             trainer.add_sample(raw, cid)
+        trainer._train()
         return trainer

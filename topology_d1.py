@@ -169,10 +169,10 @@ class RingTopo(Topo):
     """
 
     def build(self):
-        # Switches
-        s1 = self.addSwitch("s1")
-        s2 = self.addSwitch("s2")
-        s3 = self.addSwitch("s3")
+        # Switches — each gets its own Thrift port and device_id
+        s1 = self.addSwitch("s1", thrift_port=9090, device_id=1)
+        s2 = self.addSwitch("s2", thrift_port=9091, device_id=2)
+        s3 = self.addSwitch("s3", thrift_port=9092, device_id=3)
 
         # Hosts — IPs in /24 subnets per switch
         h1 = self.addHost("h1", ip="10.0.1.1/24", mac="00:00:00:01:00:01")

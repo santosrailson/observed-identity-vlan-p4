@@ -538,7 +538,7 @@ control MyIngress(inout headers hdr,
 
     table mac_bypass {
         key = { hdr.ethernet.srcAddr : exact; }
-        actions = { bypass_accept; set_quarantine_vlan; }
+        actions = { bypass_accept; set_quarantine_vlan; set_staging_vlan; }
         size = 256;
         default_action = set_staging_vlan();
     }
