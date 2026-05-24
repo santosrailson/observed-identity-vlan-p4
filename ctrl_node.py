@@ -40,6 +40,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac as _hmac
 import json
 import logging
 import os
@@ -65,6 +67,63 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
+
+# ---------------------------------------------------------------------------
+# Control-ring HMAC authentication
+# ---------------------------------------------------------------------------
+
+HMAC_WINDOW_S = 30  # seconds; reject messages older than this (anti-replay)
+
+
+def _derive_ring_key(master_key: bytes) -> bytes:
+    """Derive a subkey dedicated to the control ring from the master HMAC key.
+
+    Using a separate subkey means a compromised ring message cannot be
+    replayed against the identity-shim path (which uses the same master key
+    but a different HMAC context).
+    """
+    return _hmac.new(master_key, b"colorless-ctrl-ring-v1", hashlib.sha256).digest()
+
+
+def sign_message(msg: dict, key: bytes) -> dict:
+    """Return a copy of *msg* with 'timestamp' and 'sig' fields added.
+
+    Canonical form for signing: JSON with sorted keys, no whitespace,
+    all fields except 'sig' included (timestamp is part of the signed data).
+    """
+    signed = dict(msg)
+    signed["timestamp"] = time.time()
+    canonical = json.dumps(
+        {k: signed[k] for k in sorted(signed)},
+        separators=(",", ":"),
+    ).encode("utf-8")
+    signed["sig"] = _hmac.new(key, canonical, hashlib.sha256).hexdigest()
+    return signed
+
+
+def verify_message(msg: dict, key: bytes) -> bool:
+    """Return True iff the message has a valid HMAC and a fresh timestamp.
+
+    Rejects:
+    - Messages missing 'timestamp' or 'sig'.
+    - Messages whose timestamp is more than HMAC_WINDOW_S seconds old or
+      more than 5 s in the future (tolerates minor clock skew).
+    - Messages whose HMAC does not match (constant-time compare).
+    """
+    ts  = msg.get("timestamp")
+    sig = msg.get("sig")
+    if ts is None or sig is None:
+        return False
+    age = time.time() - float(ts)
+    if age > HMAC_WINDOW_S or age < -5.0:
+        return False
+    canonical = json.dumps(
+        {k: msg[k] for k in sorted(msg) if k != "sig"},
+        separators=(",", ":"),
+    ).encode("utf-8")
+    expected = _hmac.new(key, canonical, hashlib.sha256).hexdigest()
+    return _hmac.compare_digest(expected, sig)
+
 
 # ---------------------------------------------------------------------------
 # Message type constants for TCP control ring
@@ -94,8 +153,17 @@ def run_cli(commands: List[str], thrift_port: int) -> Tuple[str, str]:
     return out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
 
 
-def send_tcp_message(addr: str, port: int, msg: dict, timeout: float = 3.0) -> Optional[dict]:
-    """Send a JSON message over TCP and optionally wait for a reply."""
+def send_tcp_message(addr: str, port: int, msg: dict,
+                     timeout: float = 3.0,
+                     key: Optional[bytes] = None) -> Optional[dict]:
+    """Send a signed JSON message over TCP and wait for a reply.
+
+    If *key* is provided the message is signed with sign_message() before
+    sending.  The caller is responsible for always passing the ring key so
+    that the remote ControlServer can verify the message.
+    """
+    if key is not None:
+        msg = sign_message(msg, key)
     try:
         with socket.create_connection((addr, port), timeout=timeout) as sock:
             data = json.dumps(msg).encode("utf-8")
@@ -164,6 +232,16 @@ class ControlServer(threading.Thread):
             if not raw:
                 return
             msg = json.loads(raw.decode("utf-8"))
+
+            # Verify HMAC signature and timestamp window before dispatching.
+            # Silently drop invalid messages to avoid information leakage;
+            # the connection is closed but not crashed so the peer can retry.
+            if not verify_message(msg, self._node._ring_key):
+                self._node.log.warning(
+                    "dropped message from %s: invalid HMAC or stale timestamp "
+                    "(type=%s ts=%s)", peer, msg.get("type"), msg.get("timestamp"))
+                return
+
             reply = self._node.handle_message(msg)
             rep_data = json.dumps(reply or {"ok": True}).encode("utf-8")
             conn.sendall(len(rep_data).to_bytes(4, "big") + rep_data)
@@ -183,12 +261,15 @@ class HeartbeatSender(threading.Thread):
         self._node = node
 
     def run(self) -> None:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock     = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         interval = self._node.cfg["heartbeat_interval_s"]
-        payload  = json.dumps({"type": MSG_HEARTBEAT,
-                               "from": self._node.node_id}).encode()
+        key      = self._node._ring_key
         while True:
             if self._node.is_global:
+                # Sign a fresh payload each iteration so the timestamp is current.
+                hb_msg  = sign_message(
+                    {"type": MSG_HEARTBEAT, "from": self._node.node_id}, key)
+                payload = json.dumps(hb_msg).encode("utf-8")
                 for peer in self._node.cfg["peers"]:
                     try:
                         sock.sendto(payload,
@@ -216,6 +297,7 @@ class HeartbeatReceiver(threading.Thread):
 
     def run(self) -> None:
         cfg  = self._node.cfg
+        key  = self._node._ring_key
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind((cfg["listen_addr"], cfg["heartbeat_port"]))
@@ -223,10 +305,15 @@ class HeartbeatReceiver(threading.Thread):
         timeout = cfg["heartbeat_timeout_s"]
         while True:
             try:
-                data, _ = sock.recvfrom(256)
-                msg = json.loads(data.decode())
+                data, addr = sock.recvfrom(512)
+                msg = json.loads(data.decode("utf-8"))
                 if msg.get("type") == MSG_HEARTBEAT:
-                    self.refresh()
+                    if verify_message(msg, key):
+                        self.refresh()
+                    else:
+                        self._node.log.warning(
+                            "dropped heartbeat from %s: invalid HMAC or "
+                            "stale timestamp", addr)
             except socket.timeout:
                 pass
             except Exception:
@@ -270,6 +357,11 @@ class CtrlNode:
         self.policy    = cp.load_policy()
         self.inventory = cp.load_inventory()
         self.master_key = cp.load_or_create_master_key()
+
+        # Subkey for control-ring HMAC (derived from master key, separate
+        # from the identity-shim HMAC so the two paths are cryptographically
+        # isolated)
+        self._ring_key = _derive_ring_key(self.master_key)
 
         # D2: Temporal RF trainer (bootstrapped from synthetic data)
         self.trainer = TemporalRFTrainer.bootstrap()
@@ -334,7 +426,8 @@ class CtrlNode:
         for peer in higher_peers:
             send_tcp_message(
                 peer["control_addr"], peer["control_port"],
-                {"type": MSG_ELECTION, "from": self.node_id})
+                {"type": MSG_ELECTION, "from": self.node_id},
+                key=self._ring_key)
 
         # Wait for ALIVE from any higher peer
         timeout = self.cfg["election_timeout_s"]
@@ -361,7 +454,8 @@ class CtrlNode:
         for peer in self.cfg["peers"]:
             send_tcp_message(
                 peer["control_addr"], peer["control_port"],
-                {"type": MSG_VICTORY, "from": self.node_id})
+                {"type": MSG_VICTORY, "from": self.node_id},
+                key=self._ring_key)
 
         # Re-sync local BMv2 state
         self._sync_local()
@@ -586,7 +680,8 @@ class CtrlNode:
                         peer["control_addr"], peer["control_port"],
                         {"type": MSG_RF_UPDATE,
                          "thr_fanout": thresholds["threshold_fanout"],
-                         "thr_syn": thresholds["threshold_syn"]})
+                         "thr_syn": thresholds["threshold_syn"]},
+                        key=self._ring_key)
 
         # Reset pending flags for processed IDs
         reset_cmds = [f"register_write digest_pending {i} 0"
@@ -612,7 +707,8 @@ class CtrlNode:
                            key=lambda p: p["node_id"], reverse=True):
             reply = send_tcp_message(
                 peer["control_addr"], peer["control_port"],
-                {"type": MSG_STATE_DUMP})
+                {"type": MSG_STATE_DUMP},
+                key=self._ring_key)
             if reply and reply.get("type") == "state_dump_reply":
                 self.policy    = reply["policy"]
                 self.inventory = reply["inventory"]
@@ -647,11 +743,12 @@ class CtrlNode:
             self.log.error("sync_local failed: %s", e)
 
     def _broadcast(self, msg: dict) -> None:
-        """Send a message to all peers (fire-and-forget)."""
+        """Send a signed message to all peers (fire-and-forget)."""
         for peer in self.cfg["peers"]:
             threading.Thread(
                 target=send_tcp_message,
                 args=(peer["control_addr"], peer["control_port"], msg),
+                kwargs={"key": self._ring_key},
                 daemon=True,
             ).start()
 

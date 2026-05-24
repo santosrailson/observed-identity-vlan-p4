@@ -225,6 +225,141 @@ data from its last shutdown.
 
 ---
 
+## Control-ring authentication
+
+### What is implemented: HMAC-SHA256 with timestamp anti-replay
+
+Every TCP message and UDP heartbeat exchanged on the control ring carries
+two additional fields:
+
+| Field | Type | Purpose |
+|-------|------|---------|
+| `timestamp` | float (Unix seconds) | Anti-replay: receiver rejects if `|now − ts| > 30 s` |
+| `sig` | hex string (64 chars) | HMAC-SHA256 of the canonical message (all fields except `sig`, JSON-sorted keys, no whitespace) |
+
+**Key derivation**: the ring subkey is derived from the master HMAC key that
+already lives in `secrets.json`:
+
+```python
+ring_key = HMAC-SHA256(master_key, b"colorless-ctrl-ring-v1")
+```
+
+Deriving a separate subkey keeps the identity-shim HMAC path and the
+control-ring HMAC path cryptographically isolated.  A compromised ring
+message (e.g. replayed `epoch_commit`) cannot be used to forge an identity
+token, and vice-versa.
+
+**Why this is sufficient for a dissertation lab**:
+- All three ctrl_node processes run on the same host (loopback) or inside
+  the same Docker network, so confidentiality is not a concern.
+- The shared master key is already rotatable via `control_plane.py rotate-epoch`.
+- No PKI or certificate distribution infrastructure is required.
+
+**Honest limitation**: HMAC with a shared secret provides *integrity* and
+*anti-replay* but not *per-peer authentication*.  All three nodes share the
+same derived key; a compromised node can forge messages that appear valid
+to the other two.  In a production deployment, mTLS would be the correct
+mechanism.
+
+---
+
+### What production should use: mTLS
+
+Mutual TLS (mTLS) replaces the HMAC layer with proper per-node certificates.
+It provides:
+
+- **Per-peer authentication**: each node has its own private key; a
+  compromised node cannot forge messages that appear to come from another
+  node because it does not hold that node's private key.
+- **Confidentiality**: the TCP payload is encrypted; an observer on the
+  management VLAN cannot read policy or inventory data.
+- **Replay protection**: TLS session keys are ephemeral (TLS 1.3 mandatory
+  forward secrecy); a recorded session cannot be replayed.
+
+#### Generating self-signed certificates (one per node + a shared CA)
+
+```bash
+# 1. Create a small lab CA (one-time)
+openssl req -x509 -newkey rsa:4096 -days 3650 -nodes \
+    -keyout ca.key -out ca.crt \
+    -subj "/CN=colorless-ctrl-ca"
+
+# 2. For each node (repeat for s2, s3)
+openssl req -newkey rsa:2048 -nodes \
+    -keyout s1.key -out s1.csr \
+    -subj "/CN=colorless-ctrl-s1"
+
+openssl x509 -req -in s1.csr -CA ca.crt -CAkey ca.key \
+    -CAcreateserial -days 365 -out s1.crt
+```
+
+Place `ca.crt`, `s{n}.crt`, `s{n}.key` in a directory readable only by
+the controller process (e.g. `/etc/colorless-ctrl/pki/`, `chmod 700`).
+
+#### Wrapping the ControlServer with ssl.wrap_socket
+
+The only change to `ctrl_node.py` business logic is in `ControlServer.run`
+and in `send_tcp_message`.  The election, epoch rotation, and state-dump
+logic is untouched.
+
+**Server side** (`ControlServer.run`):
+
+```python
+import ssl
+
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain("s1.crt", "s1.key")
+ctx.load_verify_locations("ca.crt")
+ctx.verify_mode = ssl.CERT_REQUIRED  # require client cert (mTLS)
+ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+
+raw_srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+raw_srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+raw_srv.bind(self._addr)
+raw_srv.listen(16)
+srv = ctx.wrap_socket(raw_srv, server_side=True)
+
+# accept loop unchanged — srv.accept() returns TLS-wrapped sockets
+```
+
+**Client side** (`send_tcp_message`):
+
+```python
+import ssl
+
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+ctx.load_cert_chain("s1.crt", "s1.key")  # present our cert to the peer
+ctx.load_verify_locations("ca.crt")       # trust only our lab CA
+ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+
+with socket.create_connection((addr, port), timeout=timeout) as raw_sock:
+    with ctx.wrap_socket(raw_sock, server_hostname=peer_cn) as sock:
+        # framing and JSON dispatch unchanged
+        data = json.dumps(msg).encode("utf-8")
+        sock.sendall(len(data).to_bytes(4, "big") + data)
+        ...
+```
+
+With mTLS in place, the `sign_message` / `verify_message` HMAC layer can
+be removed because TLS itself guarantees integrity and peer identity.
+The `timestamp` anti-replay field would also become redundant since TLS
+session keys are per-connection and ephemeral.
+
+#### Why mTLS was not implemented in the dissertation
+
+1. Certificate generation and distribution adds ~50 lines of infrastructure
+   that are orthogonal to the identity-networking contribution.
+2. `ssl.SSLContext` requires file-system paths to PEM files, which
+   complicates the single-host Mininet/Docker lab setup.
+3. The threat model for this lab (3 nodes on the same host, loopback
+   communication) does not require confidentiality.
+
+The HMAC layer provides the minimum integrity guarantee needed to satisfy
+the dissertation requirement "P12: add authenticated control messages".
+A production deployment would replace it with mTLS as described above.
+
+---
+
 ## File inventory
 
 | File | Purpose |
