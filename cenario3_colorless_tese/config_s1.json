@@ -1,0 +1,24 @@
+{
+  "node_id": 1,
+  "node_name": "s1",
+  "vtep_ip": "10.0.100.1",
+  "vtep_mac": "aa:bb:cc:00:01:00",
+  "thrift_port": 9090,
+  "heartbeat_port": 9191,
+  "control_port": 9292,
+  "peers": [
+    {"node_id": 2, "node_name": "s2", "vtep_ip": "10.0.100.2",
+     "control_addr": "127.0.0.1", "control_port": 9293,
+     "heartbeat_addr": "127.0.0.1", "heartbeat_port": 9192},
+    {"node_id": 3, "node_name": "s3", "vtep_ip": "10.0.100.3",
+     "control_addr": "127.0.0.1", "control_port": 9294,
+     "heartbeat_addr": "127.0.0.1", "heartbeat_port": 9193}
+  ],
+  "listen_addr": "127.0.0.1",
+  "epoch_duration": 3600,
+  "enable_d1": true,
+  "enable_d2": true,
+  "election_timeout_s": 3,
+  "heartbeat_interval_s": 2,
+  "heartbeat_timeout_s": 6
+}

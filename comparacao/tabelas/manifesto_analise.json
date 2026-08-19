@@ -1,0 +1,16 @@
+{
+  "rows": 360,
+  "all_runs": false,
+  "sources": {
+    "vlan_tradicional": [
+      "cenario1_vlan_tradicional/results/vlan_tradicional_20260819-212420.jsonl"
+    ],
+    "dot1x_peap": [
+      "cenario2_dot1x_peap/results/dot1x_peap_20260819-210018.jsonl"
+    ],
+    "colorless_tese": [
+      "cenario3_colorless_tese/results/colorless_tese_20260819-210019.jsonl"
+    ]
+  },
+  "method": "percentis, Wilson 95%, Mann-Whitney U bilateral, Cliff's delta, Holm por evento"
+}

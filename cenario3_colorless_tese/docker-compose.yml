@@ -1,0 +1,14 @@
+services:
+  colorless-lab:
+    image: p4lang/behavioral-model:latest
+    container_name: cenario3-colorless
+    hostname: cenario3-colorless
+    platform: linux/amd64
+    privileged: true
+    init: true
+    tty: true
+    stdin_open: true
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+    command: ["/bin/sh", "-c", "trap : TERM INT; sleep infinity & wait"]
