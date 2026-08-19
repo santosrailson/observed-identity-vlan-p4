@@ -1,7 +1,7 @@
 /*
- * p4src/colorless.p4 — P4_16 / v1model
+ * colorless.p4 — P4_16 / v1model
  *
- * Extension of the root colorless.p4 (original PoC remains untouched).
+ * Self-contained pipeline used by the Colorless thesis scenario.
  * Added capabilities:
  *
  *   D2 — In-network ML with temporal features
@@ -31,7 +31,7 @@
  *     re-encapsulated and sent through the uplink.
  *
  *     VNI mapping: VLAN 10 → VNI 10010, VLAN 20 → VNI 10020, etc.
- *     (encoded in the vtep_encap table installed by topology_d1.py).
+ *     (encoded in the vtep_encap table by the optional D1 control-ring path).
  *
  *     Parser design decision: outer IPv4 (potential VXLAN) is extracted
  *     into hdr.outer_ipv4 / hdr.outer_udp / hdr.vxlan; the inner frame

@@ -1,462 +1,280 @@
-# Portas Colorless Definidas por Identidade — Laboratório de Pesquisa P4_16 / BMv2
+# Laboratório comparativo de controle de acesso em redes P4
 
-Este repositório começou como um PoC didático de "portas colorless" — atribuição
-dinâmica de VLAN em um switch de acesso — mas foi reescrito como um laboratório de
-pesquisa que explora três ideias que vão além da funcionalidade colorless comercial
-encontrada em produtos Juniper / Aruba / Cisco / Fortinet:
+Este repositório reúne três laboratórios independentes para comparar o
+provisionamento e a segurança de acesso em switches BMv2/P4:
 
-- **Estágio A — Identidade criptográfica (em vez de MAC).** A chave de classificação
-  não é mais a porta de entrada nem o MAC de origem, mas um token de 64 bits vinculado
-  por HMAC transportado em um cabeçalho L2 shim (EtherType `0x88B5`). O plano de
-  controle computa `HMAC-SHA256(master_key, mac || epoch)` offline e instala o token
-  resultante no plano de dados. Epochs desatualizados são rejeitados.
+| Cenário | Modelo de acesso | Container |
+| --- | --- | --- |
+| [VLAN tradicional](cenario1_vlan_tradicional/) | VLAN estática por porta e ACL manual | `cenario1-vlan` |
+| [802.1X/PEAP](cenario2_dot1x_peap/) | Autenticação semântica EAP/PEAP/RADIUS, VLAN dinâmica e CoA | `cenario2-dot1x` |
+| [Colorless (tese)](cenario3_colorless_tese/) | Identidade HMAC/epoch, RF/DT em P4 e quarentena D2 | `cenario3-colorless` |
 
-- **Estágio B — Classificação comportamental no plano de dados.** O pipeline mantém
-  registradores por identidade — pacotes, bytes, TCP SYNs, fan-out de destino (filtro
-  de Bloom) — e executa uma pequena árvore de decisão compilada do scikit-learn em uma
-  tabela ternária indexada por `range`. A saída é uma classe de dispositivo
-  (`pc | iot | printer | suspect`).
+Cada laboratório tem seu próprio `docker-compose.yml`, pipeline P4, testes e
+diretório `results/`. Eles podem ser executados separadamente e em qualquer
+ordem. A raiz concentra a comparação estatística e esta documentação.
 
-- **Estágio C — Quarentena autônoma.** Um registrador `quarantine_state`, indexado por
-  `identity_id`, pode forçar qualquer identidade para a VLAN 999 sem nenhuma ida e
-  volta ao controlador por pacote. O controlador vira o bit quando uma identidade
-  monitorada diverge do seu perfil declarado.
+> O PoC histórico da raiz foi removido após a extração dos artefatos úteis para
+> o cenário 3. Não há dependência operacional dos três cenários em arquivos
+> legados da raiz.
 
-O objetivo deste laboratório é **pesquisa**, não produção. O HMAC é computado no
-controlador; o plano de dados apenas faz verificação por correspondência exata, pois
-é isso que o hardware classe P4 / Tofino consegue fazer na velocidade de linha hoje.
+## Estrutura
 
----
-
-## Estrutura do repositório
-
-### PoC base (1 switch)
-
-| Arquivo | Função |
-|---|---|
-| `colorless.p4` | Pipeline P4_16 — Estágios A + B + C, `mac_bypass`, VLAN de staging (intocado) |
-| `control_plane.py` | Controlador de identidade: HMAC, tokens, árvore, quarentena, enroll, `digest-poll` |
-| `identity_client.py` | Helper scapy para hosts Mininet — encapsula quadros em `identity_t` |
-| `topo.py` | Topologia Mininet de 1 switch + 3 hosts (intocada) |
-| `bmv2.py` | Wrapper BMv2/Mininet (ONF, Apache 2.0) |
-| `device_registry.py` | Banco SQLite de pré-cadastro: MACs, responsáveis, classe, validade, `bypass_mode` |
-| `registrar.py` | Daemon de auto-enroll por registry |
-| `admission.py` | Daemon de controle de admissão: fingerprinting passivo → RF → admit/reject/hold |
-| `experiments.py` | Experimentos E1–E4 (1 switch) |
-| `_smoketest.py` | Smoke test automatizado — 8 verificações, `8 / 8 checks passed` |
-| `bootstrap_container.sh` | Instala dependências Python no container |
-| `docker-compose.yml` | Container `p4lang/behavioral-model`, privilegiado, bind-mounted |
-
-### Extensões D1/D2/Resiliência
-
-| Arquivo | Função |
-|---|---|
-| `p4src/colorless.p4` | Pipeline estendido: VXLAN (D1) + registradores temporais + quarentena autônoma (D2) |
-| `p4src/colorless_d1d2.json` | Pipeline compilado (182 KB) — gerado por `p4c-bm2-ss --arch v1model` |
-| `ml/rf_trainer.py` | `TemporalRFTrainer`: RF 13 features → DT 4 features raw → regras P4 range |
-| `ml/models/` | Snapshots versionados do modelo (JSON, gerados em execução) |
-| `ctrl_node.py` | Controlador autônomo: eleição Bully, papéis Global/Local, anel TCP, heartbeat UDP |
-| `topology_d1.py` | Topologia Mininet em anel: 3 switches BMv2 + 6 hosts, Thrift 9090/9091/9092 |
-| `experiments_d1.py` | Experimentos E8–E12 (mobility, epoch, quarantine, failover, reentry) |
-| `run_tests_d1d2.py` | Suite integrada — sobe anel + E8/E9/E10 + ML — `9 / 9 checks passed` |
-| `config_s1.json` | Config do nó 1: thrift=9090, heartbeat=9191, control=9292 |
-| `config_s2.json` | Config do nó 2: thrift=9091, heartbeat=9192, control=9293 |
-| `config_s3.json` | Config do nó 3: thrift=9092, heartbeat=9193, control=9294 |
-| `colorless-controller.service` | Unit systemd para auto-restart do ctrl_node |
-| `docs/D1_D2_design.md` | Decisões arquiteturais: digest por polling, VXLAN header swap, Bully vs Raft, etc. |
-
-### Artefatos gerados (ignorados pelo git)
-
-| Arquivo | Conteúdo |
-|---|---|
-| `policy.json` | Perfis de VLAN, epoch atual |
-| `inventory.json` | Dispositivos enrollados, tokens, identity_ids |
-| `secrets.json` | Chave mestra HMAC (**chmod 600**) |
-| `behavior_tree.json` | Última DT compilada |
-| `device_registry.db` | Banco SQLite de pré-cadastro |
-| `results/<ts>/*.jsonl` | Resultados de experimentos, legíveis por máquina |
-
-> O antigo `Colorless_Ports_PoC_Relatorio_Tecnico.pdf` e `generate_pdf.py` descrevem
-> o pipeline anterior baseado em porta e são mantidos apenas como referência histórica.
-
----
-
-## Pipeline de admissão de dispositivos
-
-O projeto agora suporta dois caminhos de encaminhamento distintos e uma VLAN de
-staging pré-admissão, tornando o laboratório mais próximo de um fluxo real de
-onboarding empresarial.
-
-### Mapa de VLANs
-
-| VLAN | Finalidade |
-|---|---|
-| 10 | Dispositivos de usuário final (pc) |
-| 20 | Dispositivos IoT |
-| 30 | Impressoras |
-| 200 | **Staging** — dispositivos desconhecidos aguardam aqui até o `admission.py` decidir |
-| 210 | Pontos de acesso (caminho bypass) |
-| 220 | Câmeras IP (caminho bypass) |
-| 999 | Quarentena — tokens adulterados, epochs desatualizados, dispositivos rejeitados |
-
-### Classes de dispositivos
-
-| Classe | Caminho de enroll | Observações |
-|---|---|---|
-| `pc` | identity shim (Estágios A/B/C) | Token HMAC obrigatório |
-| `iot` | identity shim (Estágios A/B/C) | Token HMAC obrigatório |
-| `printer` | identity shim (Estágios A/B/C) | Token HMAC obrigatório |
-| `accesspoint` | tabela `mac_bypass` | Sem identity shim; admitido por MAC |
-| `camera` | tabela `mac_bypass` | Sem identity shim; admitido por MAC |
-| `suspect` | quarentena | Sinalizado pelo watcher do Estágio C |
-
-### Decisão de encaminhamento (por pacote)
-
-```
-Quadro recebido
-    │
-    ├─ tem identity shim? ──► identity_classification (Estágio A)
-    │                               │
-    │                         token + epoch válidos?
-    │                           ├── sim ──► contadores Estágio B → verificação quarentena Estágio C
-    │                           └── não ──► VLAN 999
-    │
-    └─ sem shim ─────────────► tabela mac_bypass
-                                    ├── MAC bypass conhecido ──► VLAN 210 / 220 / ...
-                                    └── MAC desconhecido     ──► VLAN 200 (staging)
-                                                                        │
-                                                                 admission.py decide
-                                                                   ├── admit  → enroll() → VLAN final
-                                                                   ├── reject → VLAN 999
-                                                                   └── hold   → permanece na VLAN 200
+```text
+.
+├── cenario1_vlan_tradicional/   # VLAN por porta
+├── cenario2_dot1x_peap/         # NAC 802.1X/PEAP/RADIUS semântico
+├── cenario3_colorless_tese/     # proposta Identity-Defined Colorless Ports
+├── comparacao/                  # estatísticas, tabelas e figuras
+└── README.md                    # documentação consolidada
 ```
 
-### Daemons de enroll
+## Pré-requisitos
 
-Dois daemons opcionais cobrem o fluxo de auto-enroll. Escolha conforme o
-nível de confiança na rede:
+- Docker Desktop ou Docker Engine com Docker Compose v2;
+- aproximadamente 1–2 GB livres para a imagem `p4lang/behavioral-model` na
+  primeira execução;
+- Python 3.10+ no host para a análise (`numpy`, `scipy` e `matplotlib`,
+  instaláveis com `comparacao/requirements.txt`).
 
-**`registrar.py`** — leve, somente registry. Pré-cadastre os dispositivos em
-`device_registry.db` antes de conectá-los. O daemon fareja novos MACs e os
-enrolla imediatamente se aparecerem no banco.
+Os containers usam `linux/amd64`, `privileged: true` e BMv2 em espaço de
+usuário. Os JSONs P4 já acompanham os cenários; o bootstrap só recompila se
+`p4c` estiver disponível no container.
+
+No Docker Desktop para macOS, o hypervisor pode bloquear a criação dos
+namespaces/veths necessários ao Mininet. Os runners, testes, BMv2 e análise
+continuam utilizáveis; execute `topo.py --mininet` em Linux nativo ou VM com
+`CAP_NET_ADMIN` para a topologia Mininet interativa.
+
+## Protocolo experimental comum
+
+Os três cenários registram JSONL com o mesmo esquema lógico, incluindo
+`scenario`, `event`, `run`, `latency_ms`, `blocked`, `ops_humanas`, VLAN,
+estados e evidências de validação.
+
+```json
+{
+  "schema_version": "1.0",
+  "scenario": "dot1x_peap",
+  "event": "E-A",
+  "run": 1,
+  "latency_ms": 29.2,
+  "blocked": false,
+  "ops_humanas": 0
+}
+```
+
+| Evento | Pergunta avaliada |
+| --- | --- |
+| **E-A** | Quanto esforço/tempo é necessário para autorizar um equipamento novo? |
+| **E-B** | O que ocorre quando um dispositivo muda de porta? |
+| **E-C** | Quanto tempo até a quarentena após um port scan? |
+| **E-D** | Qual a taxa de bloqueio para tentativa sem identidade ou credencial válida? |
+
+`latency_ms` representa a latência lógica do fluxo de controle/protocolo e
+`wallclock_ms` é armazenada separadamente. Os dados validam os artefatos e as
+invariantes de software; não representam um benchmark físico de hardware ou
+throughput de BMv2 sob carga.
+
+## Cenário 1 — VLAN tradicional por porta
+
+O primeiro laboratório representa switching convencional: a VLAN pertence à
+porta física. Dois switches BMv2 são conectados por trunk 802.1Q, seis hosts
+usam portas access e uma ligação alternativa pré-cabeada de `h1` permite
+repetir a troca de porta. O pipeline `p4/static_vlan.p4` valida o papel da
+porta, allow-list de VLAN, ACL manual e encaminhamento L2 estático. Quadros
+marcados em porta access e quadros sem tag no trunk são descartados.
+
+![Arquitetura VLAN tradicional](cenario1_vlan_tradicional/figuras/arquitetura.png)
+
+### Executar
 
 ```bash
-# Pré-cadastrar um dispositivo
-python3 device_registry.py add \
-    --mac aa:bb:cc:dd:ee:ff --name "Notebook-Alice" \
-    --class pc --owner alice@exemplo.com --expires-days 365
-
-# Iniciar o daemon
-sudo python3 registrar.py --ifaces s1-eth1 s1-eth2 s1-eth3
-```
-
-**`admission.py`** — fingerprinting completo + ML. Adequado quando os dispositivos
-não estão pré-cadastrados. Coleta 8 segundos de sinais passivos (opções DHCP,
-ARP, mDNS, LLDP, pilha TCP/IP), depois sonda banners HTTP, executa um classificador
-RandomForest e verifica com `device_registry.db` antes de decidir.
-
-```bash
-sudo python3 admission.py --ifaces s1-eth1 s1-eth2 s1-eth3
-# opcional: sudo python3 admission.py --ifaces s1-eth1 --collect-window 15 --report
-```
-
-Os dois daemons são independentes; `admission.py` substitui `registrar.py`
-para dispositivos de infraestrutura (`accesspoint`, `camera`) nos quais o
-identity shim não é viável.
-
----
-
-## Início rápido
-
-### PoC base (1 switch)
-
-```bash
-# Sobe o container (bind-mount nesta pasta)
+cd cenario1_vlan_tradicional
 docker compose up -d
-docker exec -it p4-colorless-poc bash
+docker compose exec vlan-lab bash bootstrap.sh
+docker compose exec vlan-lab python3 experiments.py --quick
 
-# Dentro do container
-cd /root/colorless_poc
-apt-get install -y -q mininet iproute2 iputils-ping python3-pip
-python3 -m pip install mininet scapy scikit-learn numpy
-p4c --target bmv2 --arch v1model colorless.p4   # ou use colorless.json já compilado
-python3 topo.py
+# Batch estatístico nominal (N=30 por evento)
+docker compose exec vlan-lab python3 experiments.py --runs 30
+docker compose down
 ```
 
-`topo.py` enrolla h1=pc, h2=iot, h3=printer, cria tokens HMAC, carrega a DT bootstrap
-em `behavior_classifier`, configura grupos multicast e abre o CLI do Mininet.
-
-### Extensões D1/D2 (anel de 3 switches)
-
-O pipeline estendido já está compilado em `p4src/colorless_d1d2.json`. Para rodar
-a suite de testes integrada diretamente:
+Para inspecionar a configuração sem iniciar Mininet:
 
 ```bash
-docker exec -it p4-colorless-poc bash -c \
-  "cd /root/colorless_poc && pkill -9 simple_switch 2>/dev/null; mn -c >/dev/null 2>&1; \
-   python3 run_tests_d1d2.py"
+docker compose exec vlan-lab python3 topo.py --json
+docker compose exec vlan-lab python3 admin_cli.py show
+docker compose exec vlan-lab python3 -m unittest discover -s tests -v
 ```
 
-Para subir o anel interativamente e explorar com o CLI:
+| Evento | Demonstração | Operações humanas |
+| --- | --- | ---: |
+| E-A | Um IoT chega a uma porta VLAN 10 e precisa que ela seja alterada para VLAN 20. | 1 |
+| E-B | Um PC troca de porta; a anterior é limpa e a nova é reconfigurada. | 2 |
+| E-C | Um port scan exige uma ACL de origem inserida manualmente. | 1 |
+| E-D | Um MAC desconhecido herda a VLAN da porta e não é bloqueado. | 0 |
+
+Isso evidencia a dependência da localização física: equipamentos em VLANs
+distintas exigem reconfiguração manual ao entrar ou mudar de porta.
+
+## Cenário 2 — 802.1X/PEAP com VLAN dinâmica
+
+O segundo laboratório modela uma arquitetura NAC associada a switches Cisco,
+Juniper e Aruba. Há supplicant, authenticator, RADIUS e atribuição dinâmica de
+VLAN. O P4 `p4/dot1x.p4` aplica *default deny*; antes da autenticação, apenas
+EAPOL (`EtherType 0x888e`) é aceito. Um `Access-Accept` instala uma entrada
+`(porta, MAC) → VLAN` em `session_policy`.
+
+`authenticator.py` implementa uma máquina de estados semântica
+EAP/PEAP/MSCHAPv2, com atributos RADIUS e `CoA` para VLAN 999. A base SQLite
+`users.db` usa PBKDF2-SHA256 com salt; não armazena senhas em claro. Este é um
+modelo determinístico de protocolo, não uma implementação interoperável de
+TLS, FreeRADIUS, hostapd ou PEAP/MSCHAPv2 de produção.
+
+![Arquitetura 802.1X/PEAP](cenario2_dot1x_peap/figuras/arquitetura.png)
+
+### Executar
 
 ```bash
-docker exec -it p4-colorless-poc bash
-cd /root/colorless_poc
-pkill -9 simple_switch 2>/dev/null; mn -c >/dev/null 2>&1
-python3 topology_d1.py   # sobe 3 switches + 6 hosts e abre CLI do Mininet
+cd cenario2_dot1x_peap
+docker compose up -d
+docker compose exec dot1x-lab bash bootstrap.sh
+docker compose exec dot1x-lab python3 experiments.py --quick
+
+# Batch estatístico nominal (N=30 por evento)
+docker compose exec dot1x-lab python3 experiments.py --runs 30
+docker compose down
 ```
 
----
-
-## Cenários de demonstração
-
-Antes de executar qualquer cenário, limpe o estado de execuções anteriores:
+Um fluxo didático individual pode ser inspecionado assim:
 
 ```bash
-pkill -9 simple_switch 2>/dev/null; mn -c >/dev/null 2>&1
-rm -f policy.json inventory.json secrets.json behavior_tree.json
-python3 topo.py
+docker compose exec dot1x-lab python3 supplicant.py \
+  --user alice --password alice-demo-2026 \
+  --mac 02:00:00:00:00:01 --port 1
+docker compose exec dot1x-lab python3 -m unittest discover -s tests -v
 ```
 
-Em seguida, dentro do CLI do Mininet (`mininet> `):
+```text
+UNAUTHORIZED → IDENTITY → PEAP_TLS → MSCHAP_CHALLENGE → AUTHORIZED
+AUTHORIZED → QUARANTINED (CoA) | DISCONNECTED (mudança de porta)
+```
 
-### Cenário 1 — Tráfego legítimo com identity tag
+| Evento | Demonstração |
+| --- | --- |
+| E-A | Autenticação, `Tunnel-Private-Group-ID` e VLAN dinâmica. |
+| E-B | Revogação da sessão na porta antiga e reautenticação completa na nova. |
+| E-C | CoA autenticado move a sessão para a VLAN de quarentena 999. |
+| E-D | MAC spoofado sem credencial válida recebe `Access-Reject`. |
+
+O cenário demonstra que apenas trocar o MAC não basta para acessar a rede. Ele
+não deve ser interpretado como proteção contra roubo de credenciais.
+
+## Cenário 3 — Portas Colorless definidas por identidade
+
+O terceiro laboratório materializa o núcleo da tese **Identity-Defined
+Colorless Ports**: token HMAC de 64 bits com epoch (Estágio A), Random Forest
+temporal com 13 atributos destilado em árvore P4 (Estágio B) e quarentena
+autônoma por limiar no plano de dados (Estágio C/D2). Os componentes usados
+ficam autocontidos em `p4/`, `control_plane.py`, `identity_client.py`,
+`admission.py`, `device_registry.py`, `registrar.py` e `ml/`.
+
+O experimento comparativo usa um switch BMv2 e quatro portas, o que permite
+validar A/B/C/D2 sem depender do caminho histórico D1/VXLAN. A topologia
+inter-switch/VXLAN não é usada como evidência, pois o PoC de origem removia o
+*identity shim* antes da entrega remota.
+
+![Arquitetura Colorless](cenario3_colorless_tese/figuras/arquitetura.png)
+
+### Executar
 
 ```bash
-# dentro do CLI do Mininet
-h3 python3 identity_client.py serve &
-h1 python3 identity_client.py ping --dst 10.0.0.3 -n 3
+cd cenario3_colorless_tese
+docker compose up -d
+docker compose exec colorless-lab bash bootstrap.sh
+docker compose exec colorless-lab python3 experiments.py --quick
+
+# Batch estatístico nominal (N=30 por evento)
+docker compose exec colorless-lab python3 experiments.py --runs 30
+docker compose down
 ```
 
-`h3` deve receber o identity shim e o IP interno. Os pings funcionam porque tanto
-`h1` quanto `h3` estão enrollados e na VLAN 10.
-
-### Cenário 2 — Adulteração de token (defesa do Estágio A)
+Para verificar a topologia e o pipeline:
 
 ```bash
-h1 python3 identity_client.py send --dst 10.0.0.3 --tamper-token
+docker compose exec colorless-lab python3 topo.py --json
+docker compose exec colorless-lab python3 topo.py --verify-pipeline
+docker compose exec colorless-lab python3 -m unittest discover -s tests -v
 ```
 
-O token não corresponde mais a `identity_classification`, então o pacote é forçado
-para a VLAN de quarentena (999) e descartado em `mac_forwarding` (sem regra para
-VLAN 999 + dstMAC, ação padrão `flood`, mas essa VLAN não tem peers).
+| Evento | Demonstração |
+| --- | --- |
+| E-A | Perfil temporal é admitido, recebe token HMAC/epoch e VLAN sem operação humana. |
+| E-B | A mesma identidade muda de porta sem reconfigurar portas. |
+| E-C | O limiar D2 grava `quarantine_state` e força VLAN 999 sem controlador. |
+| E-D | Token ausente ou inválido fica isolado das VLANs produtivas em VLAN 999. |
 
-### Cenário 3 — Replay de epoch desatualizado
+O D2 usa `WINDOW_DURATION_US = 60_000_000`. Assim, em E-C,
+`reaction_enforcement_ms` mede a ação após o limiar, enquanto
+`end_to_end_reaction_ms` inclui a janela de observação. Ambos devem ser
+considerados ao interpretar os resultados.
+
+Limites conhecidos: o token é validado por `(token, epoch)`, sem vinculação ao
+MAC de origem; um token capturado pode sofrer replay durante o mesmo epoch.
+Em E-D, `blocked` significa sem acesso às VLANs produtivas, e não ausência
+absoluta de entrega a um domínio/sink de quarentena.
+
+## Executar a comparação completa
+
+Rode primeiro os três batches (ou `--quick` para validação). Cada execução
+grava um JSONL imutável dentro de `results/`, por bind mount no host. Então,
+na raiz do repositório:
 
 ```bash
-# no host (fora do Mininet), rotacione o epoch:
-docker exec -it p4-colorless-poc python3 /root/colorless_poc/control_plane.py rotate-epoch
-docker exec -it p4-colorless-poc python3 /root/colorless_poc/control_plane.py sync
-
-# dentro do Mininet, replaye um pacote com epoch antigo:
-h1 python3 identity_client.py send --dst 10.0.0.3 --tamper-epoch -1
+python3 -m pip install -r comparacao/requirements.txt
+python3 comparacao/stats.py
+MPLBACKEND=Agg python3 comparacao/figuras.py
 ```
 
-O registrador `current_epoch` agora é maior que o `epoch` reproduzido. O pacote é
-colocado em quarentena.
+Por padrão, os scripts escolhem o JSONL mais recente de cada cenário, evitando
+misturar batches com tamanhos de amostra distintos. Use `--all-runs` para
+agregar todos os arquivos disponíveis.
 
-### Cenário 4 — Reação autônoma do Estágio C
+### Saídas geradas
 
-```bash
-# Terminal 1 (host): inicia o watcher autônomo
-docker exec -it p4-colorless-poc python3 /root/colorless_poc/control_plane.py watch
+- [`comparacao/tabelas/comparacao_cenarios.csv`](comparacao/tabelas/comparacao_cenarios.csv): N, média ± DP, mínimo/máximo, p50/p90/p95/p99, taxa de bloqueio e intervalo de Wilson de 95%.
+- [`comparacao/tabelas/mann_whitney_holm.csv`](comparacao/tabelas/mann_whitney_holm.csv): Mann–Whitney U bilateral, Cliff's delta e correção Holm por evento.
+- [`comparacao/figuras/boxplots_comparativos.png`](comparacao/figuras/boxplots_comparativos.png): boxplots de E-A/E-B/E-C em escala logarítmica.
+- [`comparacao/figuras/taxa_bloqueio_e_d.png`](comparacao/figuras/taxa_bloqueio_e_d.png): taxa de bloqueio do evento E-D.
+- [`comparacao/figuras/reacao_e_c_ponta_a_ponta.png`](comparacao/figuras/reacao_e_c_ponta_a_ponta.png): separa a ação D2 da janela de detecção.
 
-# Terminal 2 (dentro do Mininet): h2 está enrollado como IoT mas começa
-# a se comportar como um port scanner
-mininet> h2 python3 identity_client.py flood --syn -n 600 -i 0
-```
+![Boxplots comparativos](comparacao/figuras/boxplots_comparativos.png)
 
-Em poucos segundos o watcher deve imprimir algo como:
+![Taxa de bloqueio E-D](comparacao/figuras/taxa_bloqueio_e_d.png)
 
-```
-[12:04:11] QUARANTINE id=2 mac=00:00:00:00:00:02 :: iot fanout 73 > 5
-```
+## Como interpretar os resultados
 
-Os pacotes subsequentes de `h2` vão para a VLAN 999. Para liberar:
+- **E-A e E-B:** compare latência, `ops_humanas` e estado final. VLAN
+  tradicional exige atuação administrativa; 802.1X troca isso por
+  autenticação; Colorless usa identidade independente da porta.
+- **E-C:** compare a ação de enforcement e a reação ponta a ponta. A
+  quarentena D2 pode ser rápida após o limiar, mas a detecção depende da janela
+  de observação configurada.
+- **E-D:** é uma métrica binária; use a taxa de bloqueio e seu intervalo de
+  Wilson, não boxplots. No cenário VLAN, a herança por porta é a vulnerabilidade
+  demonstrada; nos outros dois, o objetivo é impedir acesso às VLANs
+  produtivas.
+- **Testes estatísticos:** Mann–Whitney e Cliff's delta com Holm mostram
+  diferenças de distribuição nos eventos de latência. Eles não convertem uma
+  simulação semântica em medida de desempenho de hardware.
 
-```bash
-python3 control_plane.py release --identity-id 2
-```
+## Encerrar e limpar resultados locais
 
-### Cenário 5 — Aprendizado comportamental contínuo
+Para encerrar um cenário, execute `docker compose down` dentro do diretório
+dele. Os arquivos de resultados são preservados no host e ignorados pelo Git;
+remova-os manualmente apenas se desejar iniciar uma nova coleta limpa.
 
-Enquanto o laboratório está em execução, é possível retreinar a árvore a partir do
-estado atual dos registradores:
-
-```bash
-python3 control_plane.py train --max-depth 4
-```
-
-A árvore é carregada ao vivo em `behavior_classifier`. As folhas são salvas em
-`behavior_tree.json` para inspeção do que foi aprendido.
-
----
-
-## Experimentos (para o artigo acadêmico)
-
-Cada experimento exige um estado limpo do laboratório. Reinicie antes de cada execução:
-
-```bash
-pkill -9 simple_switch 2>/dev/null; mn -c >/dev/null 2>&1
-rm -f policy.json inventory.json secrets.json behavior_tree.json
-python3 topo.py
-```
-
-Em seguida, em um segundo terminal (ou pelo CLI do Mininet):
-
-```bash
-docker exec -it p4-colorless-poc bash
-cd /root/colorless_poc
-```
-
-`experiments.py` grava resultados legíveis por máquina em `results/<run>/*.jsonl`.
-
-| Experimento | Pergunta respondida | Comando |
-|---|---|---|
-| E1 — correção de token | Quantos pacotes adulterados / desatualizados o Estágio A realmente bloqueia? | `python3 experiments.py e1-token --dst 10.0.0.3 --repeat 100` |
-| E2 — impacto da rotação | Qual é a perda de pacotes durante uma rotação de epoch? | `python3 experiments.py e2-rotation --identity-id 1 --observe-seconds 5` |
-| E3 — latência de reação | Quão rápida é a quarentena autônoma comparada a um round trip RADIUS+CoA? | `python3 experiments.py e3-reaction --identity-id 2 --flood-count 600` |
-| E4 — acurácia do classificador | Qual é a matriz de confusão do Estágio B sob tráfego rotulado? | `python3 experiments.py e4-accuracy --duration 60` |
-
-Para E4, conduza cada host com um perfil de tráfego rotulado (um terminal por host)
-usando `identity_client.py` e pós-processe os snapshots offline.
-
----
-
-## Testes automatizados
-
-### Smoke test — PoC base (1 switch)
-
-`_smoketest.py` sobe o laboratório, executa oito verificações, imprime PASS/FAIL para
-cada uma e encerra. Use-o para confirmar que um checkout limpo funciona.
-
-```bash
-docker exec -it p4-colorless-poc bash -c \
-  "cd /root/colorless_poc && pkill -9 simple_switch 2>/dev/null; mn -c >/dev/null 2>&1; \
-   rm -f policy.json inventory.json secrets.json behavior_tree.json; \
-   python3 _smoketest.py"
-```
-
-Saída esperada: `8 / 8 checks passed`.
-
-| # | Verificação | Estágio |
-|---|-------------|---------|
-| 1 | ICMP com identity tag válido chega ao destino | A |
-| 2 | Token adulterado não incrementa contadores de Stage B | A |
-| 3 | Epoch desatualizado é rejeitado sem exceção | A |
-| 4 | Flood de h2: contador de pkts sobe ≥ 50 | B |
-| 5 | Flood de h2: contador de SYNs sobe ≥ 30 | B |
-| 6 | Flood de h2: fan-out via Bloom sobe ≥ 5 | B |
-| 7 | Identidade em quarentena não incrementa Stage B | C |
-| 8 | Rotação de epoch incrementa `current_epoch` para 2 | — |
-
----
-
-### Testes D1/D2/Resiliência — anel de 3 switches
-
-`run_tests_d1d2.py` sobe a topologia em anel (`topology_d1.py`), executa E8/E9/E10 e
-os testes de ML D2, e encerra com PASS/FAIL por verificação.
-
-```bash
-docker exec -it p4-colorless-poc bash -c \
-  "cd /root/colorless_poc && pkill -9 simple_switch 2>/dev/null; mn -c >/dev/null 2>&1; \
-   python3 run_tests_d1d2.py"
-```
-
-Saída esperada: `9 / 9 checks passed`.
-
-| # | Verificação | Resultado obtido |
-|---|-------------|-----------------|
-| 1 | E8 executou sem erro | — |
-| 2 | E8 — h1 detectado em s3 após migração | 0.118 s (baseline EAP: 2.0 s, **17× mais rápido**) |
-| 3 | E9 — `current_epoch` atualizado nos 3 switches | epoch 3 → 4 em s1, s2, s3 |
-| 4 | E10 — quarentena propagada nos 3 switches | s1=0.16 s, s2=0.20 s, s3=0.24 s (< 1 ciclo HB de 2 s) |
-| 5 | RF treinou com dados sintéticos | 160 amostras, 50 árvores |
-| 6 | DT destilado gerou regras P4 | 2 regras de range compiladas |
-| 7 | Thresholds computados (fanout 95p) | threshold\_fanout=40, threshold\_syn=5 |
-| 8 | Links físicos s1↔s2↔s3 estabelecidos | veth pairs criados |
-| 9 | `identity_client` h1 → h3 cross-switch | frame com identity shim enviado |
-
----
-
-### Experimentos E11/E12 — failover e reentrada (requer ctrl_node)
-
-E11 (eleição Bully) e E12 (reentrada com state_dump) precisam de três instâncias de
-`ctrl_node.py` rodando em paralelo. Após subir a topologia:
-
-```bash
-# Terminal 1 — s1 (nó 1, inicia como Local)
-docker exec -it p4-colorless-poc bash -c \
-  "cd /root/colorless_poc && python3 ctrl_node.py config_s1.json"
-
-# Terminal 2 — s2 (nó 2, torna-se Global após eleição)
-docker exec -it p4-colorless-poc bash -c \
-  "cd /root/colorless_poc && python3 ctrl_node.py config_s2.json"
-
-# Terminal 3 — s3 (nó 3, Global inicial — maior node_id)
-docker exec -it p4-colorless-poc bash -c \
-  "cd /root/colorless_poc && python3 ctrl_node.py config_s3.json"
-```
-
-Em seguida, em outro terminal:
-
-```bash
-# E11 — mata o Global (s3) e mede tempo de eleição
-docker exec -it p4-colorless-poc bash -c \
-  "cd /root/colorless_poc && python3 experiments_d1.py e11-failover \
-   --h1-mac 00:00:00:01:00:01"
-
-# E12 — reinicia s3 com state_dump para recuperar estado consistente
-docker exec -it p4-colorless-poc bash -c \
-  "cd /root/colorless_poc && python3 ctrl_node.py config_s3.json \
-   --request-state-dump && \
-   python3 experiments_d1.py e12-reentry"
-```
-
-Comportamento esperado para E11: novo Global eleito em < 9 s (3 × heartbeat\_timeout).
-Comportamento esperado para E12: s3 entra como Local sem sobrescrever o estado do novo Global.
-
----
-
-## Limitações e notas honestas de escopo
-
-1. **HMAC não é computado no plano de dados.** P4_16 / v1model não tem criptografia
-   nativa. O plano de dados faz apenas verificação por correspondência exata de um
-   token pré-computado. Isso é portável para Tofino. Colocar o HMAC dentro do binário
-   BMv2 (extern) é viável, mas não portaria para hardware e é portanto considerado um
-   beco sem saída para este trabalho.
-2. **Anti-replay é grosseiro.** Apenas o `epoch` é verificado; nonces por pacote seriam
-   a contramedida adequada. Isso fica como trabalho futuro.
-3. **Dimensionamento do filtro de Bloom** em `colorless.p4` é generoso (4096 bits ×
-   1024 identidades) porque o BMv2 não tem pressão de memória. Uma portagem para Tofino
-   reduziria isso e aceitaria a taxa mais alta de falsos positivos.
-4. **A árvore de decisão é treinada offline.** Essa é a escolha arquitetural correta
-   para P4 — veja Planter, IIsy, pForest. Treinamento online no plano de dados não é
-   realista com os alvos atuais.
-5. **A reação do Estágio C vive atualmente no controlador** (loop `watch`). Mover o
-   gatilho completamente para o plano de dados (ex.: comparar uma feature com um
-   registrador de limiar por classe e virar `quarantine_state` em P4) é uma extensão
-   pequena mas bem delimitada que empurraria a contribuição além da literatura existente.
-6. **Switch único.** A continuidade de identidade entre switches (o identity shim
-   sobrevive a um hop de tronco?) não é abordada. Federação multi-switch é um
-   desdobramento natural.
-7. **O RandomForest de `admission.py` é treinado com dados sintéticos.** Os vetores de
-   fingerprint são heurísticas criadas manualmente. Uma implantação real exigiria um
-   dataset de captura rotulado. A decisão do ML é sempre verificada contra
-   `device_registry.db`; a admissão autônoma para dispositivos não cadastrados só é
-   ativada com confiança ≥ 80% para classes bypass conhecidas.
-8. **O caminho `mac_bypass` não tem proteção criptográfica.** Dispositivos de
-   infraestrutura admitidos apenas por MAC são suscetíveis a spoofing. A verificação de
-   inconsistência do `admission.py` (classe ML ≠ classe do registry com confiança
-   ≥ 85%) é uma mitigação parcial, não uma contramedida completa.
-
----
-
-## Referências para leitura antes de submeter qualquer coisa
-
-- Hauser et al., **P4sec** (IEEE Access 2023) — 802.1X / MACsec / IPsec em P4
-- Hauser et al., **P4-MACsec** (IEEE Access 2020)
-- Kang et al., **Poise** (USENIX Security 2020) — BYOD sensível ao contexto em P4
-- Fink et al., **P4Ward** (IEEE LCN 2025) — controle de acesso baseado em MUD em P4
-- Zheng et al., **Planter** / **IIsy** / **pForest** — árvores ML compiladas para P4
-- Mazloum et al., 2022 — survey sobre aplicações de segurança em P4 (Computer Networks)
+As documentações operacionais detalhadas permanecem em
+[`cenario1_vlan_tradicional/README.md`](cenario1_vlan_tradicional/README.md),
+[`cenario2_dot1x_peap/README.md`](cenario2_dot1x_peap/README.md) e
+[`cenario3_colorless_tese/README.md`](cenario3_colorless_tese/README.md).

@@ -29,7 +29,9 @@ Bully election algorithm (pure Python, no external consensus library):
      - Restart s3: s3 detects it is lower than current Global (s2).
        It receives VICTORY from s2 and becomes a Local.
 
-Design decisions documented in docs/D1_D2_design.md.
+The comparative laboratory and its limitations are documented in the
+repository README. This optional D1 control-ring component is retained as a
+research reference and is not used by the one-switch A/B/C/D2 experiments.
 
 Usage:
     python3 ctrl_node.py config_s1.json
