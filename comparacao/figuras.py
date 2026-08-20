@@ -7,13 +7,13 @@ import os
 import shutil
 from collections import defaultdict
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional, Tuple
 
 # Evita tentativa de escrita em ~/.matplotlib quando executado em sandbox.
 os.environ.setdefault("MPLCONFIGDIR", "/private/tmp/sdn-p4-matplotlib")
 os.environ.setdefault("MPLBACKEND", "Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
+from matplotlib.patches import Circle, FancyArrowPatch, FancyBboxPatch, Rectangle
 
 import stats
 
@@ -23,77 +23,267 @@ FIGURES_DIR = ROOT / "comparacao" / "figuras"
 COLORS = {"vlan_tradicional": "#e76f51", "dot1x_peap": "#457b9d", "colorless_tese": "#2a9d8f"}
 LABELS = {"vlan_tradicional": "VLAN tradicional", "dot1x_peap": "802.1X / PEAP", "colorless_tese": "Colorless / tese"}
 
+PALETTE = {
+    "canvas": "#F7F9FC",
+    "ink": "#162B3A",
+    "muted": "#607483",
+    "line": "#B8C7D1",
+    "panel": "#EEF3F7",
+    "white": "#FFFFFF",
+    "teal": "#147D8A",
+    "blue": "#3168B3",
+    "orange": "#D97724",
+    "red": "#C74B4B",
+    "green": "#3C8D68",
+    "teal_tint": "#DFF2F3",
+    "blue_tint": "#E3EEFA",
+    "orange_tint": "#FFF0E2",
+    "red_tint": "#FCE8E8",
+    "green_tint": "#E5F4EC",
+}
 
-def _box(ax, xy, text, color="#e9ecef", width=0.20, height=0.12):
-    patch = FancyBboxPatch(xy, width, height, boxstyle="round,pad=0.015", linewidth=1.3,
-                           edgecolor="#264653", facecolor=color)
-    ax.add_patch(patch)
-    ax.text(xy[0] + width / 2, xy[1] + height / 2, text, ha="center", va="center", fontsize=8, wrap=True)
-    return (xy[0] + width / 2, xy[1] + height / 2)
 
-
-def _arrow(ax, start, end, text=""):
-    ax.add_patch(FancyArrowPatch(start, end, arrowstyle="->", mutation_scale=12, linewidth=1.1, color="#264653"))
-    if text:
-        ax.text((start[0] + end[0]) / 2, (start[1] + end[1]) / 2 + 0.025, text, ha="center", fontsize=7)
-
-
-def _canvas(title: str):
-    fig, ax = plt.subplots(figsize=(10, 5.4))
-    ax.set_xlim(0, 1); ax.set_ylim(0, 1); ax.axis("off"); ax.set_title(title, fontsize=14, weight="bold", pad=14)
+def _canvas(kicker: str, title: str, subtitle: str):
+    """Cria uma base editorial comum para as três arquiteturas."""
+    fig = plt.figure(figsize=(15.5, 8.7), facecolor=PALETTE["canvas"])
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.axis("off")
+    ax.add_patch(Rectangle((0, 0.846), 1, 0.154, facecolor=PALETTE["white"], edgecolor="none", zorder=0))
+    ax.text(0.045, 0.966, kicker.upper(), color=PALETTE["teal"], fontsize=9, weight="bold", va="top")
+    ax.text(0.045, 0.925, title, color=PALETTE["ink"], fontsize=21, weight="bold", va="top")
+    ax.text(0.045, 0.878, subtitle, color=PALETTE["muted"], fontsize=10.5, va="top")
+    ax.add_patch(Rectangle((0.045, 0.845), 0.91, 0.0023, facecolor="#D8E2E9", edgecolor="none"))
     return fig, ax
 
 
+def _panel(ax, x: float, y: float, width: float, height: float, label: str, detail: str = "") -> None:
+    ax.add_patch(
+        FancyBboxPatch(
+            (x, y), width, height, boxstyle="round,pad=0.008,rounding_size=0.018",
+            linewidth=0.8, edgecolor="#D8E2E9", facecolor=PALETTE["panel"], zorder=0,
+        )
+    )
+    ax.text(x + 0.017, y + height - 0.026, label.upper(), fontsize=8.3, weight="bold", color=PALETTE["muted"], va="top")
+    if detail:
+        ax.text(x + width - 0.017, y + height - 0.026, detail, fontsize=7.8, color=PALETTE["muted"], ha="right", va="top")
+
+
+def _card(
+    ax,
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    title: str,
+    body: str,
+    *,
+    accent: str,
+    icon: str,
+    footer: str = "",
+) -> None:
+    """Cartão de componente com sombra, ícone e hierarquia tipográfica."""
+    ax.add_patch(
+        FancyBboxPatch(
+            (x + 0.006, y - 0.008), width, height, boxstyle="round,pad=0.008,rounding_size=0.016",
+            linewidth=0, facecolor="#A9B8C4", alpha=0.18, zorder=1,
+        )
+    )
+    ax.add_patch(
+        FancyBboxPatch(
+            (x, y), width, height, boxstyle="round,pad=0.008,rounding_size=0.016",
+            linewidth=0.95, edgecolor="#D4E0E8", facecolor=PALETTE["white"], zorder=2,
+        )
+    )
+    ax.add_patch(Rectangle((x, y), 0.012, height, facecolor=accent, edgecolor="none", zorder=3))
+    icon_center = (x + 0.048, y + height - 0.052)
+    ax.add_patch(Circle(icon_center, 0.022, facecolor=accent, edgecolor="none", zorder=4))
+    ax.text(*icon_center, icon, color="white", fontsize=7.3, weight="bold", ha="center", va="center", zorder=5)
+    text_x = x + 0.082
+    ax.text(text_x, y + height - 0.034, title, color=PALETTE["ink"], fontsize=10.3, weight="bold", va="top", zorder=5)
+    ax.text(text_x, y + height - 0.082, body, color=PALETTE["muted"], fontsize=8.6, va="top", linespacing=1.32, zorder=5)
+    if footer:
+        ax.text(text_x, y + 0.022, footer, color=accent, fontsize=7.7, weight="bold", va="bottom", zorder=5)
+
+
+def _host(ax, x: float, y: float, name: str, vlan: str, *, color: str) -> None:
+    width, height = 0.125, 0.112
+    ax.add_patch(
+        FancyBboxPatch(
+            (x + 0.004, y - 0.006), width, height, boxstyle="round,pad=0.007,rounding_size=0.014",
+            linewidth=0, facecolor="#A9B8C4", alpha=0.14, zorder=1,
+        )
+    )
+    ax.add_patch(
+        FancyBboxPatch(
+            (x, y), width, height, boxstyle="round,pad=0.007,rounding_size=0.014",
+            linewidth=0.9, edgecolor="#D4E0E8", facecolor=PALETTE["white"], zorder=2,
+        )
+    )
+    ax.add_patch(Circle((x + 0.027, y + 0.073), 0.016, facecolor=color, edgecolor="none", zorder=3))
+    ax.text(x + 0.05, y + 0.075, name, color=PALETTE["ink"], fontsize=9.2, weight="bold", va="center", zorder=4)
+    ax.text(x + 0.027, y + 0.034, vlan, color=color, fontsize=8.1, weight="bold", va="center", zorder=4)
+
+
+def _arrow(
+    ax,
+    start: Tuple[float, float],
+    end: Tuple[float, float],
+    label: str = "",
+    *,
+    color: Optional[str] = None,
+    control: bool = False,
+    label_xy: Optional[Tuple[float, float]] = None,
+    rad: float = 0.0,
+) -> None:
+    color = color or PALETTE["ink"]
+    patch = FancyArrowPatch(
+        start,
+        end,
+        arrowstyle="-|>",
+        mutation_scale=13,
+        linewidth=1.55,
+        linestyle=(0, (4, 3)) if control else "solid",
+        color=color,
+        connectionstyle=f"arc3,rad={rad}",
+        zorder=6,
+    )
+    ax.add_patch(patch)
+    if label:
+        lx, ly = label_xy or ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2 + 0.024)
+        ax.text(
+            lx, ly, label, ha="center", va="center", fontsize=7.8, color=color, weight="bold", zorder=7,
+            bbox={"boxstyle": "round,pad=0.20", "facecolor": PALETTE["canvas"], "edgecolor": "none", "alpha": 0.97},
+        )
+
+
+def _link(ax, start: Tuple[float, float], end: Tuple[float, float], *, color: str = "#9EB2BF") -> None:
+    ax.plot([start[0], end[0]], [start[1], end[1]], color=color, linewidth=1.35, solid_capstyle="round", zorder=1)
+
+
+def _footer(ax, title: str, text: str, *, tone: str = "orange") -> None:
+    tones = {
+        "orange": (PALETTE["orange_tint"], PALETTE["orange"]),
+        "red": (PALETTE["red_tint"], PALETTE["red"]),
+        "teal": (PALETTE["teal_tint"], PALETTE["teal"]),
+    }
+    fill, accent = tones[tone]
+    x, y, width, height = 0.045, 0.055, 0.91, 0.090
+    ax.add_patch(
+        FancyBboxPatch(
+            (x, y), width, height, boxstyle="round,pad=0.008,rounding_size=0.014",
+            linewidth=0, facecolor=fill, zorder=0,
+        )
+    )
+    ax.add_patch(Rectangle((x, y), 0.010, height, facecolor=accent, edgecolor="none", zorder=1))
+    ax.text(x + 0.028, y + height - 0.026, title, color=accent, fontsize=8.6, weight="bold", va="top")
+    ax.text(x + 0.028, y + 0.025, text, color=PALETTE["ink"], fontsize=9.1, va="bottom")
+
+
+def _save(fig, destination: Path) -> None:
+    fig.savefig(destination, dpi=180, facecolor=fig.get_facecolor())
+    plt.close(fig)
+
+
 def architecture_vlan(destination: Path) -> None:
-    fig, ax = _canvas("Cenário 1 — VLAN estática por porta")
-    admin = _box(ax, (0.03, 0.72), "Operador\nCLI manual", "#f4a261")
-    s1 = _box(ax, (0.38, 0.62), "s1 BMv2\nport → VLAN", "#f1faee")
-    s2 = _box(ax, (0.68, 0.62), "s2 BMv2\nport → VLAN", "#f1faee")
-    _arrow(ax, (0.23, 0.78), (0.38, 0.68), "configura")
-    _arrow(ax, (0.58, 0.68), (0.68, 0.68), "trunk 802.1Q")
-    for x, label in ((0.28, "h1\nVLAN 10"), (0.47, "h2\nVLAN 20"), (0.63, "h3\nVLAN 10"), (0.84, "h4\nVLAN 20")):
-        host = _box(ax, (x, 0.23), label, "#e9ecef", 0.13, 0.10)
-        if x < 0.55:
-            _arrow(ax, (x + 0.065, 0.33), (0.44 if x < 0.4 else 0.53, 0.62))
-        else:
-            _arrow(ax, (x + 0.065, 0.33), (0.74 if x < 0.75 else 0.83, 0.62))
-    ax.text(0.5, 0.05, "Dispositivo desconhecido herda a VLAN da porta: limitação demonstrada em E-D.", ha="center", fontsize=9)
-    fig.savefig(destination, dpi=180, bbox_inches="tight"); plt.close(fig)
+    fig, ax = _canvas(
+        "Arquitetura comparativa · cenário 1",
+        "VLAN estática por porta",
+        "Controle dependente da localização física · dois switches BMv2 · trunk IEEE 802.1Q",
+    )
+    _panel(ax, 0.275, 0.225, 0.680, 0.565, "Plano de dados", "VLAN definida manualmente por porta")
+    _card(ax, 0.055, 0.585, 0.178, 0.154, "Operador de rede", "CLI manual\nconfigura porta e ACL", accent=PALETTE["orange"], icon="CLI", footer="operações humanas")
+    _card(ax, 0.346, 0.585, 0.235, 0.154, "s1 · BMv2", "port → VLAN\nACL e FDB estáticas", accent=PALETTE["teal"], icon="P4", footer="portas access")
+    _card(ax, 0.680, 0.585, 0.235, 0.154, "s2 · BMv2", "port → VLAN\nACL e FDB estáticas", accent=PALETTE["teal"], icon="P4", footer="portas access")
+    _arrow(ax, (0.233, 0.660), (0.346, 0.660), "configuração manual", color=PALETTE["orange"], control=True, label_xy=(0.286, 0.698))
+    _arrow(ax, (0.581, 0.660), (0.680, 0.660), "TRUNK · 802.1Q", color=PALETTE["blue"], label_xy=(0.631, 0.702))
+    _host(ax, 0.342, 0.337, "h1", "VLAN 10", color=PALETTE["blue"])
+    _host(ax, 0.474, 0.337, "h2", "VLAN 20", color=PALETTE["orange"])
+    _host(ax, 0.676, 0.337, "h3", "VLAN 10", color=PALETTE["blue"])
+    _host(ax, 0.808, 0.337, "h4", "VLAN 20", color=PALETTE["orange"])
+    _link(ax, (0.404, 0.449), (0.412, 0.585))
+    _link(ax, (0.536, 0.449), (0.517, 0.585))
+    _link(ax, (0.738, 0.449), (0.745, 0.585))
+    _link(ax, (0.870, 0.449), (0.850, 0.585))
+    ax.text(0.304, 0.285, "VLAN 10", color=PALETTE["blue"], fontsize=7.8, weight="bold")
+    ax.text(0.399, 0.285, "VLAN 20", color=PALETTE["orange"], fontsize=7.8, weight="bold")
+    ax.text(0.514, 0.285, "troca de porta = reconfiguração", color=PALETTE["muted"], fontsize=7.8)
+    _footer(
+        ax,
+        "E-D · Limitação demonstrada",
+        "Um dispositivo desconhecido herda a VLAN da porta física; a política não acompanha a identidade do equipamento.",
+        tone="orange",
+    )
+    _save(fig, destination)
 
 
 def architecture_dot1x(destination: Path) -> None:
-    fig, ax = _canvas("Cenário 2 — 802.1X/PEAP semântico + VLAN dinâmica")
-    supp = _box(ax, (0.03, 0.45), "Supplicant\nEAPOL", "#e9ecef")
-    sw = _box(ax, (0.29, 0.45), "BMv2\ndefault deny\nEAPOL exceção", "#f1faee")
-    auth = _box(ax, (0.56, 0.45), "Authenticator\nPEAP/MSCHAPv2\nsemântico", "#a8dadc")
-    db = _box(ax, (0.79, 0.45), "users.db\nRADIUS", "#f4a261", width=0.18)
-    _arrow(ax, (0.23, 0.51), (0.29, 0.51), "EAPOL")
-    _arrow(ax, (0.49, 0.51), (0.56, 0.51), "relay/eventos")
-    _arrow(ax, (0.76, 0.54), (0.79, 0.54), "Access-Request")
-    _arrow(ax, (0.79, 0.48), (0.76, 0.48), "Accept + VLAN")
-    _arrow(ax, (0.56, 0.42), (0.49, 0.42), "session_policy")
-    coa = _box(ax, (0.54, 0.15), "Detector → CoA\nVLAN 999", "#ffddd2")
-    _arrow(ax, (0.64, 0.27), (0.66, 0.45), "CoA autenticado")
-    ax.text(0.5, 0.05, "A simulação preserva a máquina de estados e atributos RADIUS; não implementa TLS/MSCHAPv2 interoperável.", ha="center", fontsize=8)
-    fig.savefig(destination, dpi=180, bbox_inches="tight"); plt.close(fig)
+    fig, ax = _canvas(
+        "Arquitetura comparativa · cenário 2",
+        "802.1X / PEAP com VLAN dinâmica",
+        "NAC semântico com default deny, RADIUS e Change of Authorization (CoA)",
+    )
+    _panel(ax, 0.045, 0.405, 0.910, 0.360, "Caminho de autenticação", "enforcement P4 + decisão de acesso")
+    _card(ax, 0.075, 0.530, 0.172, 0.145, "Supplicant", "EAPOL\nidentidade do usuário", accent=PALETTE["blue"], icon="EAP", footer="dispositivo de acesso")
+    _card(ax, 0.300, 0.530, 0.202, 0.145, "Switch · BMv2", "default deny\nexceção somente EAPOL", accent=PALETTE["teal"], icon="P4", footer="session_policy")
+    _card(ax, 0.555, 0.530, 0.202, 0.145, "Authenticator", "PEAP/MSCHAPv2\nmodelo de estados", accent=PALETTE["teal"], icon="AAA", footer="decisão de sessão")
+    _card(ax, 0.810, 0.530, 0.145, 0.145, "RADIUS", "users.db\ncredenciais", accent=PALETTE["orange"], icon="DB", footer="VLAN dinâmica")
+    _arrow(ax, (0.247, 0.603), (0.300, 0.603), "EAPOL · 0x888E", color=PALETTE["blue"], label_xy=(0.274, 0.642))
+    _arrow(ax, (0.502, 0.603), (0.555, 0.603), "relay / evento", color=PALETTE["teal"], label_xy=(0.529, 0.642))
+    _arrow(ax, (0.757, 0.632), (0.810, 0.632), "Access-Request", color=PALETTE["orange"], label_xy=(0.784, 0.692))
+    _arrow(ax, (0.810, 0.568), (0.757, 0.568), "Accept · VLAN", color=PALETTE["green"], label_xy=(0.784, 0.522))
+    _arrow(ax, (0.612, 0.530), (0.455, 0.530), "instala session_policy", color=PALETTE["teal"], control=True, label_xy=(0.535, 0.488))
+    _card(ax, 0.405, 0.270, 0.236, 0.118, "Monitor de segurança", "port scan detectado\nsolicita isolamento", accent=PALETTE["red"], icon="!")
+    _arrow(ax, (0.641, 0.329), (0.656, 0.530), "CoA autenticado · VLAN 999", color=PALETTE["red"], control=True, label_xy=(0.732, 0.420), rad=0.12)
+    ax.text(0.060, 0.333, "A porta permanece bloqueada até o\nAccess-Accept instalar a sessão.", color=PALETTE["muted"], fontsize=8.5, linespacing=1.35)
+    _panel(ax, 0.045, 0.160, 0.910, 0.075, "Máquina de estados", "movimento de porta exige nova autenticação")
+    states = [
+        (0.075, 0.180, 0.145, "UNAUTHORIZED", PALETTE["red_tint"], PALETTE["red"]),
+        (0.248, 0.180, 0.110, "IDENTITY", PALETTE["blue_tint"], PALETTE["blue"]),
+        (0.386, 0.180, 0.100, "PEAP", PALETTE["teal_tint"], PALETTE["teal"]),
+        (0.514, 0.180, 0.138, "AUTHORIZED", PALETTE["green_tint"], PALETTE["green"]),
+        (0.680, 0.180, 0.225, "QUARANTINED · VLAN 999", PALETTE["red_tint"], PALETTE["red"]),
+    ]
+    for x, _, width, label, fill, color in states:
+        ax.add_patch(FancyBboxPatch((x, 0.166), width, 0.027, boxstyle="round,pad=0.006,rounding_size=0.012", linewidth=0, facecolor=fill, zorder=2))
+        ax.text(x + width / 2, 0.1795, label, ha="center", va="center", fontsize=7.4, color=color, weight="bold", zorder=3)
+    for left, right in zip(states, states[1:]):
+        _arrow(ax, (left[0] + left[2], 0.1795), (right[0], 0.1795), color=PALETTE["line"])
+    _footer(
+        ax,
+        "Escopo do laboratório",
+        "A máquina de estados e os atributos RADIUS são modelados de forma determinística; não é uma pilha TLS/PEAP interoperável.",
+        tone="teal",
+    )
+    _save(fig, destination)
 
 
 def architecture_colorless(destination: Path) -> None:
-    fig, ax = _canvas("Cenário 3 — Portas Colorless definidas por identidade")
-    host = _box(ax, (0.04, 0.44), "Dispositivo\nporta variável", "#e9ecef")
-    stage_a = _box(ax, (0.27, 0.57), "Estágio A\nHMAC token\n+ epoch", "#a8dadc")
-    stage_b = _box(ax, (0.51, 0.57), "Estágio B\nRF 13 features\n→ DT P4", "#bde0fe")
-    stage_c = _box(ax, (0.75, 0.57), "Estágio C/D2\nlimiar autônomo\n→ VLAN 999", "#ffddd2")
-    cp = _box(ax, (0.42, 0.18), "Plano de controle\nregistro + política", "#f4a261")
-    _arrow(ax, (0.24, 0.50), (0.27, 0.63), "identity shim")
-    _arrow(ax, (0.47, 0.63), (0.51, 0.63))
-    _arrow(ax, (0.71, 0.63), (0.75, 0.63))
-    _arrow(ax, (0.48, 0.30), (0.37, 0.57))
-    _arrow(ax, (0.57, 0.30), (0.61, 0.57))
-    ax.text(0.40, 0.43, "tokens", ha="center", fontsize=8)
-    ax.text(0.61, 0.43, "DT / thresholds", ha="center", fontsize=8)
-    ax.text(0.5, 0.05, "A identidade não é a porta. D2 avalia limiares após sua janela temporal configurada (60 s no PoC copiado).", ha="center", fontsize=8)
-    fig.savefig(destination, dpi=180, bbox_inches="tight"); plt.close(fig)
+    fig, ax = _canvas(
+        "Arquitetura comparativa · cenário 3",
+        "Portas Colorless definidas por identidade",
+        "Identidade independente da porta · HMAC/epoch · RF destilado em P4 · quarentena D2 no plano de dados",
+    )
+    _panel(ax, 0.045, 0.405, 0.910, 0.360, "Pipeline P4 · plano de dados", "o caminho de decisão acompanha a identidade")
+    _card(ax, 0.075, 0.518, 0.176, 0.146, "Dispositivo", "porta física variável\nidentidade no pacote", accent=PALETTE["blue"], icon="DEV", footer="mobilidade E-B")
+    _card(ax, 0.316, 0.518, 0.180, 0.146, "Estágio A", "token HMAC\n+ epoch anti-replay", accent=PALETTE["teal"], icon="A", footer="classificação de identidade")
+    _card(ax, 0.555, 0.518, 0.180, 0.146, "Estágio B", "RF · 13 sinais\nárvore de decisão P4", accent=PALETTE["blue"], icon="B", footer="perfil temporal")
+    _card(ax, 0.794, 0.518, 0.160, 0.146, "Estágio C / D2", "limiar local\nquarentena → VLAN 999", accent=PALETTE["red"], icon="D2", footer="enforcement autônomo")
+    _arrow(ax, (0.251, 0.591), (0.316, 0.591), "identity shim", color=PALETTE["blue"], label_xy=(0.284, 0.642))
+    _arrow(ax, (0.496, 0.591), (0.555, 0.591), "identidade + telemetria", color=PALETTE["teal"], label_xy=(0.526, 0.642))
+    _arrow(ax, (0.735, 0.591), (0.794, 0.591), "classe / limiares", color=PALETTE["red"], label_xy=(0.764, 0.642))
+    _card(ax, 0.345, 0.255, 0.320, 0.125, "Plano de controle", "registro de dispositivos\npolítica e thresholds", accent=PALETTE["orange"], icon="CP")
+    _arrow(ax, (0.455, 0.380), (0.406, 0.518), "emite token", color=PALETTE["orange"], control=True, label_xy=(0.380, 0.434), rad=-0.08)
+    _arrow(ax, (0.568, 0.380), (0.645, 0.518), "instala DT / thresholds", color=PALETTE["orange"], control=True, label_xy=(0.638, 0.434), rad=0.08)
+    ax.text(0.075, 0.458, "Mudança de porta\nnão exige reconfiguração.", color=PALETTE["muted"], fontsize=8.4, linespacing=1.35)
+    _footer(
+        ax,
+        "E-C · Quarentena no plano de dados",
+        "Após a janela temporal configurada, D2 aplica o limiar localmente e move a identidade para a VLAN 999 sem round-trip ao controlador.",
+        tone="red",
+    )
+    _save(fig, destination)
 
 
 def boxplots(rows: List[dict], destination: Path) -> None:
