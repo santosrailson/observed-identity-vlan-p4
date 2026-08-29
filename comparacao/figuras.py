@@ -24,11 +24,17 @@ import stats
 ROOT = Path(__file__).resolve().parents[1]
 FIGURES_DIR = ROOT / "comparacao" / "figuras"
 ASSETS_DIR = ROOT / "comparacao" / "assets" / "flaticon"
+ARCHITECTURE_ASSETS_DIR = ROOT / "comparacao" / "assets" / "arquiteturas"
 FLATICON_ASSETS = {
     "laptop": ASSETS_DIR / "laptop_aranagraphics.png",
     "server": ASSETS_DIR / "server_aranagraphics.png",
 }
 _FLATICON_IMAGE_CACHE: Dict[str, object] = {}
+CANONICAL_ARCHITECTURES = {
+    "c1": ARCHITECTURE_ASSETS_DIR / "c1_vlan_estatica.png",
+    "c2": ARCHITECTURE_ASSETS_DIR / "c2_8021x_peap.png",
+    "c3": ARCHITECTURE_ASSETS_DIR / "c3_identidade_criptografica.png",
+}
 PALETTE = {
     "canvas": "#F7F9FC",
     "ink": "#162B3A",
@@ -67,6 +73,17 @@ def _draw_flaticon_icon(ax, cx: float, cy: float, asset: str, size: float) -> bo
         aspect="auto",
         zorder=4.4,
     )
+    return True
+
+
+def _copy_canonical_architecture(scenario: str, destination: Path) -> bool:
+    """Usa a arte aprovada para o README, preservando o desenho vetorial como fallback."""
+
+    source = CANONICAL_ARCHITECTURES[scenario]
+    if not source.is_file():
+        return False
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, destination)
     return True
 
 
@@ -380,6 +397,8 @@ def _save(fig, destination: Path) -> None:
 
 
 def architecture_vlan(destination: Path) -> None:
+    if _copy_canonical_architecture("c1", destination):
+        return
     fig, ax = _canvas(
         "Arquitetura comparativa · cenário 1",
         "VLAN estática por porta",
@@ -415,6 +434,8 @@ def architecture_vlan(destination: Path) -> None:
 
 
 def architecture_dot1x(destination: Path) -> None:
+    if _copy_canonical_architecture("c2", destination):
+        return
     fig, ax = _canvas(
         "Arquitetura comparativa · cenário 2",
         "802.1X / PEAP com VLAN dinâmica",
@@ -452,6 +473,8 @@ def architecture_dot1x(destination: Path) -> None:
 
 
 def architecture_colorless(destination: Path) -> None:
+    if _copy_canonical_architecture("c3", destination):
+        return
     fig, ax = _canvas(
         "Arquitetura comparativa · cenário 3",
         "Segmentação de VLANs por identidade criptográfica",

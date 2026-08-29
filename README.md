@@ -66,17 +66,36 @@ Para uma coleta principal, use uma nova seed e o número de blocos definido
 após o piloto, por exemplo `--phase main --blocks 30`. O runner nunca
 sobrescreve JSONL ou manifesto existentes.
 
-Os wrappers mantidos nos laboratórios continuam válidos:
+## Executar e testar cada cenário
+
+Em cada bloco, o primeiro comando executa uma demonstração rápida e o segundo
+roda os testes automatizados isolados daquele cenário.
+
+### C1 · VLAN estática por porta
 
 ```bash
 python3 cenario1_vlan_tradicional/experiments.py --quick
-python3 cenario2_dot1x_peap/experiments.py --quick
-python3 cenario3_colorless_tese/experiments.py --quick
+(cd cenario1_vlan_tradicional && python3 -B -m unittest discover -s tests -v)
 ```
 
-Eles geram células parciais no mesmo `results/raw/`; para estatística
-comparativa use o `run_matrix.py` da raiz, que garante que todos os cenários
-compartilhem os mesmos blocos.
+### C2 · 802.1X/PEAP com VLAN dinâmica
+
+```bash
+python3 cenario2_dot1x_peap/experiments.py --quick
+(cd cenario2_dot1x_peap && python3 -B -m unittest discover -s tests -v)
+```
+
+### C3 · Segmentação de VLANs por Identidade Criptográfica em Plano de Dados P4
+
+```bash
+python3 cenario3_colorless_tese/experiments.py --quick
+(cd cenario3_colorless_tese && python3 -B -m unittest discover -s tests -v)
+```
+
+Para executar toda a suíte, incluindo integração e contrato P4Runtime, use
+`python3 run_tests.py`. As demonstrações rápidas geram células parciais em
+`results/raw/`; para estatística comparativa use o `run_matrix.py` da raiz,
+que garante blocos equivalentes para todos os cenários.
 
 ## Matriz implementada
 
@@ -146,6 +165,23 @@ de latência são feitas por diferenças dentro do mesmo bloco. C1 é interpreta
 separadamente por corretude e recuperação operacional; segurança é avaliada
 por bloqueio e falsa aceitação, não por boxplot de latência.
 
+### Visualizações estatísticas geradas
+
+As três figuras abaixo são regeneradas com `MPLBACKEND=Agg python3
+comparacao/figuras.py` a partir da coleta disponível em `results/raw/`.
+
+#### Distribuições por célula
+
+![Distribuições por célula, com C2, C3 e casos de segurança](comparacao/figuras/boxplots_comparativos.png)
+
+#### Corretude e segurança
+
+![Taxa de bloqueio observada nos casos de corretude e segurança](comparacao/figuras/taxa_bloqueio_e_d.png)
+
+#### Tempo por fluxo
+
+![Tempo registrado por fluxo, sem misturar a janela D2](comparacao/figuras/reacao_e_c_ponta_a_ponta.png)
+
 ## Provisionamento de `Kd`
 
 Para uma identidade real de laboratório:
@@ -169,8 +205,6 @@ Os artefatos P4 históricos de cada cenário permanecem disponíveis para
 inspeção e testes. O caminho real está implementado no profile Docker de
 C3-v1 e foi validado end-to-end neste ambiente com `p4c`,
 `simple_switch_grpc`, P4Runtime e duas veths:
-
-![Backend real p4c, BMv2 e P4Runtime](comparacao/figuras/backend_real_p4runtime.png)
 
 ```bash
 # Compila C3-v1, sobe simple_switch_grpc e instala C3Ingress.session_policy via P4Runtime.
