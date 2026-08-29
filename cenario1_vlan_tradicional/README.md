@@ -1,63 +1,47 @@
-# Cenário 1 — VLAN tradicional por porta
+# Cenário 1 — C1: VLAN tradicional por porta
 
-Este laboratório representa a configuração clássica de switching: a VLAN é
-propriedade da porta física. Há dois switches BMv2 ligados por trunk 802.1Q,
-seis hosts e uma ligação alternativa pré-cabeada de `h1` para repetir E-B;
-as portas de acesso são configuradas manualmente com `admin_cli.py`.
-
-O P4 em `p4/static_vlan.p4` aplica quatro controles: porta access/trunk,
-allow-list de VLAN, ACL de origem manual e encaminhamento L2 estático. Quadros
-marcados em portas access e quadros sem tag no trunk são descartados.
+Este laboratório mantém a referência P4 de VLAN estática. A coleta
+comparável oficial fica centralizada em `common/matrix.py`, para que C1 use os
+mesmos blocos dos baselines C2 e C3.
 
 ![Arquitetura VLAN estática](figuras/arquitetura.png)
 
-## Executar isoladamente
+## Coleta demonstrável
+
+Na raiz do repositório:
 
 ```bash
-cd cenario1_vlan_tradicional
-docker compose up -d
-docker compose exec vlan-lab bash bootstrap.sh
-docker compose exec vlan-lab python3 experiments.py --quick
-# Para N=30:
-docker compose exec vlan-lab python3 experiments.py --runs 30
-docker compose down
+python3 run_matrix.py --scenario C1 --phase pilot --blocks 20 --seed 20260829
 ```
 
-O container se chama `cenario1-vlan`; os resultados aparecem em `results/` no
-host pelo bind mount. Para visualizar o desenho sem subir Mininet:
+Ou, preservando o comando histórico:
 
 ```bash
-docker compose exec vlan-lab python3 topo.py --json
-docker compose exec vlan-lab python3 admin_cli.py show
+python3 experiments.py --quick
+python3 experiments.py --runs 20
 ```
 
-`topo.py --mininet` é reservado a Linux nativo/VM com namespaces de rede
-habilitados. No Docker Desktop macOS, o programa detecta a ausência de
-`CAP_NET_ADMIN` e orienta a usar o manifesto/experimentos em vez de falhar
-durante a criação das interfaces Mininet.
+O wrapper histórico agora grava o schema SDD 1.2 em `../results/raw/` e não
+produz um formato estatístico separado.
 
-O JSON BMv2 `p4/static_vlan.json` já vem pré-compilado. O bootstrap o verifica
-e só recompila se um `p4c` estiver instalado.
+## Células C1
 
-## Eventos E-A a E-D
+| Experimento | Demonstração | Métrica principal |
+| --- | --- | --- |
+| E1 | `pc-01` sai da porta 1 (VLAN 10) e entra na porta 2 (VLAN 20) | `segment_correct=false`, bloqueio e `operator_recovery_ms` |
+| E1b | `pc-01` sai da porta 1 e entra na porta 4, ambas VLAN 10 | `T_segment_ok_ms` e corretude |
 
-| Evento | Comportamento demonstrado | Operação humana |
-|---|---|---:|
-| E-A | Um IoT entra em porta VLAN 10, precisa mudar a porta para VLAN 20. | 1 |
-| E-B | Um PC troca de porta; a porta antiga é limpa e a nova é reconfigurada. | 2 |
-| E-C | Port scan exige ACL de origem digitada manualmente. | 1 |
-| E-D | MAC desconhecido herda a VLAN da porta: não é bloqueado. | 0 |
+O resultado explicita a diferença entre ser encaminhado por uma porta e estar
+no segmento correto. C1 não autentica identidade; a recuperação de E1 exige
+operação/configuração humana.
 
-`latency_ms` representa o tempo operacional lógico das etapas de atendimento,
-CLI e verificação; `wallclock_ms` é separado e mede somente o custo do
-simulador. Portanto, os dados validam a semântica/software do processo, não a
-capacidade física de um switch.
+## Caminho P4 opcional
 
-## Testes
+`p4/static_vlan.p4` e `p4/static_vlan.json` continuam disponíveis para
+inspeção/BMv2. `topo.py --json`, `admin_cli.py show` e os testes unitários
+verificam a política local. O tempo gerado pelo runner comum é uma referência
+discreta, não um benchmark de hardware.
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
-
-Eles verificam a herança de VLAN por equipamento desconhecido, a necessidade
-de duas mudanças na mobilidade e a validação de VLAN.

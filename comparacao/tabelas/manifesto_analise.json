@@ -1,16 +1,86 @@
 {
-  "rows": 360,
-  "all_runs": false,
-  "sources": {
-    "vlan_tradicional": [
-      "cenario1_vlan_tradicional/results/vlan_tradicional_20260819-212420.jsonl"
-    ],
-    "dot1x_peap": [
-      "cenario2_dot1x_peap/results/dot1x_peap_20260819-210018.jsonl"
-    ],
-    "colorless_tese": [
-      "cenario3_colorless_tese/results/colorless_tese_20260819-210019.jsonl"
-    ]
+  "schema_version": "1.2",
+  "rows": 260,
+  "blocks": 20,
+  "sources": [
+    "results/raw/matrix_pilot_c1c2c3v0c3v1_b020_s20260829_20260829T121716104570Z_3ee5c586.jsonl"
+  ],
+  "source_hashes": {
+    "/Users/railsonsantos/Documents/GitHub/SDN-P4/results/raw/matrix_pilot_c1c2c3v0c3v1_b020_s20260829_20260829T121716104570Z_3ee5c586.jsonl": "sha256:294258c8cc5d0b601b6b5b1a7b072de879f110bff8d6750fe26ead210d9c01e6"
   },
-  "method": "percentis, Wilson 95%, Mann-Whitney U bilateral, Cliff's delta, Holm por evento"
+  "method": {
+    "descriptive": "média, mediana, IQR, p95 e bootstrap percentile 95%",
+    "rates": "Wilson 95%",
+    "global": "Friedman por família em blocos completos",
+    "paired": "Wilcoxon signed-rank bilateral",
+    "effect": "paired rank-biserial",
+    "multiplicity": "Holm por família planejada"
+  },
+  "planned_comparisons": [
+    {
+      "family": "authentication",
+      "experiment_a": "E3",
+      "experiment_b": "E2"
+    },
+    {
+      "family": "authentication",
+      "experiment_a": "E4",
+      "experiment_b": "E2"
+    },
+    {
+      "family": "reattach",
+      "experiment_a": "E6",
+      "experiment_b": "E4"
+    },
+    {
+      "family": "reattach",
+      "experiment_a": "E7",
+      "experiment_b": "E4"
+    },
+    {
+      "family": "reattach",
+      "experiment_a": "E6",
+      "experiment_b": "E2"
+    },
+    {
+      "family": "reattach",
+      "experiment_a": "E6",
+      "experiment_b": "E3"
+    },
+    {
+      "family": "ablation",
+      "experiment_a": "E6",
+      "experiment_b": "E8"
+    },
+    {
+      "family": "ablation",
+      "experiment_a": "E7",
+      "experiment_b": "E6"
+    },
+    {
+      "family": "load",
+      "experiment_a": "E12",
+      "experiment_b": "E6"
+    }
+  ],
+  "global_groups": [
+    {
+      "family": "authentication-pc",
+      "experiments": [
+        "E2",
+        "E3",
+        "E4"
+      ]
+    },
+    {
+      "family": "reattach",
+      "experiments": [
+        "E8",
+        "E6",
+        "E7"
+      ]
+    }
+  ],
+  "metric_rule": "somente metric_ms; T_segment_ok e decisões de segurança permanecem separados por metric_name",
+  "mode_rule": "measurement_mode também particiona resumo, pares e blocos; relógio virtual não é misturado com BMv2"
 }

@@ -1,0 +1,10 @@
+delta_ci95_high_ms,delta_ci95_low_ms,experiment_a,experiment_b,family,interpretation,label_a,label_b,mean_delta_a_minus_b_ms,median_delta_a_minus_b_ms,n_blocks,p_value,p_value_holm,paired_rank_biserial,wilcoxon_statistic
+58.385185,54.755287,E3,E2,authentication,A mais lento,TLS full,PEAP,56.56336,56.1654,20,1.9073486328125e-06,3.81469726562e-06,1.0,0.0
+-10.402365,-11.881931,E4,E2,authentication,A mais rápido ou igual,TLS resume,PEAP,-11.15324,-10.9978,20,1.9073486328125e-06,3.81469726562e-06,-1.0,0.0
+-18.694651,-19.331012,E6,E4,reattach,A mais rápido ou igual,C3-v1 secure,TLS resume,-19.00304,-19.08515,20,1.9073486328125e-06,7.62939453125e-06,-1.0,0.0
+-24.428024,-25.077482,E7,E4,reattach,A mais rápido ou igual,C3-v1 fast,TLS resume,-24.751065,-24.81045,20,1.9073486328125e-06,7.62939453125e-06,-1.0,0.0
+-29.629325,-30.727078,E6,E2,reattach,A mais rápido ou igual,C3-v1 secure,PEAP,-30.15628,-29.75325,20,1.9073486328125e-06,7.62939453125e-06,-1.0,0.0
+-85.034104,-88.502065,E6,E3,reattach,A mais rápido ou igual,C3-v1 secure,TLS full,-86.71964,-85.8472,20,1.9073486328125e-06,7.62939453125e-06,-1.0,0.0
+5.525896,5.473355,E6,E8,ablation,A mais lento,C3-v1 secure,C3-v0 token,5.499245,5.4805,20,1.9073486328125e-06,3.81469726562e-06,1.0,0.0
+-5.720296,-5.776465,E7,E6,ablation,A mais rápido ou igual,C3-v1 fast,C3-v1 secure,-5.748025,-5.74565,20,1.9073486328125e-06,3.81469726562e-06,-1.0,0.0
+6.091237,5.932468,E12,E6,load,A mais lento,C3-v1 sob carga,C3-v1 nominal,6.00699,5.9474,20,1.9073486328125e-06,1.90734863281e-06,1.0,0.0

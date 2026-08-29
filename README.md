@@ -1,280 +1,185 @@
-# Laboratório comparativo de controle de acesso em redes P4
+# Laboratório comparativo de controle de acesso em P4
 
-Este repositório reúne três laboratórios independentes para comparar o
-provisionamento e a segurança de acesso em switches BMv2/P4:
+Este repositório implementa uma demonstração reproduzível dos cenários
+definidos em [`SDD_Identity_Defined_Colorless_Ports_v1_2.md`](SDD_Identity_Defined_Colorless_Ports_v1_2.md).
+O caminho oficial de comparação é o runner comum em `common/`: ele usa
+eventos discretos com relógio monotônico virtual, não confunde tempo de
+simulador com benchmark de hardware e grava resultados no schema SDD 1.2.
 
-| Cenário | Modelo de acesso | Container |
-| --- | --- | --- |
-| [VLAN tradicional](cenario1_vlan_tradicional/) | VLAN estática por porta e ACL manual | `cenario1-vlan` |
-| [802.1X/PEAP](cenario2_dot1x_peap/) | Autenticação semântica EAP/PEAP/RADIUS, VLAN dinâmica e CoA | `cenario2-dot1x` |
-| [Colorless (tese)](cenario3_colorless_tese/) | Identidade HMAC/epoch, RF/DT em P4 e quarentena D2 | `cenario3-colorless` |
+| Cenário | O que é demonstrado |
+| --- | --- |
+| C1 | VLAN estática por porta e falha de mobilidade quando a porta é incompatível |
+| C2 | PEAP, EAP-TLS full, EAP-TLS resumed, MAB e clone de MAC |
+| C3-v0 | Ablação do token HMAC/epoch, incluindo replay aceito |
+| C3-v1 | Challenge-response HMAC, sessão `(porta, device_id, session_id)`, fast path e replay bloqueado |
 
-Cada laboratório tem seu próprio `docker-compose.yml`, pipeline P4, testes e
-diretório `results/`. Eles podem ser executados separadamente e em qualquer
-ordem. A raiz concentra a comparação estatística e esta documentação.
+## Execução recomendada
 
-> O PoC histórico da raiz foi removido após a extração dos artefatos úteis para
-> o cenário 3. Não há dependência operacional dos três cenários em arquivos
-> legados da raiz.
+Pré-requisitos: Python 3.10+ e `numpy`, `scipy` e `matplotlib` conforme
+[`comparacao/requirements.txt`](comparacao/requirements.txt). Docker/BMv2 e
+permissões de rede são opcionais para o caminho de referência; o profile real
+é ativado separadamente.
 
-## Estrutura
+```bash
+# Piloto SDD: 20 blocos, todas as células E1–E12
+python3 run_matrix.py --phase pilot --blocks 20 --seed 20260829
 
-```text
-.
-├── cenario1_vlan_tradicional/   # VLAN por porta
-├── cenario2_dot1x_peap/         # NAC 802.1X/PEAP/RADIUS semântico
-├── cenario3_colorless_tese/     # proposta Identity-Defined Colorless Ports
-├── comparacao/                  # estatísticas, tabelas e figuras
-└── README.md                    # documentação consolidada
+# Resumo estatístico da última coleta
+python3 comparacao/stats.py
+
+# Figuras compactas da mesma coleta
+MPLBACKEND=Agg python3 comparacao/figuras.py
+
+# Suíte unitária + integração de todos os cenários
+python3 run_tests.py
 ```
 
-## Pré-requisitos
+Para uma coleta principal, use uma nova seed e o número de blocos definido
+após o piloto, por exemplo `--phase main --blocks 30`. O runner nunca
+sobrescreve JSONL ou manifesto existentes.
 
-- Docker Desktop ou Docker Engine com Docker Compose v2;
-- aproximadamente 1–2 GB livres para a imagem `p4lang/behavioral-model` na
-  primeira execução;
-- Python 3.10+ no host para a análise (`numpy`, `scipy` e `matplotlib`,
-  instaláveis com `comparacao/requirements.txt`).
+Os wrappers mantidos nos laboratórios continuam válidos:
 
-Os containers usam `linux/amd64`, `privileged: true` e BMv2 em espaço de
-usuário. Os JSONs P4 já acompanham os cenários; o bootstrap só recompila se
-`p4c` estiver disponível no container.
+```bash
+python3 cenario1_vlan_tradicional/experiments.py --quick
+python3 cenario2_dot1x_peap/experiments.py --quick
+python3 cenario3_colorless_tese/experiments.py --quick
+```
 
-No Docker Desktop para macOS, o hypervisor pode bloquear a criação dos
-namespaces/veths necessários ao Mininet. Os runners, testes, BMv2 e análise
-continuam utilizáveis; execute `topo.py --mininet` em Linux nativo ou VM com
-`CAP_NET_ADMIN` para a topologia Mininet interativa.
+Eles geram células parciais no mesmo `results/raw/`; para estatística
+comparativa use o `run_matrix.py` da raiz, que garante que todos os cenários
+compartilhem os mesmos blocos.
 
-## Protocolo experimental comum
+## Matriz implementada
 
-Os três cenários registram JSONL com o mesmo esquema lógico, incluindo
-`scenario`, `event`, `run`, `latency_ms`, `blocked`, `ops_humanas`, VLAN,
-estados e evidências de validação.
+Cada bloco reutiliza os mesmos `device_id`, classe, MAC e chaves de laboratório
+e apenas embaralha a ordem das células. A seed do bloco é registrada. As
+células são:
+
+| Experimento | Fluxo | Resultado esperado |
+| --- | --- | --- |
+| E1 / E1b | C1 porta incompatível / compatível | falha de segmento / sucesso |
+| E2–E5 | C2 PEAP / TLS full / TLS resume / MAB | autenticação e VLAN dinâmica |
+| E6 / E7 | C3-v1 secure reattach / fast path | sessão válida e caminho rápido |
+| E8 | C3-v0 fast token | ablação de desempenho |
+| E9 | MAB com MAC clonado | falsa aceitação registrada |
+| E10 / E11 | replay C3-v0 / C3-v1 | aceito em v0 / bloqueado em v1 |
+| E12 | C3-v1 sob carga e miss-flood | reattach válido + rate limit |
+
+O caso C3-v1 é separado em duas camadas: o controlador verifica HMAC com a
+`Kd` do dispositivo; o P4 aplica a sessão por match exato. O arquivo
+[`cenario3_colorless_tese/p4/colorless_v1.p4`](cenario3_colorless_tese/p4/colorless_v1.p4)
+documenta esse contrato de enforcement. O P4 não recebe a `Kd`.
+
+## Dados e estatística
+
+Cada linha de `results/raw/*.jsonl` contém, entre outros campos:
 
 ```json
 {
-  "schema_version": "1.0",
-  "scenario": "dot1x_peap",
-  "event": "E-A",
-  "run": 1,
-  "latency_ms": 29.2,
-  "blocked": false,
-  "ops_humanas": 0
+  "schema_version": "1.2",
+  "block_id": 14,
+  "scenario": "C3-v1",
+  "variant": "secure-reattach",
+  "experiment": "E6",
+  "t_down_ns": 14000000000000,
+  "t0_linkup_ns": 14000100000000,
+  "t_segment_ok_ns": 6200000,
+  "auth_messages": 3,
+  "control_bytes": 160,
+  "segment_correct": true,
+  "success": true,
+  "failure_reason": null,
+  "p4_program_hash": "sha256:...",
+  "controller_git_hash": "git:...;tree:..."
 }
 ```
 
-| Evento | Pergunta avaliada |
-| --- | --- |
-| **E-A** | Quanto esforço/tempo é necessário para autorizar um equipamento novo? |
-| **E-B** | O que ocorre quando um dispositivo muda de porta? |
-| **E-C** | Quanto tempo até a quarentena após um port scan? |
-| **E-D** | Qual a taxa de bloqueio para tentativa sem identidade ou credencial válida? |
+O `t0_linkup_ns` só é aceito depois do debounce de 100 ms. Campos não
+aplicáveis ficam `null`. `metric_name` e `metric_ms` impedem misturar tempo de
+segmento com tempo de decisão de segurança.
 
-`latency_ms` representa a latência lógica do fluxo de controle/protocolo e
-`wallclock_ms` é armazenada separadamente. Os dados validam os artefatos e as
-invariantes de software; não representam um benchmark físico de hardware ou
-throughput de BMv2 sob carga.
+`comparacao/stats.py` produz:
 
-## Cenário 1 — VLAN tradicional por porta
+- `resumo_descritivo.csv`: média, mediana, IQR, P95, bootstrap 95% e taxas;
+- `corretude_e_seguranca.csv`: sucesso, bloqueio, falha e falsa aceitação;
+- `comparacoes_globais.csv`: Friedman por família;
+- `comparacoes_pareadas.csv`: Wilcoxon signed-rank nas hipóteses planejadas,
+  correção de Holm e rank-biserial pareado;
+- `manifesto_analise.json`: fontes, método e número de blocos.
 
-O primeiro laboratório representa switching convencional: a VLAN pertence à
-porta física. Dois switches BMv2 são conectados por trunk 802.1Q, seis hosts
-usam portas access e uma ligação alternativa pré-cabeada de `h1` permite
-repetir a troca de porta. O pipeline `p4/static_vlan.p4` valida o papel da
-porta, allow-list de VLAN, ACL manual e encaminhamento L2 estático. Quadros
-marcados em porta access e quadros sem tag no trunk são descartados.
+`comparacao/figuras.py` mantém sete PNGs editoriais em
+`comparacao/figuras/` e dez PDFs rastreáveis em `results/figures/` (ECDF,
+P50/P95, drift por bloco, sucesso, overhead, corretude C1, FAR/bloqueio,
+perdas e sensibilidade de carga).
 
-![Arquitetura VLAN tradicional](cenario1_vlan_tradicional/figuras/arquitetura.png)
+O resumo não usa Mann–Whitney nem combina amostras independentes: comparações
+de latência são feitas por diferenças dentro do mesmo bloco. C1 é interpretado
+separadamente por corretude e recuperação operacional; segurança é avaliada
+por bloqueio e falsa aceitação, não por boxplot de latência.
 
-### Executar
+## Provisionamento de `Kd`
 
-```bash
-cd cenario1_vlan_tradicional
-docker compose up -d
-docker compose exec vlan-lab bash bootstrap.sh
-docker compose exec vlan-lab python3 experiments.py --quick
-
-# Batch estatístico nominal (N=30 por evento)
-docker compose exec vlan-lab python3 experiments.py --runs 30
-docker compose down
-```
-
-Para inspecionar a configuração sem iniciar Mininet:
+Para uma identidade real de laboratório:
 
 ```bash
-docker compose exec vlan-lab python3 topo.py --json
-docker compose exec vlan-lab python3 admin_cli.py show
-docker compose exec vlan-lab python3 -m unittest discover -s tests -v
+python3 cenario3_colorless_tese/scripts/provision.py \
+  --device-id dev-pc-01 --mac 02:00:00:00:00:01 \
+  --class user --vlan 10 \
+  --controller-file cenario3_colorless_tese/secrets.json \
+  --endpoint-file /tmp/dev-pc-01-secret.json
 ```
 
-| Evento | Demonstração | Operações humanas |
-| --- | --- | ---: |
-| E-A | Um IoT chega a uma porta VLAN 10 e precisa que ela seja alterada para VLAN 20. | 1 |
-| E-B | Um PC troca de porta; a anterior é limpa e a nova é reconfigurada. | 2 |
-| E-C | Um port scan exige uma ACL de origem inserida manualmente. | 1 |
-| E-D | Um MAC desconhecido herda a VLAN da porta e não é bloqueado. | 0 |
+O script usa 256 bits de CSPRNG, grava os arquivos com modo 600 e recusa
+sobrescrita sem `--rotate`. `secrets.json` é ignorado pelo Git. A cópia direta
+ao endpoint é uma pré-condição confiável do laboratório, não parte do modelo
+de ameaça.
 
-Isso evidencia a dependência da localização física: equipamentos em VLANs
-distintas exigem reconfiguração manual ao entrar ou mudar de porta.
+## P4/BMv2 real e limites
 
-## Cenário 2 — 802.1X/PEAP com VLAN dinâmica
+Os artefatos P4 históricos de cada cenário permanecem disponíveis para
+inspeção e testes. O caminho real está implementado no profile Docker de
+C3-v1 e foi validado end-to-end neste ambiente com `p4c`,
+`simple_switch_grpc`, P4Runtime e duas veths:
 
-O segundo laboratório modela uma arquitetura NAC associada a switches Cisco,
-Juniper e Aruba. Há supplicant, authenticator, RADIUS e atribuição dinâmica de
-VLAN. O P4 `p4/dot1x.p4` aplica *default deny*; antes da autenticação, apenas
-EAPOL (`EtherType 0x888e`) é aceito. Um `Access-Accept` instala uma entrada
-`(porta, MAC) → VLAN` em `session_policy`.
-
-`authenticator.py` implementa uma máquina de estados semântica
-EAP/PEAP/MSCHAPv2, com atributos RADIUS e `CoA` para VLAN 999. A base SQLite
-`users.db` usa PBKDF2-SHA256 com salt; não armazena senhas em claro. Este é um
-modelo determinístico de protocolo, não uma implementação interoperável de
-TLS, FreeRADIUS, hostapd ou PEAP/MSCHAPv2 de produção.
-
-![Arquitetura 802.1X/PEAP](cenario2_dot1x_peap/figuras/arquitetura.png)
-
-### Executar
+![Backend real p4c, BMv2 e P4Runtime](comparacao/figuras/backend_real_p4runtime.png)
 
 ```bash
-cd cenario2_dot1x_peap
-docker compose up -d
-docker compose exec dot1x-lab bash bootstrap.sh
-docker compose exec dot1x-lab python3 experiments.py --quick
+# Compila C3-v1, sobe simple_switch_grpc e instala C3Ingress.session_policy via P4Runtime.
+# A sonda prova forwarding válido, descarte de sessão desconhecida e binding
+# da sessão à porta de ingresso.
+bash cenario3_colorless_tese/scripts/run_real_bmv2.sh
 
-# Batch estatístico nominal (N=30 por evento)
-docker compose exec dot1x-lab python3 experiments.py --runs 30
-docker compose down
+# Verifica compilabilidade dos quatro fontes P4 no container p4c.
+docker compose --profile real -f cenario3_colorless_tese/docker-compose.yml \
+  run --rm p4c-v1 \
+  python3 scripts/compile_bmv2.py --all
 ```
 
-Um fluxo didático individual pode ser inspecionado assim:
+Os artefatos reais ficam em `results/real_bmv2/` (`p4runtime_controller_*.json`
+e `packet_probe_*.json`) e contêm hashes do P4Info, JSON e da evidência de
+leitura da tabela. A última execução validada, em 2026-08-29, apresentou:
 
-```bash
-docker compose exec dot1x-lab python3 supplicant.py \
-  --user alice --password alice-demo-2026 \
-  --mac 02:00:00:00:00:01 --port 1
-docker compose exec dot1x-lab python3 -m unittest discover -s tests -v
-```
+| Evidência | Resultado |
+| --- | ---: |
+| Entradas instaladas / lidas de volta | 30 / 30 |
+| Forwarding válido | 30 / 30 (100%) |
+| Falsa aceitação: sessão desconhecida | 0 / 30 |
+| Falsa aceitação: porta de ingresso errada | 0 / 30 |
+| Latência dataplane p50 / p95 | 0,959 / 1,581 ms |
+| Instalação P4Runtime p50 / p95 | 0,280 / 0,645 ms |
 
-```text
-UNAUTHORIZED → IDENTITY → PEAP_TLS → MSCHAP_CHALLENGE → AUTHORIZED
-AUTHORIZED → QUARANTINED (CoA) | DISCONNECTED (mudança de porta)
-```
+O smoke usa `kd_source=ephemeral_lab_only` por padrão; para uma identidade
+provisionada, passe o arquivo de segredos ao controlador. Esses números são
+uma amostra funcional do BMv2 nesta máquina e não devem ser apresentados como
+desempenho de ASIC. O runner comum não mistura esse relógio
+`host_monotonic_ns` com `reference_discrete_event_simulation`:
+`comparacao/stats.py` particiona ambos por `measurement_mode`. O BMv2 é um
+switch de referência para desenvolvimento e validação funcional; tempos de
+controle e forwarding físico devem ser reportados separadamente dos resultados
+simulados.
 
-| Evento | Demonstração |
-| --- | --- |
-| E-A | Autenticação, `Tunnel-Private-Group-ID` e VLAN dinâmica. |
-| E-B | Revogação da sessão na porta antiga e reautenticação completa na nova. |
-| E-C | CoA autenticado move a sessão para a VLAN de quarentena 999. |
-| E-D | MAC spoofado sem credencial válida recebe `Access-Reject`. |
-
-O cenário demonstra que apenas trocar o MAC não basta para acessar a rede. Ele
-não deve ser interpretado como proteção contra roubo de credenciais.
-
-## Cenário 3 — Portas Colorless definidas por identidade
-
-O terceiro laboratório materializa o núcleo da tese **Identity-Defined
-Colorless Ports**: token HMAC de 64 bits com epoch (Estágio A), Random Forest
-temporal com 13 atributos destilado em árvore P4 (Estágio B) e quarentena
-autônoma por limiar no plano de dados (Estágio C/D2). Os componentes usados
-ficam autocontidos em `p4/`, `control_plane.py`, `identity_client.py`,
-`admission.py`, `device_registry.py`, `registrar.py` e `ml/`.
-
-O experimento comparativo usa um switch BMv2 e quatro portas, o que permite
-validar A/B/C/D2 sem depender do caminho histórico D1/VXLAN. A topologia
-inter-switch/VXLAN não é usada como evidência, pois o PoC de origem removia o
-*identity shim* antes da entrega remota.
-
-![Arquitetura Colorless](cenario3_colorless_tese/figuras/arquitetura.png)
-
-### Executar
-
-```bash
-cd cenario3_colorless_tese
-docker compose up -d
-docker compose exec colorless-lab bash bootstrap.sh
-docker compose exec colorless-lab python3 experiments.py --quick
-
-# Batch estatístico nominal (N=30 por evento)
-docker compose exec colorless-lab python3 experiments.py --runs 30
-docker compose down
-```
-
-Para verificar a topologia e o pipeline:
-
-```bash
-docker compose exec colorless-lab python3 topo.py --json
-docker compose exec colorless-lab python3 topo.py --verify-pipeline
-docker compose exec colorless-lab python3 -m unittest discover -s tests -v
-```
-
-| Evento | Demonstração |
-| --- | --- |
-| E-A | Perfil temporal é admitido, recebe token HMAC/epoch e VLAN sem operação humana. |
-| E-B | A mesma identidade muda de porta sem reconfigurar portas. |
-| E-C | O limiar D2 grava `quarantine_state` e força VLAN 999 sem controlador. |
-| E-D | Token ausente ou inválido fica isolado das VLANs produtivas em VLAN 999. |
-
-O D2 usa `WINDOW_DURATION_US = 60_000_000`. Assim, em E-C,
-`reaction_enforcement_ms` mede a ação após o limiar, enquanto
-`end_to_end_reaction_ms` inclui a janela de observação. Ambos devem ser
-considerados ao interpretar os resultados.
-
-Limites conhecidos: o token é validado por `(token, epoch)`, sem vinculação ao
-MAC de origem; um token capturado pode sofrer replay durante o mesmo epoch.
-Em E-D, `blocked` significa sem acesso às VLANs produtivas, e não ausência
-absoluta de entrega a um domínio/sink de quarentena.
-
-## Executar a comparação completa
-
-Rode primeiro os três batches (ou `--quick` para validação). Cada execução
-grava um JSONL imutável dentro de `results/`, por bind mount no host. Então,
-na raiz do repositório:
-
-```bash
-python3 -m pip install -r comparacao/requirements.txt
-python3 comparacao/stats.py
-MPLBACKEND=Agg python3 comparacao/figuras.py
-```
-
-Por padrão, os scripts escolhem o JSONL mais recente de cada cenário, evitando
-misturar batches com tamanhos de amostra distintos. Use `--all-runs` para
-agregar todos os arquivos disponíveis.
-
-### Saídas geradas
-
-- [`comparacao/tabelas/comparacao_cenarios.csv`](comparacao/tabelas/comparacao_cenarios.csv): N, média ± DP, mínimo/máximo, p50/p90/p95/p99, taxa de bloqueio e intervalo de Wilson de 95%.
-- [`comparacao/tabelas/mann_whitney_holm.csv`](comparacao/tabelas/mann_whitney_holm.csv): Mann–Whitney U bilateral, Cliff's delta e correção Holm por evento.
-- [`comparacao/figuras/boxplots_comparativos.png`](comparacao/figuras/boxplots_comparativos.png): boxplots de E-A/E-B/E-C em escala logarítmica.
-- [`comparacao/figuras/taxa_bloqueio_e_d.png`](comparacao/figuras/taxa_bloqueio_e_d.png): taxa de bloqueio do evento E-D.
-- [`comparacao/figuras/reacao_e_c_ponta_a_ponta.png`](comparacao/figuras/reacao_e_c_ponta_a_ponta.png): separa a ação D2 da janela de detecção.
-
-![Boxplots comparativos](comparacao/figuras/boxplots_comparativos.png)
-
-![Taxa de bloqueio E-D](comparacao/figuras/taxa_bloqueio_e_d.png)
-
-## Como interpretar os resultados
-
-- **E-A e E-B:** compare latência, `ops_humanas` e estado final. VLAN
-  tradicional exige atuação administrativa; 802.1X troca isso por
-  autenticação; Colorless usa identidade independente da porta.
-- **E-C:** compare a ação de enforcement e a reação ponta a ponta. A
-  quarentena D2 pode ser rápida após o limiar, mas a detecção depende da janela
-  de observação configurada.
-- **E-D:** é uma métrica binária; use a taxa de bloqueio e seu intervalo de
-  Wilson, não boxplots. No cenário VLAN, a herança por porta é a vulnerabilidade
-  demonstrada; nos outros dois, o objetivo é impedir acesso às VLANs
-  produtivas.
-- **Testes estatísticos:** Mann–Whitney e Cliff's delta com Holm mostram
-  diferenças de distribuição nos eventos de latência. Eles não convertem uma
-  simulação semântica em medida de desempenho de hardware.
-
-## Encerrar e limpar resultados locais
-
-Para encerrar um cenário, execute `docker compose down` dentro do diretório
-dele. Os arquivos de resultados são preservados no host e ignorados pelo Git;
-remova-os manualmente apenas se desejar iniciar uma nova coleta limpa.
-
-As documentações operacionais detalhadas permanecem em
-[`cenario1_vlan_tradicional/README.md`](cenario1_vlan_tradicional/README.md),
-[`cenario2_dot1x_peap/README.md`](cenario2_dot1x_peap/README.md) e
-[`cenario3_colorless_tese/README.md`](cenario3_colorless_tese/README.md).
+Os detalhes específicos continuam nos READMEs de
+[`C1`](cenario1_vlan_tradicional/README.md),
+[`C2`](cenario2_dot1x_peap/README.md) e
+[`C3`](cenario3_colorless_tese/README.md).

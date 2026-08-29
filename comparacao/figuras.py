@@ -7,6 +7,7 @@ import os
 import shutil
 from collections import defaultdict
 from pathlib import Path
+from statistics import mean, median
 from typing import Dict, List, Optional, Tuple
 
 # Evita tentativa de escrita em ~/.matplotlib quando executado em sandbox.
@@ -20,9 +21,6 @@ import stats
 
 ROOT = Path(__file__).resolve().parents[1]
 FIGURES_DIR = ROOT / "comparacao" / "figuras"
-COLORS = {"vlan_tradicional": "#e76f51", "dot1x_peap": "#457b9d", "colorless_tese": "#2a9d8f"}
-LABELS = {"vlan_tradicional": "VLAN tradicional", "dot1x_peap": "802.1X / PEAP", "colorless_tese": "Colorless / tese"}
-
 PALETTE = {
     "canvas": "#F7F9FC",
     "ink": "#162B3A",
@@ -44,7 +42,7 @@ PALETTE = {
 
 
 def _canvas(kicker: str, title: str, subtitle: str):
-    """Cria uma base editorial comum para as três arquiteturas."""
+    """Cria uma base editorial comum para as arquiteturas do laboratório."""
     fig = plt.figure(figsize=(15.5, 8.7), facecolor=PALETTE["canvas"])
     ax = fig.add_axes([0, 0, 1, 1])
     ax.set_xlim(0, 1)
@@ -263,103 +261,308 @@ def architecture_colorless(destination: Path) -> None:
     fig, ax = _canvas(
         "Arquitetura comparativa · cenário 3",
         "Portas Colorless definidas por identidade",
-        "Identidade independente da porta · HMAC/epoch · RF destilado em P4 · quarentena D2 no plano de dados",
+        "Identidade independente da porta · challenge-response · sessão ligada à porta no caminho rápido",
     )
-    _panel(ax, 0.045, 0.405, 0.910, 0.360, "Pipeline P4 · plano de dados", "o caminho de decisão acompanha a identidade")
-    _card(ax, 0.075, 0.518, 0.176, 0.146, "Dispositivo", "porta física variável\nidentidade no pacote", accent=PALETTE["blue"], icon="DEV", footer="mobilidade E-B")
-    _card(ax, 0.316, 0.518, 0.180, 0.146, "Estágio A", "token HMAC\n+ epoch anti-replay", accent=PALETTE["teal"], icon="A", footer="classificação de identidade")
-    _card(ax, 0.555, 0.518, 0.180, 0.146, "Estágio B", "RF · 13 sinais\nárvore de decisão P4", accent=PALETTE["blue"], icon="B", footer="perfil temporal")
-    _card(ax, 0.794, 0.518, 0.160, 0.146, "Estágio C / D2", "limiar local\nquarentena → VLAN 999", accent=PALETTE["red"], icon="D2", footer="enforcement autônomo")
-    _arrow(ax, (0.251, 0.591), (0.316, 0.591), "identity shim", color=PALETTE["blue"], label_xy=(0.284, 0.642))
-    _arrow(ax, (0.496, 0.591), (0.555, 0.591), "identidade + telemetria", color=PALETTE["teal"], label_xy=(0.526, 0.642))
-    _arrow(ax, (0.735, 0.591), (0.794, 0.591), "classe / limiares", color=PALETTE["red"], label_xy=(0.764, 0.642))
-    _card(ax, 0.345, 0.255, 0.320, 0.125, "Plano de controle", "registro de dispositivos\npolítica e thresholds", accent=PALETTE["orange"], icon="CP")
-    _arrow(ax, (0.455, 0.380), (0.406, 0.518), "emite token", color=PALETTE["orange"], control=True, label_xy=(0.380, 0.434), rad=-0.08)
-    _arrow(ax, (0.568, 0.380), (0.645, 0.518), "instala DT / thresholds", color=PALETTE["orange"], control=True, label_xy=(0.638, 0.434), rad=0.08)
-    ax.text(0.075, 0.458, "Mudança de porta\nnão exige reconfiguração.", color=PALETTE["muted"], fontsize=8.4, linespacing=1.35)
+    _panel(ax, 0.045, 0.405, 0.910, 0.360, "Pipeline de identidade", "o caminho de decisão acompanha a identidade")
+    _card(ax, 0.075, 0.518, 0.176, 0.146, "Dispositivo", "porta física variável\nnonce do cliente", accent=PALETTE["blue"], icon="DEV", footer="mobilidade E-B")
+    _card(ax, 0.316, 0.518, 0.180, 0.146, "Desafio", "nonce do servidor\nsessão efêmera", accent=PALETTE["teal"], icon="A", footer="challenge-response")
+    _card(ax, 0.555, 0.518, 0.180, 0.146, "Verificação", "HMAC com Kd\nanti-replay", accent=PALETTE["blue"], icon="B", footer="per-device key")
+    _card(ax, 0.794, 0.518, 0.160, 0.146, "Sessão P4", "(porta, identidade,\nsessão) → forward", accent=PALETTE["red"], icon="S", footer="fast path")
+    _arrow(ax, (0.251, 0.591), (0.316, 0.591), "identity", color=PALETTE["blue"], label_xy=(0.284, 0.642))
+    _arrow(ax, (0.496, 0.591), (0.555, 0.591), "proof", color=PALETTE["teal"], label_xy=(0.526, 0.642))
+    _arrow(ax, (0.735, 0.591), (0.794, 0.591), "install", color=PALETTE["red"], label_xy=(0.764, 0.642))
+    _card(ax, 0.345, 0.255, 0.320, 0.125, "Plano de controle", "provisiona Kd por dispositivo\ne instala sessão via adaptador P4Runtime", accent=PALETTE["orange"], icon="CP")
+    _arrow(ax, (0.455, 0.380), (0.406, 0.518), "provisiona", color=PALETTE["orange"], control=True, label_xy=(0.380, 0.434), rad=-0.08)
+    _arrow(ax, (0.568, 0.380), (0.645, 0.518), "session upsert", color=PALETTE["orange"], control=True, label_xy=(0.638, 0.434), rad=0.08)
+    ax.text(0.075, 0.458, "Mudança de porta\nrefaz o desafio, não a VLAN.", color=PALETTE["muted"], fontsize=8.4, linespacing=1.35)
     _footer(
         ax,
-        "E-C · Quarentena no plano de dados",
-        "Após a janela temporal configurada, D2 aplica o limiar localmente e move a identidade para a VLAN 999 sem round-trip ao controlador.",
-        tone="red",
+        "E-D · Replay comparável",
+        "C3-v0 aceita o mesmo token em outra porta; C3-v1 consome o desafio e exige sessão ligada à porta.",
+        tone="teal",
+    )
+    _save(fig, destination)
+
+
+def architecture_real_backend(destination: Path) -> None:
+    fig, ax = _canvas(
+        "Backend executável · C3-v1",
+        "p4c + simple_switch_grpc + P4Runtime",
+        "Pipeline funcional em BMv2 · duas veths · controle e dataplane medidos separadamente",
+    )
+    _panel(ax, 0.045, 0.405, 0.910, 0.360, "Caminho real de execução", "artefatos compilados → pipeline → tabela → tráfego")
+    _card(
+        ax, 0.060, 0.535, 0.178, 0.148, "Compilador", "colorless_v1.p4\nJSON + P4Info",
+        accent=PALETTE["orange"], icon="P4C", footer="p4c",
+    )
+    _card(
+        ax, 0.282, 0.535, 0.192, 0.148, "Switch BMv2", "simple_switch_grpc\n--no-p4 · gRPC 9559",
+        accent=PALETTE["teal"], icon="SW", footer="portas 1 e 2",
+    )
+    _card(
+        ax, 0.518, 0.535, 0.192, 0.148, "Controlador", "SetForwarding...\nWrite / Read",
+        accent=PALETTE["blue"], icon="RT", footer="p4runtime-shell",
+    )
+    _card(
+        ax, 0.754, 0.535, 0.186, 0.148, "Sonda", "AF_PACKET\nvalid / drop / porta",
+        accent=PALETTE["red"], icon="RX", footer="duas veths",
+    )
+    _arrow(ax, (0.238, 0.609), (0.282, 0.609), "JSON + P4Info", color=PALETTE["orange"], label_xy=(0.260, 0.666))
+    _arrow(ax, (0.474, 0.609), (0.518, 0.609), "pipeline", color=PALETTE["teal"], label_xy=(0.496, 0.666))
+    _arrow(ax, (0.710, 0.609), (0.754, 0.609), "tráfego", color=PALETTE["red"], label_xy=(0.732, 0.666))
+    _card(
+        ax, 0.205, 0.245, 0.590, 0.150, "Contrato P4 C3-v1",
+        "C3Ingress.session_policy\n(ingress_port, device_id, session_id) → forward · default drop",
+        accent=PALETTE["red"], icon="KEY", footer="Kd permanece fora do data plane",
+    )
+    _arrow(ax, (0.614, 0.405), (0.614, 0.395), "upsert", color=PALETTE["blue"], control=True, label_xy=(0.666, 0.404))
+    ax.text(
+        0.060, 0.445,
+        "A entrada exata liga a sessão à porta de ingresso;\na sonda verifica encaminhamento e descarte.",
+        color=PALETTE["muted"], fontsize=8.4, linespacing=1.35,
+    )
+    _footer(
+        ax,
+        "Evidência publicada",
+        "p4runtime_controller_*.json e packet_probe_*.json registram hashes, quantis e taxas; o resultado funcional não é benchmark de ASIC.",
+        tone="teal",
     )
     _save(fig, destination)
 
 
 def boxplots(rows: List[dict], destination: Path) -> None:
-    grouped: Dict[str, Dict[str, List[float]]] = defaultdict(lambda: defaultdict(list))
+    groups = {
+        "C2 · autenticação": ("E2", "E3", "E4", "E5"),
+        "C3 · reattach": ("E6", "E7", "E8", "E12"),
+        "segurança": ("E9", "E10", "E11"),
+    }
+    by_experiment: Dict[str, List[float]] = defaultdict(list)
     for row in rows:
-        if row["event"] in ("E-A", "E-B", "E-C"):
-            grouped[row["event"]][row["scenario"]].append(float(row["latency_ms"]))
+        if row.get("metric_ms") is not None:
+            by_experiment[row["experiment"]].append(float(row["metric_ms"]))
     fig, axes = plt.subplots(1, 3, figsize=(15, 5.3), constrained_layout=True)
-    for ax, event in zip(axes, ("E-A", "E-B", "E-C")):
-        values = [grouped[event][scenario] for scenario in stats.SCENARIOS]
-        plot = ax.boxplot(values, patch_artist=True, tick_labels=[LABELS[s] for s in stats.SCENARIOS], showmeans=True)
-        for patch, scenario in zip(plot["boxes"], stats.SCENARIOS):
-            patch.set_facecolor(COLORS[scenario]); patch.set_alpha(0.78)
-        ax.set_title(f"{event}")
-        ax.set_ylabel("latência lógica (ms)")
+    for ax, (title, experiments) in zip(axes, groups.items()):
+        available = [(experiment, by_experiment[experiment]) for experiment in experiments if by_experiment[experiment]]
+        values = [items for _, items in available]
+        labels = [experiment for experiment, _ in available]
+        if values:
+            plot = ax.boxplot(values, patch_artist=True, tick_labels=labels, showmeans=True)
+            for patch in plot["boxes"]:
+                patch.set_facecolor(PALETTE["teal_tint"]); patch.set_edgecolor(PALETTE["teal"]); patch.set_alpha(0.9)
+        ax.set_title(title)
+        ax.set_ylabel("métrica registrada (ms)")
         ax.set_yscale("log")
         ax.grid(axis="y", alpha=0.25)
         ax.tick_params(axis="x", rotation=18)
-    fig.suptitle("Distribuição de latência por evento (escala logarítmica)", fontsize=14, weight="bold")
+    fig.suptitle("Distribuições por célula — unidade estatística: bloco", fontsize=14, weight="bold")
     fig.savefig(destination, dpi=180, bbox_inches="tight"); plt.close(fig)
 
 
 def blocking_rate(rows: List[dict], destination: Path) -> None:
+    experiments = ("E1", "E9", "E10", "E11")
     grouped: Dict[str, List[dict]] = defaultdict(list)
     for row in rows:
-        if row["event"] == "E-D":
-            grouped[row["scenario"]].append(row)
-    rates = [sum(bool(row["blocked"]) for row in grouped[s]) / len(grouped[s]) for s in stats.SCENARIOS]
+        if row.get("experiment") in experiments:
+            grouped[row["experiment"]].append(row)
+    rates = [sum(bool(row["blocked"]) for row in grouped[experiment]) / len(grouped[experiment]) if grouped[experiment] else 0.0 for experiment in experiments]
     fig, ax = plt.subplots(figsize=(8.5, 4.8))
-    bars = ax.bar([LABELS[s] for s in stats.SCENARIOS], rates, color=[COLORS[s] for s in stats.SCENARIOS])
+    bars = ax.bar(list(experiments), rates, color=[PALETTE["orange"], PALETTE["orange"], PALETTE["red"], PALETTE["green"]])
     ax.set_ylim(0, 1.08); ax.set_ylabel("taxa de bloqueio")
-    ax.set_title("E-D — tentativa sem credencial/token válido")
+    ax.set_title("Corretude e segurança — bloqueio observado")
     ax.grid(axis="y", alpha=0.25)
     for bar, rate in zip(bars, rates): ax.text(bar.get_x() + bar.get_width()/2, rate + 0.025, f"{rate:.0%}", ha="center", weight="bold")
     fig.savefig(destination, dpi=180, bbox_inches="tight"); plt.close(fig)
 
 
 def reaction_window(rows: List[dict], destination: Path) -> None:
+    experiments = ("E2", "E3", "E4", "E5", "E6", "E7", "E8", "E12")
     data = defaultdict(list)
     for row in rows:
-        if row["event"] == "E-C":
-            data[row["scenario"]].append(float(row.get("end_to_end_reaction_ms", row["latency_ms"])))
-    values = [data[s] for s in stats.SCENARIOS]
+        if row.get("experiment") in experiments and row.get("metric_ms") is not None:
+            data[row["experiment"]].append(float(row["metric_ms"]))
+    available = [(experiment, data[experiment]) for experiment in experiments if data[experiment]]
+    values = [items for _, items in available]
     fig, ax = plt.subplots(figsize=(8.5, 4.8))
-    plot = ax.boxplot(values, patch_artist=True, tick_labels=[LABELS[s] for s in stats.SCENARIOS])
-    for patch, scenario in zip(plot["boxes"], stats.SCENARIOS): patch.set_facecolor(COLORS[scenario]); patch.set_alpha(0.78)
-    ax.set_yscale("log"); ax.set_ylabel("ms (detecção + enforcement quando disponível)")
-    ax.set_title("E-C — reação ponta a ponta; D2 inclui janela temporal configurada")
+    plot = ax.boxplot(values, patch_artist=True, tick_labels=[experiment for experiment, _ in available])
+    for patch in plot["boxes"]: patch.set_facecolor(PALETTE["blue_tint"]); patch.set_alpha(0.85)
+    ax.set_yscale("log"); ax.set_ylabel("métrica registrada (ms)")
+    ax.set_title("Tempo por fluxo — sem janela D2 misturada")
     ax.grid(axis="y", alpha=0.25); ax.tick_params(axis="x", rotation=18)
     fig.savefig(destination, dpi=180, bbox_inches="tight"); plt.close(fig)
 
 
-def run(all_runs: bool = False, output_dir: Path = FIGURES_DIR) -> List[Path]:
+def _metric_values(rows: List[dict], experiments: Tuple[str, ...]) -> Dict[str, List[float]]:
+    values: Dict[str, List[float]] = defaultdict(list)
+    for row in rows:
+        if row.get("experiment") in experiments and row.get("metric_ms") is not None:
+            values[row["experiment"]].append(float(row["metric_ms"]))
+    return values
+
+
+def ecdf(rows: List[dict], destination: Path) -> None:
+    values = _metric_values(rows, ("E2", "E4", "E6", "E7"))
+    fig, ax = plt.subplots(figsize=(8.5, 5.0))
+    for experiment, items in values.items():
+        ordered = sorted(items)
+        ax.step(ordered, [(index + 1) / len(ordered) for index in range(len(ordered))], where="post", label=experiment)
+    ax.set_xscale("log"); ax.set_ylim(0, 1.02); ax.set_xlabel("métrica (ms)"); ax.set_ylabel("F(x)")
+    ax.set_title("ECDF — fluxos automáticos planejados")
+    ax.grid(alpha=0.25); ax.legend()
+    fig.savefig(destination, bbox_inches="tight"); plt.close(fig)
+
+
+def percentile_by_class(rows: List[dict], destination: Path) -> None:
+    selected = ("E2", "E4", "E6", "E7")
+    grouped: Dict[Tuple[str, str], List[float]] = defaultdict(list)
+    for row in rows:
+        if row.get("experiment") in selected and row.get("metric_ms") is not None:
+            grouped[(str(row.get("device_class", "unknown")), row["experiment"])].append(float(row["metric_ms"]))
+    labels, medians, p95s = [], [], []
+    for key, items in sorted(grouped.items()):
+        labels.append(f"{key[0]} / {key[1]}")
+        medians.append(stats.percentile(items, 50)); p95s.append(stats.percentile(items, 95))
+    fig, ax = plt.subplots(figsize=(10.5, 5.0))
+    positions = list(range(len(labels)))
+    ax.bar(positions, medians, color=PALETTE["teal"], label="P50")
+    ax.scatter(positions, p95s, color=PALETTE["orange"], marker="D", label="P95", zorder=3)
+    ax.set_yscale("log"); ax.set_xticks(positions, labels, rotation=22, ha="right")
+    ax.set_ylabel("ms"); ax.set_title("P50/P95 por classe e mecanismo"); ax.grid(axis="y", alpha=0.25); ax.legend()
+    fig.savefig(destination, bbox_inches="tight"); plt.close(fig)
+
+
+def block_drift(rows: List[dict], destination: Path) -> None:
+    selected = ("E2", "E4", "E6", "E12")
+    grouped: Dict[str, Dict[int, List[float]]] = defaultdict(lambda: defaultdict(list))
+    for row in rows:
+        if row.get("experiment") in selected and row.get("metric_ms") is not None:
+            grouped[row["experiment"]][int(row["block_id"])].append(float(row["metric_ms"]))
+    fig, ax = plt.subplots(figsize=(9.5, 5.0))
+    for experiment, blocks in grouped.items():
+        ordered = sorted(blocks.items())
+        ax.plot([block for block, _ in ordered], [median(items) for _, items in ordered], marker="o", label=experiment)
+    ax.set_xlabel("bloco"); ax.set_ylabel("mediana da métrica (ms)"); ax.set_yscale("log")
+    ax.set_title("Série por bloco — verificação de drift"); ax.grid(alpha=0.25); ax.legend()
+    fig.savefig(destination, bbox_inches="tight"); plt.close(fig)
+
+
+def success_rates(rows: List[dict], destination: Path) -> None:
+    experiments = sorted({str(row["experiment"]) for row in rows})
+    rates = [sum(bool(row["success"]) for row in rows if row["experiment"] == experiment) / max(1, sum(row["experiment"] == experiment for row in rows)) for experiment in experiments]
+    fig, ax = plt.subplots(figsize=(10.0, 4.8))
+    bars = ax.bar(experiments, rates, color=PALETTE["green"])
+    ax.set_ylim(0, 1.08); ax.set_ylabel("taxa de sucesso"); ax.set_title("Taxa de sucesso por célula")
+    ax.grid(axis="y", alpha=0.25)
+    for bar, rate in zip(bars, rates): ax.text(bar.get_x() + bar.get_width() / 2, rate + 0.025, f"{rate:.0%}", ha="center", fontsize=8)
+    fig.savefig(destination, bbox_inches="tight"); plt.close(fig)
+
+
+def control_overhead(rows: List[dict], destination: Path) -> None:
+    experiments = sorted({str(row["experiment"]) for row in rows})
+    messages = [mean([float(row.get("auth_messages", 0)) for row in rows if row["experiment"] == experiment]) for experiment in experiments]
+    bytes_sent = [mean([float(row.get("control_bytes", 0)) for row in rows if row["experiment"] == experiment]) for experiment in experiments]
+    fig, left = plt.subplots(figsize=(10.0, 4.8)); right = left.twinx()
+    positions = list(range(len(experiments))); width = 0.38
+    left.bar([pos - width / 2 for pos in positions], messages, width, label="mensagens", color=PALETTE["blue"])
+    right.bar([pos + width / 2 for pos in positions], bytes_sent, width, label="bytes", color=PALETTE["orange"], alpha=0.82)
+    left.set_xticks(positions, experiments, rotation=20); left.set_ylabel("mensagens"); right.set_ylabel("bytes")
+    left.set_title("Overhead de controle por célula"); left.grid(axis="y", alpha=0.2)
+    fig.tight_layout(); fig.savefig(destination, bbox_inches="tight"); plt.close(fig)
+
+
+def c1_correctness(rows: List[dict], destination: Path) -> None:
+    experiments = ("E1", "E1b")
+    rates = [sum(bool(row["segment_correct"]) for row in rows if row["experiment"] == experiment) / max(1, sum(row["experiment"] == experiment for row in rows)) for experiment in experiments]
+    fig, ax = plt.subplots(figsize=(7.0, 4.5))
+    bars = ax.bar(experiments, rates, color=[PALETTE["orange"], PALETTE["green"]])
+    ax.set_ylim(0, 1.08); ax.set_ylabel("segment_correct"); ax.set_title("C1 — corretude após mudança de porta"); ax.grid(axis="y", alpha=0.25)
+    for bar, rate in zip(bars, rates): ax.text(bar.get_x() + bar.get_width() / 2, rate + 0.025, f"{rate:.0%}", ha="center", weight="bold")
+    fig.savefig(destination, bbox_inches="tight"); plt.close(fig)
+
+
+def far_frr(rows: List[dict], destination: Path) -> None:
+    experiments = ("E9", "E10", "E11")
+    far = [sum(bool(row.get("false_acceptance")) for row in rows if row["experiment"] == experiment) / max(1, sum(row["experiment"] == experiment for row in rows)) for experiment in experiments]
+    blocked = [sum(bool(row.get("blocked")) for row in rows if row["experiment"] == experiment) / max(1, sum(row["experiment"] == experiment for row in rows)) for experiment in experiments]
+    fig, ax = plt.subplots(figsize=(8.0, 4.8)); positions = list(range(len(experiments))); width = 0.36
+    ax.bar([pos - width / 2 for pos in positions], far, width, label="falsa aceitação", color=PALETTE["red"])
+    ax.bar([pos + width / 2 for pos in positions], blocked, width, label="bloqueado", color=PALETTE["green"])
+    ax.set_xticks(positions, experiments); ax.set_ylim(0, 1.08); ax.set_ylabel("taxa"); ax.set_title("A3/A7/A11 — FAR e bloqueio"); ax.grid(axis="y", alpha=0.25); ax.legend()
+    fig.savefig(destination, bbox_inches="tight"); plt.close(fig)
+
+
+def packet_loss(rows: List[dict], destination: Path) -> None:
+    experiments = sorted({str(row["experiment"]) for row in rows})
+    loss = [mean([float(row.get("packets_lost", 0)) for row in rows if row["experiment"] == experiment]) for experiment in experiments]
+    retransmissions = [mean([float(row.get("retransmissions", 0)) for row in rows if row["experiment"] == experiment]) for experiment in experiments]
+    fig, ax = plt.subplots(figsize=(10.0, 4.8)); positions = list(range(len(experiments))); width = 0.38
+    ax.bar([pos - width / 2 for pos in positions], loss, width, label="pacotes perdidos", color=PALETTE["red"])
+    ax.bar([pos + width / 2 for pos in positions], retransmissions, width, label="retransmissões", color=PALETTE["orange"])
+    ax.set_xticks(positions, experiments, rotation=20); ax.set_ylabel("média por registro"); ax.set_title("Perdas e retransmissões registradas"); ax.grid(axis="y", alpha=0.25); ax.legend()
+    fig.savefig(destination, bbox_inches="tight"); plt.close(fig)
+
+
+def load_sensitivity(rows: List[dict], destination: Path) -> None:
+    values = _metric_values(rows, ("E6", "E12"))
+    labels = [experiment for experiment in ("E6", "E12") if values[experiment]]
+    medians = [median(values[experiment]) for experiment in labels]
+    fig, ax = plt.subplots(figsize=(7.0, 4.5))
+    ax.bar(labels, medians, color=[PALETTE["teal"], PALETTE["orange"]][:len(labels)])
+    ax.set_yscale("log"); ax.set_ylabel("mediana T_segment_ok (ms)"); ax.set_title("Sensibilidade: nominal vs. carga/miss-flood"); ax.grid(axis="y", alpha=0.25)
+    fig.savefig(destination, bbox_inches="tight"); plt.close(fig)
+
+
+def run(all_runs: bool = False, output_dir: Path = FIGURES_DIR, input_paths=None) -> List[Path]:
     output_dir.mkdir(parents=True, exist_ok=True)
-    rows = stats.load_rows(all_runs)
+    rows = stats.load_rows(all_runs, input_paths)
     outputs = [
         output_dir / "arquitetura_vlan_tradicional.png", output_dir / "arquitetura_dot1x_peap.png",
         output_dir / "arquitetura_colorless_tese.png", output_dir / "boxplots_comparativos.png",
         output_dir / "taxa_bloqueio_e_d.png", output_dir / "reacao_e_c_ponta_a_ponta.png",
+        output_dir / "backend_real_p4runtime.png",
     ]
-    architecture_vlan(outputs[0]); architecture_dot1x(outputs[1]); architecture_colorless(outputs[2])
+    architecture_vlan(outputs[0]); architecture_dot1x(outputs[1]); architecture_colorless(outputs[2]); architecture_real_backend(outputs[6])
     boxplots(rows, outputs[3]); blocking_rate(rows, outputs[4]); reaction_window(rows, outputs[5])
+    results_figures = ROOT / "results" / "figures"
+    results_figures.mkdir(parents=True, exist_ok=True)
+    generated = [
+        (ecdf, results_figures / "RQ1_E6vsE4_ecdf.pdf"),
+        (boxplots, results_figures / "RQ1_E2E8_boxplot.pdf"),
+        (percentile_by_class, results_figures / "RQ1_classes_p50_p95.pdf"),
+        (block_drift, results_figures / "RQ1_blocks_drift.pdf"),
+        (success_rates, results_figures / "RQ1_success_rate.pdf"),
+        (control_overhead, results_figures / "RQ1_control_overhead.pdf"),
+        (c1_correctness, results_figures / "RQ2_E1_correctness.pdf"),
+        (far_frr, results_figures / "RQ3_A3A11_far_frr.pdf"),
+        (packet_loss, results_figures / "RQ3_packet_loss.pdf"),
+        (load_sensitivity, results_figures / "RQ1_load_sensitivity.pdf"),
+    ]
+    for builder, target in generated:
+        builder(rows, target)
+    outputs.extend(target for _, target in generated)
     # Cada laboratório também recebe sua própria figura de arquitetura, para
     # que seus READMEs permaneçam autoexplicativos fora da raiz do repositório.
-    for scenario, source in zip(stats.SCENARIOS, outputs[:3]):
-        target = stats.RESULT_DIRS[scenario].parent / "figuras" / "arquitetura.png"
+    architecture_targets = {
+        "C1": ROOT / "cenario1_vlan_tradicional" / "figuras" / "arquitetura.png",
+        "C2": ROOT / "cenario2_dot1x_peap" / "figuras" / "arquitetura.png",
+        "C3-v1": ROOT / "cenario3_colorless_tese" / "figuras" / "arquitetura.png",
+    }
+    for scenario, source in zip(architecture_targets, outputs[:3]):
+        target = architecture_targets[scenario]
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
+    real_backend_target = ROOT / "cenario3_colorless_tese" / "figuras" / "backend_real_p4runtime.png"
+    real_backend_target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(outputs[6], real_backend_target)
     return outputs
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Gera figuras da comparação")
-    parser.add_argument("--all-runs", action="store_true"); parser.add_argument("--output-dir", type=Path, default=FIGURES_DIR)
+    parser.add_argument("--all-runs", action="store_true")
+    parser.add_argument("--input", action="append", type=Path, help="JSONL; pode ser repetido")
+    parser.add_argument("--output-dir", type=Path, default=FIGURES_DIR)
     args = parser.parse_args()
-    for path in run(args.all_runs, args.output_dir): print(path)
+    for path in run(args.all_runs, args.output_dir, args.input): print(path)
     return 0
 
 

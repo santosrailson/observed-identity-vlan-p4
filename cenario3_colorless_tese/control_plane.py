@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Identity-Defined Colorless Ports — control plane.
+"""Control plane legado de C3-v0/D2 — mantido para reprodução da tese.
+
+O caminho comparável principal C3-v1 está em ``common.simulators`` e no
+contrato P4 ``p4/colorless_v1.p4``: a prova challenge-response é validada
+antes de instalar uma sessão P4Runtime. Este módulo ainda é útil para
+reproduzir o pipeline histórico de token/epoch, RF e D2, mas não deve ser
+interpretado como a implementação segura de C3-v1.
 
 This module replaces the previous port-based control plane with three
 coordinated stages:

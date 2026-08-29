@@ -8,7 +8,7 @@ services:
     init: true
     tty: true
     stdin_open: true
-    working_dir: /workspace
+    working_dir: /workspace/cenario2_dot1x_peap
     volumes:
-      - .:/workspace
+      - ..:/workspace
     command: ["/bin/sh", "-c", "trap : TERM INT; sleep infinity & wait"]

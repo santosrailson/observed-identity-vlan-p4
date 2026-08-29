@@ -2,7 +2,9 @@ __pycache__/
 *.pyc
 *.pyo
 ml/models/*.json
+**/ml/models/*.json
 results/
+**/p4/build/
 inventory.json
 policy.json
 behavior_tree.json

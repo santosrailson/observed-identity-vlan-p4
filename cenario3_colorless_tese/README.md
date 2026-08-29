@@ -1,65 +1,119 @@
-# Cenário 3 — Portas Colorless definidas por identidade (tese)
+# Cenário 3 — C3: Identity-Defined Colorless Ports
 
-Este laboratório é uma cópia adaptada do núcleo da tese: token HMAC de 64 bits
-com epoch (Estágio A), Random Forest temporal com 13 features destilado em
-árvore P4 (Estágio B) e quarentena autônoma por limiar no plano de dados
-(Estágio C/D2). Os artefatos copiados ficam em `p4/`, `control_plane.py`,
-`identity_client.py`, `admission.py`, `device_registry.py`, `registrar.py` e
-`ml/`.
+O núcleo comparável foi dividido explicitamente em duas versões:
 
-O experimento comparativo usa deliberadamente **um switch BMv2 e quatro
-portas**, pois ele prova A/B/C/D2 sem herdar a falha conhecida do anel D1/VXLAN
-da PoC original: o caminho de túnel remove o identity shim antes de entregar
-ao switch remoto. `ctrl_node.py` e os `config_s*.json` permanecem copiados
-como referência de pesquisa, não como evidência de entrega VXLAN.
+- `C3-v0`: token HMAC/epoch reutilizável, mantido como ablação e demonstração
+  da vulnerabilidade de replay;
+- `C3-v1`: challenge-response HMAC com `Kd` por dispositivo, nonce do cliente
+  e servidor, `session_id` não sequencial, TTL, revogação por link-down e
+  enforcement na chave `(ingress_port, device_id, session_id)`.
 
 ![Arquitetura Colorless](figuras/arquitetura.png)
 
-## Executar isoladamente
+## Coleta demonstrável
+
+Na raiz:
 
 ```bash
-cd cenario3_colorless_tese
-docker compose up -d
-docker compose exec colorless-lab bash bootstrap.sh
-docker compose exec colorless-lab python3 experiments.py --quick
-# N=30:
-docker compose exec colorless-lab python3 experiments.py --runs 30
-docker compose down
+python3 run_matrix.py --scenario C3 --phase pilot --blocks 20 --seed 20260829
 ```
 
-O JSON `p4/colorless_d1d2.generated.json` foi compilado da cópia adaptada do
-P4. Verifique a topologia de experimento com:
+Compatibilidade dentro deste diretório:
 
 ```bash
-docker compose exec colorless-lab python3 topo.py --json
-docker compose exec colorless-lab python3 topo.py --verify-pipeline
+python3 experiments.py --quick
+python3 experiments.py --runs 20
 ```
 
-## Eventos e interpretação
+O resultado é gravado em `../results/raw/` no schema SDD 1.2. O arquivo
+[`p4/colorless_v1.p4`](p4/colorless_v1.p4) registra o contrato de enforcement:
+o controlador verifica a prova e o switch aplica a entrada P4Runtime; a `Kd`
+nunca vai para o data plane.
 
-| Evento | Comportamento |
-|---|---|
-| E-A | Perfil temporal passa pelo RF, token HMAC/epoch é emitido e a VLAN é atribuída sem operação humana. |
-| E-B | A mesma identidade muda de porta, mantendo token/VLAN sem reconfigurar portas. |
-| E-C | Após o limiar D2, o P4 escreve `quarantine_state` e força VLAN 999 sem controlador. |
-| E-D | Token ausente/inválido é isolado da rede produtiva em VLAN 999. |
+## Células C3
 
-O D2 copiado usa `WINDOW_DURATION_US = 60_000_000`. Por isso E-A inclui
-`observation_window_ms=60000`; em E-C, `latency_ms` mede somente a aplicação
-após o limiar, enquanto `end_to_end_reaction_ms` soma a janela de detecção.
-Não esconda essa distinção ao interpretar os gráficos.
+| Experimento | Fluxo | Resultado esperado |
+| --- | --- | --- |
+| E6 | secure reattach | novo desafio, sessão instalada e segmento correto |
+| E7 | fast path após sessão | lookup rápido sem nova prova por pacote |
+| E8 | token C3-v0 | ablação de desempenho |
+| E10 | replay do token v0 | aceitação registrada como falsa aceitação |
+| E11 | replay do challenge v1 | bloqueio por desafio consumido |
+| E12 | reattach sob carga/miss-flood | sessão válida e rate limit observável |
 
-Também há uma limitação de segurança da PoC: a tabela P4 valida `(token, epoch)`
-e não o MAC de origem; um token capturado pode ser replayado no mesmo epoch.
-E-D mede apenas token inválido, e `blocked` significa ausência de acesso às
-VLANs produtivas — não necessariamente ausência de entrega física a um sink
-de quarentena.
+Os nonces e provas são armazenados apenas como hash no JSONL. O modo comum é
+determinístico para permitir reprodução; `SecureIdentityEngine` usa CSPRNG
+quando instanciado sem fábrica de nonce.
 
-## Testes
+## Backend real p4c/simple_switch_grpc
+
+O profile `real` transforma o contrato em uma demonstração executável:
+
+```bash
+bash scripts/run_real_bmv2.sh
+```
+
+Ele compila `colorless_v1.p4` com `p4c`, inicia `simple_switch_grpc --no-p4`,
+carrega o pipeline e instala `C3Ingress.session_policy` usando
+`p4runtime-shell`. Em seguida, duas veths exercitam o dataplane sem Scapy:
+uma sessão válida é encaminhada; uma sessão desconhecida e a mesma sessão em
+outra porta são descartadas. Os resultados auditáveis são gravados em
+`../results/real_bmv2/`.
+
+![Pipeline real p4c, BMv2 e P4Runtime](figuras/backend_real_p4runtime.png)
+
+Validação end-to-end registrada em 2026-08-29: 30/30 sessões válidas foram
+encaminhadas, 30 entradas foram lidas de volta pelo controlador, e houve zero
+falsas aceitações para sessão desconhecida ou porta incorreta. Na mesma
+execução, o p50/p95 do forwarding foi 0,959/1,581 ms e o p50/p95 de uma
+inserção P4Runtime foi 0,280/0,645 ms. São números de um smoke funcional
+BMv2, não benchmark de ASIC.
+
+Para verificar todos os fontes P4 no compilador:
+
+```bash
+docker compose --profile real -f docker-compose.yml run --rm p4c-v1 \
+  python3 scripts/compile_bmv2.py --all
+```
+
+Essa verificação foi executada com sucesso e compilou C1, C2, C3-v0 e C3-v1
+no container `p4lang/p4c:1.2.5.15`. O smoke end-to-end usa somente C3-v1;
+`--all` é a checagem de portabilidade dos demais fontes.
+
+Em uma instalação nativa, o cliente pode ser instalado com
+`python3 -m pip install -r requirements-p4runtime.txt`; o switch ainda deve
+ser compilado com suporte a PI/P4Runtime.
+
+Esse backend é uma validação funcional real, com relógio monotônico do host.
+O wrapper sobe em modo desacoplado, espera a saída da sonda e remove os
+containers automaticamente. O smoke padrão usa uma Kd efêmera explicitamente
+marcada no resultado (`kd_source=ephemeral_lab_only`); o fluxo provisionado
+usa `--secret-file` no controlador.
+Ele não substitui automaticamente a matriz estatística: `stats.py` mantém
+`measurement_mode` separado para não comparar latência de BMv2 com a referência
+discreta ou inferir desempenho de hardware.
+
+## Provisionamento de `Kd`
+
+```bash
+python3 scripts/provision.py --device-id dev-pc-01 \
+  --mac 02:00:00:00:00:01 --class user --vlan 10 \
+  --controller-file secrets.json \
+  --endpoint-file /tmp/dev-pc-01-secret.json
+```
+
+O script usa 256 bits de CSPRNG, grava controlador e endpoint com modo 600 e
+recusa rotação acidental. `secrets.json` está no `.gitignore`; o canal de
+provisionamento é uma pré-condição confiável do laboratório.
+
+## Artefatos legados e testes
+
+`colorless.p4`, `control_plane.py`, `admission.py`, `ml/` e os manifests
+históricos permanecem para reprodução da tese/D2. Eles estão fora do núcleo
+C3-v1 comparável; não se deve usar o token v0 como mecanismo de segurança.
 
 ```bash
 python3 -m unittest discover -s tests -v
+python3 topo.py --json
+python3 topo.py --verify-pipeline
 ```
-
-Eles verificam HMAC/epoch, isolamento por token inválido, mobilidade sem
-reconfiguração, limiar D2 e admissão de um perfil RF compatível.

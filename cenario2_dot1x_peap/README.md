@@ -1,60 +1,51 @@
-# Cenário 2 — 802.1X/PEAP com VLAN dinâmica
+# Cenário 2 — C2: NAC, 802.1X e VLAN dinâmica
 
-Este cenário modela a arquitetura NAC usada por switches Cisco, Juniper e
-Aruba: supplicant, authenticator, RADIUS e atribuição dinâmica de VLAN. O P4
-em `p4/dot1x.p4` mantém **default deny** e deixa passar pré-autenticação apenas
-para EAPOL (`EtherType 0x888e`). Após `Access-Accept`, uma entrada
-`(porta, MAC) → VLAN` é instalada em `session_policy`.
-
-`authenticator.py` é uma máquina de estados semântica EAP/PEAP/MSCHAPv2,
-com atributos RADIUS corretos e `CoA` para VLAN 999. Não é uma implementação
-interoperável de TLS/PEAP/MSCHAPv2, FreeRADIUS ou hostapd. A base `users.db` é
-SQLite e guarda PBKDF2-SHA256 com salt, nunca senha em claro.
+O cenário mantém a máquina semântica de PEAP/RADIUS e o P4 `default deny`.
+Para comparação, `common/matrix.py` registra quatro variantes no mesmo bloco:
+PEAP, EAP-TLS full, EAP-TLS resumed e MAB.
 
 ![Arquitetura 802.1X/PEAP](figuras/arquitetura.png)
 
-## Executar isoladamente
+## Coleta demonstrável
+
+Na raiz:
 
 ```bash
-cd cenario2_dot1x_peap
-docker compose up -d
-docker compose exec dot1x-lab bash bootstrap.sh
-docker compose exec dot1x-lab python3 experiments.py --quick
-# N=30:
-docker compose exec dot1x-lab python3 experiments.py --runs 30
-docker compose down
+python3 run_matrix.py --scenario C2 --phase pilot --blocks 20 --seed 20260829
 ```
 
-O bootstrap cria `users.db` com credenciais estritamente didáticas. Para
-inspecionar um fluxo individual:
+Compatibilidade dentro deste diretório:
 
 ```bash
-docker compose exec dot1x-lab python3 supplicant.py \
-  --user alice --password alice-demo-2026 --mac 02:00:00:00:00:01 --port 1
+python3 experiments.py --quick
+python3 experiments.py --runs 20
 ```
 
-## Estados e eventos
+Os comandos geram o mesmo schema SDD 1.2 em `../results/raw/`. A pilha
+`authenticator.py` continua útil para inspecionar estados e CoA, mas não deve
+ser confundida com uma implementação interoperável de FreeRADIUS/hostapd/TLS.
 
-```text
-UNAUTHORIZED → IDENTITY → PEAP_TLS → MSCHAP_CHALLENGE → AUTHORIZED
-AUTHORIZED → QUARANTINED (CoA) | DISCONNECTED (mudança de porta)
-```
+## Células C2
 
-| Evento | Comportamento |
-|---|---|
-| E-A | Autentica, recebe `Tunnel-Private-Group-ID` e VLAN dinâmica. |
-| E-B | Revoga a sessão na porta antiga e faz reautenticação completa. |
-| E-C | Um detector dispara CoA autenticado; a sessão passa para VLAN 999. |
-| E-D | MAC spoofado sem credencial válida recebe Access-Reject. |
+| Experimento | Variante | Evidência |
+| --- | --- | --- |
+| E2 | PEAP | Access-Accept, atributos VLAN e segmento correto |
+| E3 | EAP-TLS full | custo de autenticação completa |
+| E4 | EAP-TLS resumed | baseline de reconexão |
+| E5 | MAB | timeout documentado e VLAN dinâmica |
+| E9 | MAB com MAC clonado | `false_acceptance=true`, pois MAB não prova posse criptográfica |
 
-PEAP-MSCHAPv2 aqui demonstra que **spoofar somente o MAC não basta**. Não se
-deve interpretar isso como proteção contra roubo de credenciais.
+O runner registra mensagens de autenticação, bytes de controle, requisições
+RADIUS, atributos `Tunnel-Type`, `Tunnel-Medium-Type` e
+`Tunnel-Private-Group-ID`, além de sucesso, bloqueio e motivo de falha.
 
-## Testes
+## Testes e demonstração sem container
 
 ```bash
 python3 -m unittest discover -s tests -v
+python3 supplicant.py --user alice --password alice-demo-2026 \
+  --mac 02:00:00:00:00:01 --port 1
 ```
 
-Os testes cobrem default-deny sem credencial, Access-Accept/VLAN, revogação da
-porta anterior, CoA válido e CoA com autenticador inválido.
+Docker/BMv2 é opcional para a coleta de referência. Os tempos do runner são
+eventos lógicos auditáveis e não uma medição de TLS físico.

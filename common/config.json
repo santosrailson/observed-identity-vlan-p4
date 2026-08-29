@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.2",
+  "measurement_mode": "reference_discrete_event_simulation",
+  "timestamp_domain": "simulated_monotonic_ns",
+  "link_event_debounce_ms": 100,
+  "arp_state": "warm",
+  "background_load_pct": 0,
+  "netem_delay_ms": 0,
+  "load_variant": {
+    "background_load_pct": 70,
+    "netem_delay_ms": 5,
+    "miss_attempts": 100
+  },
+  "session_duration_min": 30,
+  "challenge_ttl_s": 2,
+  "mab_timeout_ms": 3000,
+  "reference_timing_ms": {
+    "c1": {
+      "decision": 0.15,
+      "compatible_forward": 0.24,
+      "operator_recovery": 3200
+    },
+    "c2": {
+      "peap": 35,
+      "tls-full": 92,
+      "tls-resume": 24,
+      "forward": 1.4
+    },
+    "c3": {
+      "decision": 2.1,
+      "crypto_verify": 0.32,
+      "p4runtime_install": 2.4,
+      "fast_decision": 0.12,
+      "fast_forward": 0.45,
+      "token_decision": 0.18,
+      "token_forward": 0.7,
+      "forward": 1.7
+    }
+  },
+  "randomization": {
+    "unit": "block",
+    "same_devices_per_block": true,
+    "shuffle_cells": true,
+    "seeded": true
+  },
+  "statistics": {
+    "pilot_blocks": 20,
+    "main_blocks": 30,
+    "alpha": 0.05,
+    "bootstrap_resamples": 4000,
+    "paired_test": "wilcoxon_signed_rank",
+    "global_test": "friedman",
+    "multiplicity": "holm",
+    "effect_size": "paired_rank_biserial",
+    "interval": "percentile_bootstrap_95"
+  },
+  "planned_comparisons": [
+    ["E3", "E2"],
+    ["E4", "E2"],
+    ["E6", "E4"],
+    ["E7", "E4"],
+    ["E6", "E2"],
+    ["E6", "E3"],
+    ["E6", "E8"],
+    ["E7", "E6"],
+    ["E12", "E6"]
+  ]
+}
