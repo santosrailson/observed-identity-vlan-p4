@@ -157,6 +157,11 @@ def _draw_icon(ax, cx: float, cy: float, kind: str, color: str, size: float = 0.
         ax.plot([cx - size * 0.92, cx + size * 0.92], [cy + size * 0.18, cy + size * 0.18], color=edge, linewidth=0.8, zorder=5)
         ax.plot([cx - size * 0.30, cx - size * 0.30], [cy - size * 0.70, cy + size * 0.70], color=edge, linewidth=0.8, zorder=5)
         ax.plot([cx + size * 0.30, cx + size * 0.30], [cy - size * 0.70, cy + size * 0.70], color=edge, linewidth=0.8, zorder=5)
+    elif kind == "lock":
+        ax.add_patch(FancyBboxPatch((cx - size * 0.62, cy - size * 0.48), size * 1.24, size * 1.04, boxstyle="round,pad=0.003,rounding_size=0.008", facecolor=fill, edgecolor=edge, linewidth=1.1, zorder=4))
+        ax.add_patch(Ellipse((cx, cy + size * 0.48), size * 0.92, size * 1.10, fill=False, edgecolor=edge, linewidth=1.1, zorder=4))
+        ax.add_patch(Circle((cx, cy + size * 0.04), size * 0.10, facecolor=edge, edgecolor="none", zorder=5))
+        ax.plot([cx, cx], [cy + size * 0.03, cy - size * 0.23], color=edge, linewidth=0.9, zorder=5)
     elif kind == "probe":
         ax.add_patch(Rectangle((cx - size * 0.85, cy - size * 0.42), size * 1.70, size * 0.84, facecolor=fill, edgecolor=edge, linewidth=1.0, zorder=4))
         ax.arrow(cx - size * 0.42, cy, size * 0.84, 0, width=size * 0.025, head_width=size * 0.25, head_length=size * 0.22, color=edge, length_includes_head=True, zorder=5)
@@ -188,6 +193,65 @@ def _real_node(
     ax.text(text_x, y + height - 0.064, body, color=PALETTE["muted"], fontsize=7.25, va="top", linespacing=1.22, zorder=5)
     if footer:
         ax.text(text_x, y + 0.016, footer, color=accent, fontsize=6.9, weight="bold", va="bottom", zorder=5)
+
+
+def _hardware_switch(
+    ax,
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    title: str,
+    subtitle: str,
+    *,
+    accent: str,
+    port_colors: List[str],
+    footer: str = "",
+) -> None:
+    """Representa um switch de acesso como equipamento, não apenas como cartão."""
+
+    ax.add_patch(FancyBboxPatch((x + 0.006, y - 0.008), width, height, boxstyle="round,pad=0.008,rounding_size=0.016", linewidth=0, facecolor="#A9B8C4", alpha=0.18, zorder=1))
+    ax.add_patch(FancyBboxPatch((x, y), width, height, boxstyle="round,pad=0.008,rounding_size=0.016", linewidth=0.95, edgecolor="#D4E0E8", facecolor=PALETTE["white"], zorder=2))
+    ax.add_patch(Rectangle((x, y), 0.011, height, facecolor=accent, edgecolor="none", zorder=3))
+    ax.text(x + 0.028, y + height - 0.028, title, color=PALETTE["ink"], fontsize=9.5, weight="bold", va="top", zorder=5)
+    ax.text(x + 0.028, y + height - 0.060, subtitle, color=PALETTE["muted"], fontsize=7.25, va="top", zorder=5)
+
+    chassis_x, chassis_y = x + 0.028, y + 0.043
+    chassis_w, chassis_h = width - 0.056, min(0.055, height * 0.34)
+    ax.add_patch(FancyBboxPatch((chassis_x, chassis_y), chassis_w, chassis_h, boxstyle="round,pad=0.002,rounding_size=0.006", linewidth=0.8, edgecolor="#102432", facecolor="#1B3040", zorder=4))
+    ax.text(chassis_x + 0.013, chassis_y + chassis_h / 2, "P4", color="#DFF2F3", fontsize=6.7, weight="bold", va="center", zorder=6)
+    ax.add_patch(Circle((chassis_x + 0.048, chassis_y + chassis_h / 2), chassis_h * 0.10, facecolor="#55D187", edgecolor="none", zorder=6))
+    ax.add_patch(Circle((chassis_x + 0.062, chassis_y + chassis_h / 2), chassis_h * 0.10, facecolor="#56A8E8", edgecolor="none", zorder=6))
+
+    count = max(1, len(port_colors))
+    ports_x = chassis_x + 0.084
+    ports_w = chassis_w - 0.100
+    port_w = min(0.017, (ports_w - (count - 1) * 0.007) / count)
+    gap = (ports_w - count * port_w) / max(1, count - 1)
+    for index, color in enumerate(port_colors):
+        port_x = ports_x + index * (port_w + gap)
+        ax.add_patch(FancyBboxPatch((port_x, chassis_y + chassis_h * 0.26), port_w, chassis_h * 0.48, boxstyle="round,pad=0.001,rounding_size=0.002", linewidth=0.45, edgecolor="#6F8796", facecolor="#0D1E2A", zorder=5))
+        ax.add_patch(Rectangle((port_x + port_w * 0.22, chassis_y + chassis_h * 0.42), port_w * 0.56, chassis_h * 0.17, facecolor=color, edgecolor="none", zorder=6))
+        ax.text(port_x + port_w / 2, chassis_y - 0.008, str(index + 1), color=PALETTE["muted"], fontsize=5.8, ha="center", va="top", zorder=6)
+    if footer:
+        ax.text(x + 0.028, y + 0.016, footer, color=accent, fontsize=6.9, weight="bold", va="bottom", zorder=5)
+
+
+def _badge(ax, x: float, y: float, text: str, *, color: str, width: Optional[float] = None) -> None:
+    """Etiqueta compacta para tornar o critério de segmentação imediatamente visível."""
+
+    width = width or max(0.078, 0.014 + len(text) * 0.0061)
+    fill = (*to_rgb(color), 0.13)
+    ax.add_patch(FancyBboxPatch((x, y), width, 0.030, boxstyle="round,pad=0.004,rounding_size=0.012", linewidth=0, facecolor=fill, zorder=5))
+    ax.text(x + width / 2, y + 0.015, text, color=color, fontsize=7.3, weight="bold", ha="center", va="center", zorder=6)
+
+
+def _criterion(ax, x: float, y: float, criterion: str, value: str, *, color: str) -> None:
+    """Faixa de leitura rápida compartilhada entre os três cenários."""
+
+    ax.text(x, y + 0.015, "CRITÉRIO DE SEGMENTAÇÃO", color=PALETTE["muted"], fontsize=6.9, weight="bold", va="center", zorder=6)
+    _badge(ax, x + 0.155, y, criterion, color=color)
+    ax.text(x + 0.155 + max(0.078, 0.014 + len(criterion) * 0.0061) + 0.014, y + 0.015, value, color=PALETTE["ink"], fontsize=7.5, va="center", zorder=6)
 
 
 def _host(ax, x: float, y: float, name: str, vlan: str, *, color: str) -> None:
@@ -273,30 +337,31 @@ def architecture_vlan(destination: Path) -> None:
     fig, ax = _canvas(
         "Arquitetura comparativa · cenário 1",
         "VLAN estática por porta",
-        "Controle dependente da localização física · dois switches BMv2 · trunk IEEE 802.1Q",
+        "A política é aplicada pela interface física · acesso IEEE 802.1Q · alteração manual quando o endpoint se move",
     )
-    _panel(ax, 0.045, 0.245, 0.910, 0.545, "Topologia de acesso", "porta física → VLAN configurada")
-    _real_node(ax, 0.070, 0.625, 0.190, 0.120, "Operador", "CLI / ACL\nconfiguração manual", accent=PALETTE["orange"], kind="operator", footer="plano de gestão")
-    _real_node(ax, 0.300, 0.610, 0.245, 0.140, "s1 · switch P4", "portas access\nVLAN por porta", accent=PALETTE["teal"], kind="switch", footer="BMv2 · static_vlan.p4")
-    _real_node(ax, 0.640, 0.610, 0.245, 0.140, "s2 · switch P4", "portas access\nVLAN por porta", accent=PALETTE["teal"], kind="switch", footer="BMv2 · static_vlan.p4")
-    _arrow(ax, (0.260, 0.690), (0.300, 0.690), "porta → VLAN", color=PALETTE["orange"], control=True, label_xy=(0.281, 0.737))
-    _arrow(ax, (0.260, 0.665), (0.640, 0.690), color=PALETTE["orange"], control=True, rad=-0.10)
-    _arrow(ax, (0.545, 0.680), (0.640, 0.680), "TRUNK · 802.1Q", color=PALETTE["blue"], label_xy=(0.592, 0.730))
-    _real_node(ax, 0.070, 0.350, 0.190, 0.120, "PC-01", "p1 · access\nVLAN 10", accent=PALETTE["blue"], kind="pc")
-    _real_node(ax, 0.285, 0.350, 0.190, 0.120, "IoT-02", "p2 · access\nVLAN 20", accent=PALETTE["orange"], kind="iot")
-    _real_node(ax, 0.500, 0.350, 0.190, 0.120, "PC-03", "p3 · access\nVLAN 10", accent=PALETTE["blue"], kind="pc")
-    _real_node(ax, 0.715, 0.350, 0.190, 0.120, "Printer-04", "p4 · access\nVLAN 20", accent=PALETTE["orange"], kind="printer")
-    _link(ax, (0.260, 0.410), (0.350, 0.610), color=PALETTE["blue"])
-    _link(ax, (0.475, 0.410), (0.445, 0.610), color=PALETTE["orange"])
-    _link(ax, (0.690, 0.410), (0.690, 0.610), color=PALETTE["blue"])
-    _link(ax, (0.905, 0.410), (0.820, 0.610), color=PALETTE["orange"])
-    ax.text(0.250, 0.315, "VLAN 10 · usuários", color=PALETTE["blue"], fontsize=7.8, weight="bold")
-    ax.text(0.475, 0.315, "VLAN 20 · IoT / impressão", color=PALETTE["orange"], fontsize=7.8, weight="bold")
-    ax.text(0.690, 0.315, "troca de porta = reconfiguração", color=PALETTE["muted"], fontsize=7.8, ha="center")
+    _panel(ax, 0.045, 0.190, 0.910, 0.600, "Topologia física de acesso", "as cores dos cabos e portas representam a VLAN efetiva")
+    _criterion(ax, 0.070, 0.700, "PORTA FÍSICA", "p1 → VLAN 10  ·  p2 → VLAN 20", color=PALETTE["orange"])
+
+    _real_node(ax, 0.070, 0.535, 0.185, 0.130, "Operador de rede", "CLI / ACL\nPVID por interface", accent=PALETTE["orange"], kind="operator", footer="plano de gestão")
+    _hardware_switch(ax, 0.310, 0.510, 0.285, 0.170, "S1 · switch de acesso", "PVID fixo por porta", accent=PALETTE["teal"], port_colors=[PALETTE["blue"], PALETTE["orange"], PALETTE["blue"], PALETTE["orange"]], footer="1/3: VLAN 10 · 2/4: VLAN 20")
+    _hardware_switch(ax, 0.650, 0.510, 0.285, 0.170, "S2 · switch de acesso", "PVID fixo por porta", accent=PALETTE["teal"], port_colors=[PALETTE["blue"], PALETTE["orange"], PALETTE["blue"], PALETTE["orange"]], footer="1/3: VLAN 10 · 2/4: VLAN 20")
+    _arrow(ax, (0.255, 0.602), (0.310, 0.602), "configura PVID", color=PALETTE["orange"], control=True, label_xy=(0.283, 0.655))
+    _arrow(ax, (0.595, 0.572), (0.650, 0.572), "TRUNK 802.1Q", color=PALETTE["blue"], label_xy=(0.622, 0.622))
+
+    _real_node(ax, 0.070, 0.330, 0.180, 0.120, "PC-01", "Gi0/1 · access\nVLAN 10", accent=PALETTE["blue"], kind="pc")
+    _real_node(ax, 0.275, 0.330, 0.180, 0.120, "IoT-02", "Gi0/2 · access\nVLAN 20", accent=PALETTE["orange"], kind="iot")
+    _real_node(ax, 0.550, 0.330, 0.180, 0.120, "PC-03", "Gi0/1 · access\nVLAN 10", accent=PALETTE["blue"], kind="pc")
+    _real_node(ax, 0.755, 0.330, 0.180, 0.120, "Printer-04", "Gi0/2 · access\nVLAN 20", accent=PALETTE["orange"], kind="printer")
+    _link(ax, (0.250, 0.390), (0.430, 0.553), color=PALETTE["blue"])
+    _link(ax, (0.455, 0.390), (0.476, 0.553), color=PALETTE["orange"])
+    _link(ax, (0.730, 0.390), (0.770, 0.553), color=PALETTE["blue"])
+    _link(ax, (0.935, 0.390), (0.816, 0.553), color=PALETTE["orange"])
+    _badge(ax, 0.070, 0.245, "PC-01 em Gi0/2 → VLAN 20", color=PALETTE["red"], width=0.195)
+    ax.text(0.280, 0.260, "movimento físico exige alteração manual da porta", color=PALETTE["muted"], fontsize=7.8, va="center")
     _footer(
         ax,
         "E-D · Limitação demonstrada",
-        "Um dispositivo desconhecido herda a VLAN da porta física; a política não acompanha a identidade do equipamento.",
+        "A rede identifica a porta, não o equipamento: mover PC-01 para uma interface de VLAN 20 muda o segmento até haver reconfiguração.",
         tone="orange",
     )
     _save(fig, destination)
@@ -306,34 +371,29 @@ def architecture_dot1x(destination: Path) -> None:
     fig, ax = _canvas(
         "Arquitetura comparativa · cenário 2",
         "802.1X / PEAP com VLAN dinâmica",
-        "NAC semântico com default deny, RADIUS e Change of Authorization (CoA)",
+        "A porta começa bloqueada; o RADIUS devolve a VLAN após autenticação e pode aplicar isolamento por CoA",
     )
-    _panel(ax, 0.045, 0.270, 0.910, 0.520, "Topologia NAC", "enforcement P4 + decisão de acesso")
-    _real_node(ax, 0.070, 0.600, 0.190, 0.120, "Supplicant", "EAPOL\nidentidade do usuário", accent=PALETTE["blue"], kind="pc", footer="dispositivo de acesso")
-    _real_node(ax, 0.305, 0.600, 0.210, 0.120, "s1 · switch P4", "default deny\nexceção EAPOL", accent=PALETTE["teal"], kind="switch", footer="session_policy")
-    _real_node(ax, 0.565, 0.600, 0.190, 0.120, "Authenticator", "PEAP / TLS / MAB\nmáquina de estados", accent=PALETTE["teal"], kind="controller", footer="decisão de sessão")
-    _real_node(ax, 0.790, 0.600, 0.165, 0.120, "RADIUS", "users.db\nVLAN attrs", accent=PALETTE["orange"], kind="radius", footer="AAA")
-    _arrow(ax, (0.260, 0.660), (0.305, 0.660), "EAPOL", color=PALETTE["blue"], label_xy=(0.283, 0.705))
-    _arrow(ax, (0.515, 0.660), (0.565, 0.660), "relay", color=PALETTE["teal"], label_xy=(0.540, 0.705))
-    _arrow(ax, (0.755, 0.690), (0.790, 0.690), "Request", color=PALETTE["orange"], label_xy=(0.772, 0.737))
-    _arrow(ax, (0.790, 0.630), (0.755, 0.630), "Accept · VLAN", color=PALETTE["green"], label_xy=(0.772, 0.585))
-    _arrow(ax, (0.660, 0.600), (0.430, 0.600), "instala política", color=PALETTE["teal"], control=True, label_xy=(0.545, 0.555))
-    _real_node(ax, 0.395, 0.400, 0.245, 0.130, "Monitor de segurança", "port scan detectado\nsolicita isolamento", accent=PALETTE["red"], kind="monitor")
-    _arrow(ax, (0.640, 0.465), (0.680, 0.600), "CoA · VLAN 999", color=PALETTE["red"], control=True, label_xy=(0.735, 0.535), rad=0.12)
-    ax.text(0.070, 0.465, "A porta permanece bloqueada até o\nAccess-Accept instalar a sessão.", color=PALETTE["muted"], fontsize=8.5, linespacing=1.35)
-    _panel(ax, 0.045, 0.190, 0.910, 0.065, "Máquina de estados", "movimento de porta exige nova autenticação")
-    states = [
-        (0.075, 0.207, 0.145, "UNAUTHORIZED", PALETTE["red_tint"], PALETTE["red"]),
-        (0.248, 0.207, 0.110, "IDENTITY", PALETTE["blue_tint"], PALETTE["blue"]),
-        (0.386, 0.207, 0.100, "PEAP", PALETTE["teal_tint"], PALETTE["teal"]),
-        (0.514, 0.207, 0.138, "AUTHORIZED", PALETTE["green_tint"], PALETTE["green"]),
-        (0.680, 0.207, 0.225, "QUARANTINED · VLAN 999", PALETTE["red_tint"], PALETTE["red"]),
-    ]
-    for x, _, width, label, fill, color in states:
-        ax.add_patch(FancyBboxPatch((x, 0.196), width, 0.027, boxstyle="round,pad=0.006,rounding_size=0.012", linewidth=0, facecolor=fill, zorder=2))
-        ax.text(x + width / 2, 0.2095, label, ha="center", va="center", fontsize=7.4, color=color, weight="bold", zorder=3)
-    for left, right in zip(states, states[1:]):
-        _arrow(ax, (left[0] + left[2], 0.2095), (right[0], 0.2095), color=PALETTE["line"])
+    _panel(ax, 0.045, 0.190, 0.910, 0.600, "Topologia NAC", "controle 802.1X separado do tráfego liberado")
+    _criterion(ax, 0.070, 0.700, "SESSÃO 802.1X", "Access-Accept → VLAN dinâmica", color=PALETTE["green"])
+
+    _real_node(ax, 0.070, 0.515, 0.185, 0.130, "Supplicant", "PEAP / TLS / MAB\nEAPOL 0x888E", accent=PALETTE["blue"], kind="pc", footer="identidade do usuário")
+    _hardware_switch(ax, 0.315, 0.490, 0.285, 0.180, "S1 · switch de acesso", "authenticator + default deny", accent=PALETTE["teal"], port_colors=[PALETTE["red"], PALETTE["green"], PALETTE["line"], PALETTE["line"]], footer="EAPOL permitido · dados só após sessão")
+    _real_node(ax, 0.740, 0.515, 0.190, 0.130, "RADIUS / IdP", "users.db\nVLAN e atributos", accent=PALETTE["orange"], kind="radius", footer="AAA")
+    _arrow(ax, (0.255, 0.580), (0.315, 0.580), "1 · EAPOL", color=PALETTE["blue"], label_xy=(0.285, 0.630))
+    _arrow(ax, (0.600, 0.612), (0.740, 0.612), "2 · Access-Request", color=PALETTE["orange"], label_xy=(0.670, 0.664))
+    _arrow(ax, (0.740, 0.552), (0.600, 0.552), "3 · Accept + VLAN 10", color=PALETTE["green"], label_xy=(0.670, 0.505))
+
+    _real_node(ax, 0.390, 0.305, 0.215, 0.120, "NAC / SIEM", "ameaça detectada\nsolicita isolamento", accent=PALETTE["red"], kind="monitor", footer="CoA autenticado")
+    _real_node(ax, 0.740, 0.305, 0.190, 0.120, "Recursos VLAN 10", "servidor protegido\ntráfego permitido", accent=PALETTE["green"], kind="server", footer="segmento dinâmico")
+    _arrow(ax, (0.600, 0.500), (0.740, 0.390), "4 · dados liberados", color=PALETTE["green"], label_xy=(0.670, 0.456))
+    _arrow(ax, (0.500, 0.425), (0.450, 0.490), "CoA · VLAN 999", color=PALETTE["red"], control=True, label_xy=(0.360, 0.470), rad=0.15)
+    _badge(ax, 0.070, 0.360, "sem sessão: default deny", color=PALETTE["red"], width=0.170)
+    _badge(ax, 0.070, 0.315, "com sessão: VLAN 10", color=PALETTE["green"], width=0.165)
+    ax.text(0.070, 0.275, "A mudança de porta reinicia o EAPOL;\na VLAN vem da nova sessão, não do PVID.", color=PALETTE["muted"], fontsize=7.75, linespacing=1.35)
+    _badge(ax, 0.300, 0.225, "1 EAPOL", color=PALETTE["blue"], width=0.090)
+    _badge(ax, 0.405, 0.225, "2 RADIUS", color=PALETTE["orange"], width=0.100)
+    _badge(ax, 0.520, 0.225, "3 VLAN dinâmica", color=PALETTE["green"], width=0.135)
+    _badge(ax, 0.670, 0.225, "4 CoA / isolamento", color=PALETTE["red"], width=0.155)
     _footer(
         ax,
         "Escopo do laboratório",
@@ -347,24 +407,27 @@ def architecture_colorless(destination: Path) -> None:
     fig, ax = _canvas(
         "Arquitetura comparativa · cenário 3",
         "Segmentação de VLANs por identidade criptográfica",
-        "Plano de dados P4 · challenge-response · sessão ligada à porta no caminho rápido",
+        "A política acompanha a identidade; uma sessão HMAC ligada à porta é aplicada no fast path do plano de dados P4",
     )
-    _panel(ax, 0.045, 0.255, 0.910, 0.535, "Topologia orientada à identidade", "controle separado do encaminhamento")
-    _real_node(ax, 0.070, 0.630, 0.190, 0.115, "Compilador", "colorless_v1.p4\nJSON + P4Info", accent=PALETTE["orange"], kind="compiler", footer="p4c")
-    _real_node(ax, 0.320, 0.600, 0.230, 0.145, "Controlador", "HMAC / P4Runtime\nupsert de sessão", accent=PALETTE["blue"], kind="controller", footer="Kd fora do switch")
-    _real_node(ax, 0.620, 0.565, 0.270, 0.165, "s1 · simple_switch_grpc", "session_policy\nforward · default drop", accent=PALETTE["teal"], kind="switch", footer="C3Ingress · portas 1/2")
-    _arrow(ax, (0.260, 0.685), (0.320, 0.685), "compile", color=PALETTE["orange"], label_xy=(0.290, 0.730))
-    _arrow(ax, (0.550, 0.670), (0.620, 0.670), "P4Runtime", color=PALETTE["blue"], control=True, label_xy=(0.585, 0.720))
-    _real_node(ax, 0.070, 0.350, 0.205, 0.115, "PC-01", "p4h1 · porta 1\nVLAN 10", accent=PALETTE["blue"], kind="pc")
-    _real_node(ax, 0.730, 0.350, 0.205, 0.115, "Servidor", "p4h2 · porta 2\nVLAN 10", accent=PALETTE["green"], kind="server")
-    _link(ax, (0.275, 0.407), (0.620, 0.600), color=PALETTE["blue"])
-    _link(ax, (0.890, 0.600), (0.730, 0.407), color=PALETTE["green"])
-    _arrow(ax, (0.275, 0.407), (0.620, 0.600), "identity header", color=PALETTE["blue"], label_xy=(0.430, 0.500))
-    _arrow(ax, (0.890, 0.600), (0.730, 0.407), "forward", color=PALETTE["green"], label_xy=(0.820, 0.505))
-    _arrow(ax, (0.435, 0.600), (0.170, 0.465), "challenge + HMAC", color=PALETTE["orange"], control=True, label_xy=(0.290, 0.555), rad=0.10)
-    _real_node(ax, 0.340, 0.270, 0.355, 0.120, "Contrato de lookup", "(porta, device_id, session_id)\n→ VLAN / forward", accent=PALETTE["red"], kind="table", footer="match exato no fast path")
-    ax.text(0.070, 0.285, "E-B\nreattach", color=PALETTE["muted"], fontsize=8.2, weight="bold", linespacing=1.3)
-    ax.text(0.070, 0.485, "A identidade pode\ntrocar de porta.", color=PALETTE["muted"], fontsize=8.2, linespacing=1.3)
+    _panel(ax, 0.045, 0.190, 0.910, 0.600, "Topologia orientada à identidade", "controle criptográfico separado do encaminhamento")
+    _criterion(ax, 0.070, 0.700, "IDENTIDADE + PROVA", "device_id + HMAC → sessão P4", color=PALETTE["blue"])
+    _panel(ax, 0.065, 0.505, 0.870, 0.180, "Plano de controle", "compilação, prova e programação P4Runtime")
+    _panel(ax, 0.065, 0.235, 0.870, 0.220, "Plano de dados", "encaminhamento somente após match exato da sessão")
+
+    _real_node(ax, 0.085, 0.520, 0.175, 0.130, "Compilador", "colorless_v1.p4\nJSON + P4Info", accent=PALETTE["orange"], kind="compiler", footer="p4c")
+    _real_node(ax, 0.355, 0.525, 0.235, 0.125, "Controlador de identidade", "verifica HMAC\ncria / revoga sessão", accent=PALETTE["blue"], kind="controller", footer="Kd permanece protegido")
+    _arrow(ax, (0.260, 0.587), (0.355, 0.587), "artefatos P4", color=PALETTE["orange"], label_xy=(0.307, 0.637))
+
+    _real_node(ax, 0.085, 0.285, 0.190, 0.120, "PC-01 · identidade", "device_id provisionado\nporta 1 ou porta 2", accent=PALETTE["blue"], kind="lock", footer="Kd no endpoint")
+    _hardware_switch(ax, 0.375, 0.275, 0.290, 0.155, "S1 · plano de dados P4", "C3Ingress.session_policy", accent=PALETTE["teal"], port_colors=[PALETTE["blue"], PALETTE["blue"], PALETTE["green"], PALETTE["line"]], footer="default drop · portas 1 / 2")
+    _real_node(ax, 0.745, 0.285, 0.170, 0.120, "Servidor", "recurso VLAN 10\nporta 2", accent=PALETTE["green"], kind="server", footer="segmento correto")
+    _arrow(ax, (0.275, 0.345), (0.375, 0.345), "device_id + session_id", color=PALETTE["blue"], label_xy=(0.325, 0.392))
+    _arrow(ax, (0.665, 0.345), (0.745, 0.345), "VLAN 10", color=PALETTE["green"], label_xy=(0.705, 0.392))
+    _arrow(ax, (0.472, 0.525), (0.520, 0.430), "P4Runtime\nWrite / Read", color=PALETTE["blue"], control=True, label_xy=(0.575, 0.490), rad=0.08)
+    _arrow(ax, (0.430, 0.525), (0.180, 0.405), "nonce + HMAC", color=PALETTE["orange"], control=True, label_xy=(0.280, 0.480), rad=0.11)
+    _badge(ax, 0.085, 0.245, "mobilidade: p1 ↔ p2", color=PALETTE["blue"], width=0.150)
+    ax.text(0.250, 0.260, "a mesma identidade recebe nova sessão; a política continua VLAN 10", color=PALETTE["muted"], fontsize=7.55, va="center")
+    _badge(ax, 0.525, 0.245, "match: (porta, device_id, session_id)", color=PALETTE["red"], width=0.250)
     _footer(
         ax,
         "E-D · Replay comparável",
