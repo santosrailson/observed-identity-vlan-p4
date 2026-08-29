@@ -1,5 +1,6 @@
 /*
- * C3-v1 — enforcement mínima da sessão Identity-Defined Colorless Ports.
+ * C3-v1 — enforcement mínima da sessão de segmentação por identidade
+ * criptográfica em plano de dados P4.
  *
  * A prova HMAC e a política ficam no controlador. O switch recebe somente
  * uma decisão já autenticada via P4Runtime e aplica match exato em:

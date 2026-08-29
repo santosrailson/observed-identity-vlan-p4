@@ -725,7 +725,7 @@ def cmd_watch(args):
 
 def main(argv=None):
     p = argparse.ArgumentParser(
-        description="Identity-Defined Colorless Ports control plane")
+        description="Plano de controle da segmentação por identidade criptográfica")
     p.add_argument("--thrift-port", type=int, default=THRIFT_PORT)
     sub = p.add_subparsers(dest="command", required=True)
 

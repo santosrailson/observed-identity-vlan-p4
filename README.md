@@ -1,10 +1,13 @@
-# Laboratório comparativo de controle de acesso em P4
+# Laboratório comparativo de segmentação e controle de acesso em P4
 
 Este repositório implementa uma demonstração reproduzível dos cenários
 definidos em [`SDD_Identity_Defined_Colorless_Ports_v1_2.md`](SDD_Identity_Defined_Colorless_Ports_v1_2.md).
 O caminho oficial de comparação é o runner comum em `common/`: ele usa
 eventos discretos com relógio monotônico virtual, não confunde tempo de
 simulador com benchmark de hardware e grava resultados no schema SDD 1.2.
+O cenário C3 é apresentado editorialmente como **Segmentação de VLANs por
+Identidade Criptográfica em Plano de Dados P4**; os nomes históricos do SDD,
+dos diretórios e dos arquivos P4 são mantidos para preservar a reprodução.
 
 | Cenário | O que é demonstrado |
 | --- | --- |
@@ -12,6 +15,24 @@ simulador com benchmark de hardware e grava resultados no schema SDD 1.2.
 | C2 | PEAP, EAP-TLS full, EAP-TLS resumed, MAB e clone de MAC |
 | C3-v0 | Ablação do token HMAC/epoch, incluindo replay aceito |
 | C3-v1 | Challenge-response HMAC, sessão `(porta, device_id, session_id)`, fast path e replay bloqueado |
+
+## As três arquiteturas na prática
+
+As figuras abaixo usam a mesma linguagem visual e mostram a diferença
+operacional entre localização física, autenticação centralizada e identidade
+criptográfica aplicada no caminho rápido.
+
+### C1 · VLAN estática por porta
+
+![Arquitetura prática de VLAN estática por porta](cenario1_vlan_tradicional/figuras/arquitetura.png)
+
+### C2 · 802.1X/PEAP com VLAN dinâmica
+
+![Arquitetura prática de 802.1X com VLAN dinâmica](cenario2_dot1x_peap/figuras/arquitetura.png)
+
+### C3 · Segmentação de VLANs por Identidade Criptográfica em Plano de Dados P4
+
+![Arquitetura prática da segmentação de VLANs por identidade criptográfica em plano de dados P4](cenario3_colorless_tese/figuras/arquitetura.png)
 
 ## Execução recomendada
 

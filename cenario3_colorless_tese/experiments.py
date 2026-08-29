@@ -45,7 +45,7 @@ def run_experiments(repetitions: int, seed: int, only_event: str | None = None) 
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Experimentos C3: Colorless v0/v1")
+    parser = argparse.ArgumentParser(description="Experimentos C3: segmentação por identidade v0/v1")
     parser.add_argument("--runs", type=int, default=20, help="blocos por célula")
     parser.add_argument("--quick", action="store_true", help="equivale a --runs 5")
     parser.add_argument("--seed", type=int, default=20260829)

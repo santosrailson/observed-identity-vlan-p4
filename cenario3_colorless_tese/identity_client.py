@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mininet-host helper that injects the L2 identity shim defined by colorless.p4.
+"""Helper de host Mininet para o shim L2 do pipeline P4 legado.
 
 The data plane expects every legitimate packet to carry, immediately after
 the Ethernet header, a 16-byte identity_t shim:

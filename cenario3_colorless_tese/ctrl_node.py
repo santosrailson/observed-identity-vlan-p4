@@ -760,7 +760,7 @@ class CtrlNode:
 # ---------------------------------------------------------------------------
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Colorless Ports Controller Node")
+    ap = argparse.ArgumentParser(description="Nó controlador da segmentação por identidade")
     ap.add_argument("config", help="path to config_s{1,2,3}.json")
     ap.add_argument("--request-state-dump", action="store_true",
                     help="fetch full state from Global before starting")

@@ -1,14 +1,18 @@
 # SDD — Software Design Document
-## Testbed Comparativo de Segmentação em Mudança de Porta: VLAN Estática vs. 802.1X/RADIUS vs. Identity-Defined Segmentation (P4)
+## Testbed Comparativo de Segmentação em Mudança de Porta: VLAN Estática vs. 802.1X/RADIUS vs. Segmentação de VLANs por Identidade Criptográfica em Plano de Dados P4
 
 | Campo | Valor |
 |---|---|
-| **Projeto** | Identity-Defined Colorless Ports / Identity-Defined Segmentation — dissertação |
+| **Projeto** | Segmentação de VLANs por Identidade Criptográfica em Plano de Dados P4 — dissertação |
 | **Autor** | Railson dos Santos Silva — IFPB |
 | **Versão** | **1.2 — Polimento de especificação técnica — Agosto de 2026** |
 | **Tipo de documento** | SDD (Software Design Document) — especificação do sistema de experimentação |
 | **Documentos relacionados** | `conversa_completa.md`; `Validação e Material de Estudo — Identity-Defined Colorless Ports.md` |
 | **Status** | **Aprovado para implementação de PoCs; matriz experimental final condicionada aos pilotos e critérios deste SDD** |
+
+> **Nota de nomenclatura:** este é o nome editorial adotado pelo repositório. Os
+> identificadores técnicos `C3-v0`/`C3-v1`, caminhos legados e nomes de arquivos
+> P4 permanecem estáveis para preservar a reprodução dos experimentos.
 
 ---
 
@@ -63,7 +67,7 @@ A comparação usa três famílias arquiteturais:
 
 - **C1 — VLAN estática por porta:** a política de segmentação está associada à porta física.
 - **C2 — 802.1X/RADIUS com atribuição dinâmica de VLAN:** a política é associada à sessão autenticada e retornada pelo servidor RADIUS.
-- **C3 — Identity-Defined Segmentation em P4:** a política é associada à identidade lógica do dispositivo; o switch P4 aplica a segmentação e mantém a porta sem VLAN produtiva fixa.
+- **C3 — Segmentação de VLANs por Identidade Criptográfica em Plano de Dados P4:** a política é associada à identidade lógica do dispositivo; o switch P4 aplica a segmentação e mantém a porta sem VLAN produtiva fixa.
 
 O objetivo **não** é provar que P4/BMv2 opera em line rate. BMv2 é usado para validar funcionamento, latência de admissão/reattach, segurança do protocolo e reprodutibilidade.
 
@@ -358,7 +362,7 @@ O objetivo é medir sensibilidade, não “prejudicar” o C2.
 
 ---
 
-# 5. Cenário 3 — Identity-Defined Segmentation em P4
+# 5. Cenário 3 — Segmentação de VLANs por Identidade Criptográfica em Plano de Dados P4
 
 ## 5.1 Princípio
 

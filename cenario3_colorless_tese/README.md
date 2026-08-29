@@ -1,4 +1,4 @@
-# Cenário 3 — C3: Identity-Defined Colorless Ports
+# Cenário 3 — C3: Segmentação de VLANs por Identidade Criptográfica em Plano de Dados P4
 
 O núcleo comparável foi dividido explicitamente em duas versões:
 
@@ -8,7 +8,7 @@ O núcleo comparável foi dividido explicitamente em duas versões:
   e servidor, `session_id` não sequencial, TTL, revogação por link-down e
   enforcement na chave `(ingress_port, device_id, session_id)`.
 
-![Arquitetura Colorless](figuras/arquitetura.png)
+![Arquitetura prática da segmentação de VLANs por identidade criptográfica em plano de dados P4](figuras/arquitetura.png)
 
 ## Coleta demonstrável
 

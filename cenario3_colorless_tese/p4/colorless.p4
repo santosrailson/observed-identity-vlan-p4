@@ -1,7 +1,8 @@
 /*
  * colorless.p4 — P4_16 / v1model
  *
- * Self-contained pipeline used by the Colorless thesis scenario.
+ * Pipeline autocontido usado pela ablação legada do cenário de segmentação
+ * por identidade criptográfica.
  * Added capabilities:
  *
  *   D2 — In-network ML with temporal features

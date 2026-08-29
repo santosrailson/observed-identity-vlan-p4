@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Adaptador de experimento para a tese Identity-Defined Colorless Ports.
+"""Adaptador legado para a segmentação por identidade criptográfica.
+
+O nome ``ColorlessEngine`` é mantido como identificador de compatibilidade.
 
 Ele usa HMAC-SHA256 real e o ``TemporalRFTrainer`` copiado do PoC para validar
 as regras de admissão. A simulação representa a semântica da pipeline D2:
