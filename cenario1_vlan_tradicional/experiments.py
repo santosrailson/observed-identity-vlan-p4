@@ -2,7 +2,7 @@
 """Compatibilidade para executar as células do cenário C1.
 
 Desde a versão 1.2, a coleta oficial é feita por ``common.matrix``. O
-wrapper mantém ``--runs``, ``--quick`` e ``--event`` para que os comandos
+wrapper mantém ``--runs``, ``--quick``, ``--event`` e ``--report`` para que os comandos
 antigos continuem funcionando, mas não cria mais um formato estatístico
 paralelo e incompatível.
 """
@@ -47,8 +47,21 @@ def main() -> int:
     parser.add_argument("--quick", action="store_true", help="equivale a --runs 5")
     parser.add_argument("--seed", type=int, default=20260829)
     parser.add_argument("--event", choices=EVENTS)
+    parser.add_argument(
+        "--report",
+        action="store_true",
+        help="gera PNG, PDF e CSV legíveis a partir do JSONL desta execução",
+    )
+    parser.add_argument("--report-dir", type=Path, help="diretório opcional do relatório visual")
     args = parser.parse_args()
-    run_experiments(5 if args.quick else args.runs, args.seed, args.event)
+    result = run_experiments(5 if args.quick else args.runs, args.seed, args.event)
+    if args.report:
+        from comparacao.relatorio_cenario import generate_report
+
+        artifacts = generate_report(result, output_dir=args.report_dir)
+        print(f"relatório PNG: {artifacts.png}")
+        print(f"relatório PDF: {artifacts.pdf}")
+        print(f"tabela CSV: {artifacts.csv}")
     return 0
 
 

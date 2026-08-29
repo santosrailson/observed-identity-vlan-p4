@@ -33,13 +33,47 @@ assets locais estão registrados em
 
 ![Arquitetura prática de VLAN estática por porta](cenario1_vlan_tradicional/figuras/arquitetura.png)
 
+**Referências de arquitetura.** C1 representa o baseline de segmentação
+vinculada à interface física; as fontes abaixo contextualizam esse modelo e a
+evolução para políticas menos dependentes da porta.
+
+- [1] National Institute of Standards and Technology (NIST). [*SP 800-207: Zero Trust Architecture*](https://csrc.nist.gov/publications/detail/sp/800-207/final), 2020.
+- [2] Juniper Networks. [*Dynamic VLAN Assignment for Colorless Ports — Junos OS TechLibrary*](https://www.juniper.net/documentation/us/en/software/junos/user-access/topics/concept/dynamic-vlan-assignment-colorless-ports.html), 2024.
+
 ### C2 · 802.1X/PEAP com VLAN dinâmica
 
 ![Arquitetura prática de 802.1X com VLAN dinâmica](cenario2_dot1x_peap/figuras/arquitetura.png)
 
+**Referências de arquitetura.** C2 usa a composição padronizada de
+autenticador, RADIUS e atributos de túnel para atribuição dinâmica de VLAN.
+
+- [3] Rigney, C.; Willens, S.; Rubens, A.; Simpson, W. [*RFC 2865: Remote Authentication Dial In User Service (RADIUS)*](https://www.rfc-editor.org/rfc/rfc2865), 2000.
+- [4] Congdon, P.; Aboba, B.; Smith, A.; Zorn, G.; Roese, J. [*RFC 3580: IEEE 802.1X RADIUS Usage Guidelines*](https://www.rfc-editor.org/rfc/rfc3580), 2003.
+- [5] Extreme Networks. [*Documentação de atribuição dinâmica de VLAN via 802.1X*](https://www.extremenetworks.com), 2024.
+
 ### C3 · Segmentação de VLANs por Identidade Criptográfica em Plano de Dados P4
 
 ![Arquitetura prática da segmentação de VLANs por identidade criptográfica em plano de dados P4](cenario3_colorless_tese/figuras/arquitetura.png)
+
+**Referências de arquitetura e precedentes.** As fontes abaixo sustentam os
+elementos de portas colorless, autenticação leve e enforcement em plano de
+dados programável. Elas não afirmam que C3-v1 seja uma reprodução literal de
+outro sistema: neste laboratório, a `Kd` permanece no controlador e o P4
+aplica somente a sessão já validada.
+
+- [2] Juniper Networks. [*Dynamic VLAN Assignment for Colorless Ports — Junos OS TechLibrary*](https://www.juniper.net/documentation/us/en/software/junos/user-access/topics/concept/dynamic-vlan-assignment-colorless-ports.html), 2024.
+- [6] Almaini, A.; Al-Dubai, A.; Romdhani, I.; Schramm, M. *Delegation of Authentication to the Data Plane in Software-Defined Networks*. IEEE IUCC/DSCI/SmartCNS, 2019.
+- [7] Almaini, A.; Al-Dubai, A.; Romdhani, I.; Schramm, M.; Alsarhan, A. [*Lightweight edge authentication for software defined networks*](https://doi.org/10.1007/s00607-020-00835-4). *Computing*, 103(2), 2021.
+- [8] Kang, Q. et al. [*Poise: Programmable In-Network Security for Context-aware BYOD Policies*](https://www.usenix.org/system/files/sec20-kang.pdf). USENIX Security, 2020.
+- [9] Hauser, F.; Häberle, M.; Menth, M. *P4sec: Automated Deployment of 802.1X, IPsec, and MACsec Network Protection in P4-Based SDN*. *IEEE Access*, 2023.
+- [10] Scholz, D. et al. *Cryptographic Hashing in P4 Data Planes*. ANCS/P4 Workshop, 2019.
+- [11] Kfoury, E.; Crichigno, J.; Bou-Harb, E. [*An Exhaustive Survey on P4 Programmable Data Plane Switches*](https://arxiv.org/abs/2102.00643). *IEEE Access*, 2021.
+
+**Precisão da proposta C3-v1.** O `epoch` pertence somente à ablação C3-v0.
+No mecanismo principal, a prova é um HMAC de `device_id`, `client_nonce`,
+`server_nonce`, `session_id` e `domain`; o desafio é consumido depois do uso e
+a sessão instalada fica vinculada à porta de ingresso. O controlador valida a
+prova com a `Kd`; o P4 aplica, por pacote, apenas o match da sessão já aceita.
 
 ## Execução recomendada
 
@@ -74,21 +108,21 @@ roda os testes automatizados isolados daquele cenário.
 ### C1 · VLAN estática por porta
 
 ```bash
-python3 cenario1_vlan_tradicional/experiments.py --quick
+python3 cenario1_vlan_tradicional/experiments.py --quick --report
 (cd cenario1_vlan_tradicional && python3 -B -m unittest discover -s tests -v)
 ```
 
 ### C2 · 802.1X/PEAP com VLAN dinâmica
 
 ```bash
-python3 cenario2_dot1x_peap/experiments.py --quick
+python3 cenario2_dot1x_peap/experiments.py --quick --report
 (cd cenario2_dot1x_peap && python3 -B -m unittest discover -s tests -v)
 ```
 
 ### C3 · Segmentação de VLANs por Identidade Criptográfica em Plano de Dados P4
 
 ```bash
-python3 cenario3_colorless_tese/experiments.py --quick
+python3 cenario3_colorless_tese/experiments.py --quick --report
 (cd cenario3_colorless_tese && python3 -B -m unittest discover -s tests -v)
 ```
 
@@ -96,6 +130,22 @@ Para executar toda a suíte, incluindo integração e contrato P4Runtime, use
 `python3 run_tests.py`. As demonstrações rápidas geram células parciais em
 `results/raw/`; para estatística comparativa use o `run_matrix.py` da raiz,
 que garante blocos equivalentes para todos os cenários.
+
+### Relatório visual de uma execução
+
+O `--report` preserva o JSONL bruto e gera, em `results/figures/relatorios/`,
+três saídas com o mesmo nome da coleta: PNG de alta resolução para slides ou
+README, PDF vetorial para o trabalho acadêmico e CSV compacto para tabelas.
+Cada lâmina traz a tabela de resultado observado, taxas de segmentação,
+bloqueio e falsa aceitação, além de P50/P95 da métrica registrada pela célula.
+Ela não apresenta métricas de naturezas diferentes como um único benchmark.
+
+Para gerar o relatório de um JSONL já existente:
+
+```bash
+python3 comparacao/relatorio_cenario.py \
+  --input results/raw/matrix_pilot_c1_b005_s20260829_....jsonl
+```
 
 ## Matriz implementada
 
@@ -113,8 +163,10 @@ células são:
 | E10 / E11 | replay C3-v0 / C3-v1 | aceito em v0 / bloqueado em v1 |
 | E12 | C3-v1 sob carga e miss-flood | reattach válido + rate limit |
 
-O caso C3-v1 é separado em duas camadas: o controlador verifica HMAC com a
-`Kd` do dispositivo; o P4 aplica a sessão por match exato. O arquivo
+O caso C3-v1 é separado em duas camadas: o controlador verifica o HMAC com a
+`Kd` do dispositivo e consome o challenge; o P4 aplica a sessão por match
+exato em `(ingress_port, device_id, session_id)`. Não há `epoch` no HMAC de
+C3-v1. O arquivo
 [`cenario3_colorless_tese/p4/colorless_v1.p4`](cenario3_colorless_tese/p4/colorless_v1.p4)
 documenta esse contrato de enforcement. O P4 não recebe a `Kd`.
 

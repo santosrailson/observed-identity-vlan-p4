@@ -8,6 +8,10 @@ O núcleo comparável foi dividido explicitamente em duas versões:
   e servidor, `session_id` não sequencial, TTL, revogação por link-down e
   enforcement na chave `(ingress_port, device_id, session_id)`.
 
+Em C3-v1, `epoch` não entra no HMAC: ele é exclusivo da ablação C3-v0. A
+proteção contra replay de v1 vem do challenge com nonces, do `session_id`, do
+consumo do desafio e do vínculo da sessão à porta.
+
 ![Arquitetura prática da segmentação de VLANs por identidade criptográfica em plano de dados P4](figuras/arquitetura.png)
 
 ## Coleta demonstrável
@@ -21,14 +25,15 @@ python3 run_matrix.py --scenario C3 --phase pilot --blocks 20 --seed 20260829
 Compatibilidade dentro deste diretório:
 
 ```bash
-python3 experiments.py --quick
+python3 experiments.py --quick --report
 python3 experiments.py --runs 20
 ```
 
 O resultado é gravado em `../results/raw/` no schema SDD 1.2. O arquivo
 [`p4/colorless_v1.p4`](p4/colorless_v1.p4) registra o contrato de enforcement:
 o controlador verifica a prova e o switch aplica a entrada P4Runtime; a `Kd`
-nunca vai para o data plane.
+nunca vai para o data plane. Com `--report`, a mesma execução também gera PNG,
+PDF e CSV em `../results/figures/relatorios/`.
 
 ## Células C3
 

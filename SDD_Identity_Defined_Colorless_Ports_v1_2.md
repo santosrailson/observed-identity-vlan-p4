@@ -435,7 +435,6 @@ Fluxo proposto:
        device_id ||
        client_nonce ||
        server_nonce ||
-       epoch ||
        session_id ||
        domain
    )
@@ -445,6 +444,10 @@ Fluxo proposto:
 9. tráfego de dados usa fast path
 10. link-down revoga a sessão vinculada à porta
 ```
+
+`epoch` **não** é entrada da prova em `C3-v1`: ele fica restrito a `C3-v0`.
+Em v1, a resistência a replay vem do par de nonces, do `session_id`, do
+consumo do challenge e do vínculo da sessão à porta de ingresso.
 
 O objetivo é que a **política continue independente da porta**, embora a sessão ativa seja vinculada à porta atual para evitar reutilização da capability em outro ponto físico.
 

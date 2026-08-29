@@ -17,12 +17,14 @@ python3 run_matrix.py --scenario C1 --phase pilot --blocks 20 --seed 20260829
 Ou, preservando o comando histórico:
 
 ```bash
-python3 experiments.py --quick
+python3 experiments.py --quick --report
 python3 experiments.py --runs 20
 ```
 
 O wrapper histórico agora grava o schema SDD 1.2 em `../results/raw/` e não
-produz um formato estatístico separado.
+produz um formato estatístico separado. Com `--report`, ele também gera um
+PNG de alta resolução, PDF vetorial e CSV compacto em
+`../results/figures/relatorios/`.
 
 ## Células C1
 
