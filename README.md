@@ -22,6 +22,13 @@ As figuras abaixo usam a mesma linguagem visual e mostram a diferença
 operacional entre localização física, autenticação centralizada e identidade
 criptográfica aplicada no caminho rápido.
 
+Os endpoints e servidores das três figuras usam ícones de
+[computador portátil](https://www.flaticon.com/br/icone-gratis/computador-portatil_10609758)
+e [servidor](https://www.flaticon.com/br/icone-gratis/servidor_11148066)
+criados por Aranagraphics no Flaticon. A atribuição e o escopo de uso dos
+assets locais estão registrados em
+[`comparacao/assets/flaticon/ATTRIBUTION.md`](comparacao/assets/flaticon/ATTRIBUTION.md).
+
 ### C1 · VLAN estática por porta
 
 ![Arquitetura prática de VLAN estática por porta](cenario1_vlan_tradicional/figuras/arquitetura.png)

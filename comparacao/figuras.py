@@ -14,6 +14,7 @@ from typing import Dict, List, Optional, Tuple
 os.environ.setdefault("MPLCONFIGDIR", "/private/tmp/sdn-p4-matplotlib")
 os.environ.setdefault("MPLBACKEND", "Agg")
 import matplotlib.pyplot as plt
+from matplotlib import image as mpimg
 from matplotlib.colors import to_rgb
 from matplotlib.patches import Circle, Ellipse, FancyArrowPatch, FancyBboxPatch, Rectangle
 
@@ -22,6 +23,12 @@ import stats
 
 ROOT = Path(__file__).resolve().parents[1]
 FIGURES_DIR = ROOT / "comparacao" / "figuras"
+ASSETS_DIR = ROOT / "comparacao" / "assets" / "flaticon"
+FLATICON_ASSETS = {
+    "laptop": ASSETS_DIR / "laptop_aranagraphics.png",
+    "server": ASSETS_DIR / "server_aranagraphics.png",
+}
+_FLATICON_IMAGE_CACHE: Dict[str, object] = {}
 PALETTE = {
     "canvas": "#F7F9FC",
     "ink": "#162B3A",
@@ -40,6 +47,27 @@ PALETTE = {
     "red_tint": "#FCE8E8",
     "green_tint": "#E5F4EC",
 }
+
+
+def _draw_flaticon_icon(ax, cx: float, cy: float, asset: str, size: float) -> bool:
+    """Renderiza um ícone creditado, com fallback para o pictograma próprio."""
+
+    path = FLATICON_ASSETS.get(asset)
+    if path is None or not path.is_file():
+        return False
+    image = _FLATICON_IMAGE_CACHE.get(asset)
+    if image is None:
+        image = mpimg.imread(path)
+        _FLATICON_IMAGE_CACHE[asset] = image
+    ax.imshow(
+        image,
+        extent=(cx - size, cx + size, cy - size, cy + size),
+        origin="upper",
+        interpolation="lanczos",
+        aspect="auto",
+        zorder=4.4,
+    )
+    return True
 
 
 def _canvas(kicker: str, title: str, subtitle: str):
@@ -180,6 +208,7 @@ def _real_node(
     *,
     accent: str,
     kind: str,
+    asset: Optional[str] = None,
     footer: str = "",
 ) -> None:
     """Cartão de topologia com pictograma operacional."""
@@ -187,7 +216,9 @@ def _real_node(
     ax.add_patch(FancyBboxPatch((x + 0.005, y - 0.007), width, height, boxstyle="round,pad=0.007,rounding_size=0.014", linewidth=0, facecolor="#A9B8C4", alpha=0.18, zorder=1))
     ax.add_patch(FancyBboxPatch((x, y), width, height, boxstyle="round,pad=0.007,rounding_size=0.014", linewidth=0.9, edgecolor="#D4E0E8", facecolor=PALETTE["white"], zorder=2))
     ax.add_patch(Rectangle((x, y), 0.010, height, facecolor=accent, edgecolor="none", zorder=3))
-    _draw_icon(ax, x + 0.047, y + height * 0.54, kind, accent, size=min(0.030, height * 0.23))
+    icon_size = min(0.031, height * 0.25)
+    if not asset or not _draw_flaticon_icon(ax, x + 0.047, y + height * 0.54, asset, icon_size):
+        _draw_icon(ax, x + 0.047, y + height * 0.54, kind, accent, size=min(0.030, height * 0.23))
     text_x = x + 0.082
     ax.text(text_x, y + height - 0.026, title, color=PALETTE["ink"], fontsize=8.9, weight="bold", va="top", zorder=5)
     ax.text(text_x, y + height - 0.064, body, color=PALETTE["muted"], fontsize=7.25, va="top", linespacing=1.22, zorder=5)
@@ -328,6 +359,21 @@ def _footer(ax, title: str, text: str, *, tone: str = "orange") -> None:
     ax.text(x + 0.028, y + 0.025, text, color=PALETTE["ink"], fontsize=9.1, va="bottom")
 
 
+def _visual_credit(ax) -> None:
+    """Mantém a atribuição visível nas imagens compartilhadas fora do README."""
+
+    ax.text(
+        0.955,
+        0.023,
+        "Ícones de laptop e servidor criados por Aranagraphics — Flaticon",
+        color=PALETTE["muted"],
+        fontsize=5.7,
+        ha="right",
+        va="center",
+        zorder=10,
+    )
+
+
 def _save(fig, destination: Path) -> None:
     fig.savefig(destination, dpi=180, facecolor=fig.get_facecolor())
     plt.close(fig)
@@ -348,9 +394,9 @@ def architecture_vlan(destination: Path) -> None:
     _arrow(ax, (0.255, 0.602), (0.310, 0.602), "configura PVID", color=PALETTE["orange"], control=True, label_xy=(0.283, 0.655))
     _arrow(ax, (0.595, 0.572), (0.650, 0.572), "TRUNK 802.1Q", color=PALETTE["blue"], label_xy=(0.622, 0.622))
 
-    _real_node(ax, 0.070, 0.330, 0.180, 0.120, "PC-01", "Gi0/1 · access\nVLAN 10", accent=PALETTE["blue"], kind="pc")
+    _real_node(ax, 0.070, 0.330, 0.180, 0.120, "PC-01", "Gi0/1 · access\nVLAN 10", accent=PALETTE["blue"], kind="pc", asset="laptop")
     _real_node(ax, 0.275, 0.330, 0.180, 0.120, "IoT-02", "Gi0/2 · access\nVLAN 20", accent=PALETTE["orange"], kind="iot")
-    _real_node(ax, 0.550, 0.330, 0.180, 0.120, "PC-03", "Gi0/1 · access\nVLAN 10", accent=PALETTE["blue"], kind="pc")
+    _real_node(ax, 0.550, 0.330, 0.180, 0.120, "PC-03", "Gi0/1 · access\nVLAN 10", accent=PALETTE["blue"], kind="pc", asset="laptop")
     _real_node(ax, 0.755, 0.330, 0.180, 0.120, "Printer-04", "Gi0/2 · access\nVLAN 20", accent=PALETTE["orange"], kind="printer")
     _link(ax, (0.250, 0.390), (0.430, 0.553), color=PALETTE["blue"])
     _link(ax, (0.455, 0.390), (0.476, 0.553), color=PALETTE["orange"])
@@ -364,6 +410,7 @@ def architecture_vlan(destination: Path) -> None:
         "A rede identifica a porta, não o equipamento: mover PC-01 para uma interface de VLAN 20 muda o segmento até haver reconfiguração.",
         tone="orange",
     )
+    _visual_credit(ax)
     _save(fig, destination)
 
 
@@ -376,15 +423,15 @@ def architecture_dot1x(destination: Path) -> None:
     _panel(ax, 0.045, 0.190, 0.910, 0.600, "Topologia NAC", "controle 802.1X separado do tráfego liberado")
     _criterion(ax, 0.070, 0.700, "SESSÃO 802.1X", "Access-Accept → VLAN dinâmica", color=PALETTE["green"])
 
-    _real_node(ax, 0.070, 0.515, 0.185, 0.130, "Supplicant", "PEAP / TLS / MAB\nEAPOL 0x888E", accent=PALETTE["blue"], kind="pc", footer="identidade do usuário")
+    _real_node(ax, 0.070, 0.515, 0.185, 0.130, "Supplicant", "PEAP / TLS / MAB\nEAPOL 0x888E", accent=PALETTE["blue"], kind="pc", asset="laptop", footer="identidade do usuário")
     _hardware_switch(ax, 0.315, 0.490, 0.285, 0.180, "S1 · switch de acesso", "authenticator + default deny", accent=PALETTE["teal"], port_colors=[PALETTE["red"], PALETTE["green"], PALETTE["line"], PALETTE["line"]], footer="EAPOL permitido · dados só após sessão")
-    _real_node(ax, 0.740, 0.515, 0.190, 0.130, "RADIUS / IdP", "users.db\nVLAN e atributos", accent=PALETTE["orange"], kind="radius", footer="AAA")
+    _real_node(ax, 0.740, 0.515, 0.190, 0.130, "RADIUS / IdP", "users.db\nVLAN e atributos", accent=PALETTE["orange"], kind="radius", asset="server", footer="AAA")
     _arrow(ax, (0.255, 0.580), (0.315, 0.580), "1 · EAPOL", color=PALETTE["blue"], label_xy=(0.285, 0.630))
     _arrow(ax, (0.600, 0.612), (0.740, 0.612), "2 · Access-Request", color=PALETTE["orange"], label_xy=(0.670, 0.664))
     _arrow(ax, (0.740, 0.552), (0.600, 0.552), "3 · Accept + VLAN 10", color=PALETTE["green"], label_xy=(0.670, 0.505))
 
     _real_node(ax, 0.390, 0.305, 0.215, 0.120, "NAC / SIEM", "ameaça detectada\nsolicita isolamento", accent=PALETTE["red"], kind="monitor", footer="CoA autenticado")
-    _real_node(ax, 0.740, 0.305, 0.190, 0.120, "Recursos VLAN 10", "servidor protegido\ntráfego permitido", accent=PALETTE["green"], kind="server", footer="segmento dinâmico")
+    _real_node(ax, 0.740, 0.305, 0.190, 0.120, "Recursos VLAN 10", "servidor protegido\ntráfego permitido", accent=PALETTE["green"], kind="server", asset="server", footer="segmento dinâmico")
     _arrow(ax, (0.600, 0.500), (0.740, 0.390), "4 · dados liberados", color=PALETTE["green"], label_xy=(0.670, 0.456))
     _arrow(ax, (0.500, 0.425), (0.450, 0.490), "CoA · VLAN 999", color=PALETTE["red"], control=True, label_xy=(0.360, 0.470), rad=0.15)
     _badge(ax, 0.070, 0.360, "sem sessão: default deny", color=PALETTE["red"], width=0.170)
@@ -400,6 +447,7 @@ def architecture_dot1x(destination: Path) -> None:
         "A máquina de estados e os atributos RADIUS são modelados de forma determinística; não é uma pilha TLS/PEAP interoperável.",
         tone="teal",
     )
+    _visual_credit(ax)
     _save(fig, destination)
 
 
@@ -418,9 +466,9 @@ def architecture_colorless(destination: Path) -> None:
     _real_node(ax, 0.355, 0.525, 0.235, 0.125, "Controlador de identidade", "verifica HMAC\ncria / revoga sessão", accent=PALETTE["blue"], kind="controller", footer="Kd permanece protegido")
     _arrow(ax, (0.260, 0.587), (0.355, 0.587), "artefatos P4", color=PALETTE["orange"], label_xy=(0.307, 0.637))
 
-    _real_node(ax, 0.085, 0.285, 0.190, 0.120, "PC-01 · identidade", "device_id provisionado\nporta 1 ou porta 2", accent=PALETTE["blue"], kind="lock", footer="Kd no endpoint")
+    _real_node(ax, 0.085, 0.285, 0.190, 0.120, "PC-01 · identidade", "device_id provisionado\nporta 1 ou porta 2", accent=PALETTE["blue"], kind="lock", asset="laptop", footer="Kd no endpoint")
     _hardware_switch(ax, 0.375, 0.275, 0.290, 0.155, "S1 · plano de dados P4", "C3Ingress.session_policy", accent=PALETTE["teal"], port_colors=[PALETTE["blue"], PALETTE["blue"], PALETTE["green"], PALETTE["line"]], footer="default drop · portas 1 / 2")
-    _real_node(ax, 0.745, 0.285, 0.170, 0.120, "Servidor", "recurso VLAN 10\nporta 2", accent=PALETTE["green"], kind="server", footer="segmento correto")
+    _real_node(ax, 0.745, 0.285, 0.170, 0.120, "Servidor", "recurso VLAN 10\nporta 2", accent=PALETTE["green"], kind="server", asset="server", footer="segmento correto")
     _arrow(ax, (0.275, 0.345), (0.375, 0.345), "device_id + session_id", color=PALETTE["blue"], label_xy=(0.325, 0.392))
     _arrow(ax, (0.665, 0.345), (0.745, 0.345), "VLAN 10", color=PALETTE["green"], label_xy=(0.705, 0.392))
     _arrow(ax, (0.472, 0.525), (0.520, 0.430), "P4Runtime\nWrite / Read", color=PALETTE["blue"], control=True, label_xy=(0.575, 0.490), rad=0.08)
@@ -434,6 +482,7 @@ def architecture_colorless(destination: Path) -> None:
         "C3-v0 aceita o mesmo token em outra porta; C3-v1 consome o desafio e exige sessão ligada à porta.",
         tone="teal",
     )
+    _visual_credit(ax)
     _save(fig, destination)
 
 
