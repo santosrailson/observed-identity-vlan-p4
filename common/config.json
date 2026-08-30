@@ -14,6 +14,7 @@
   "session_duration_min": 30,
   "challenge_ttl_s": 2,
   "agentless_lease_ttl_s": 300,
+  "agentless_movement_history_window_s": 86400,
   "agentless_confidence_threshold": 0.8,
   "agentless_required_secondary_signals": 2,
   "mab_timeout_ms": 3000,

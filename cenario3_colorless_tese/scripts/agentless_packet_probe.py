@@ -109,7 +109,7 @@ def _load_controller_result(path: Path) -> tuple[str, object | None]:
     source_mac = document["match"]["hdr.ethernet.src_addr"]
     if not isinstance(source_mac, str):
         raise ValueError("match hdr.ethernet.src_addr inválido no resultado do controlador")
-    return source_mac, document.get("asset_id_server_side")
+    return source_mac, document.get("fingerprint_tag_server_side")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -127,10 +127,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repetitions", type=int, default=30)
     args = parser.parse_args(argv)
 
-    asset_id_server_side: object | None = None
+    fingerprint_tag_server_side: object | None = None
     if args.controller_result is not None:
         try:
-            args.source_mac, asset_id_server_side = _load_controller_result(args.controller_result)
+            args.source_mac, fingerprint_tag_server_side = _load_controller_result(args.controller_result)
         except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             print(f"[erro] não foi possível ler a lease do controlador: {exc}", file=sys.stderr)
             return 2
@@ -189,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
         "p4runtime_path": "simple_switch_grpc",
         "protocol_status": "real_bmv2_functional_smoke",
         "identity_on_wire": False,
-        "asset_id_server_side": asset_id_server_side,
+        "fingerprint_tag_server_side": fingerprint_tag_server_side,
         "source_mac_authorized_by_controller": _mac_text(source_mac),
         "source_interface": args.source_interface,
         "observation_interface": args.observation_interface,

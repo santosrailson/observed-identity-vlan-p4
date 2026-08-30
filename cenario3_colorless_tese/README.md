@@ -15,21 +15,85 @@ segurança:
 
 ## C3-agentless: o que fica — e o que não fica — no dispositivo
 
-O endpoint não carrega `device_id`, `asset_id`, `Kd`, agente ou configuração
-específica do C3. Ele usa Ethernet e DHCP normais. O `asset_id` canônico existe
-somente no inventário da controladora e é obtido por uma decisão de confiança a
-partir de sinais observáveis:
+O endpoint não carrega `device_id`, `fingerprint_tag`, `Kd`, agente ou
+configuração específica do C3. Ele usa Ethernet e DHCP normais. O
+`fingerprint_tag` canônico existe somente no inventário da controladora: ele é
+gerado como `HMAC(K_servidor, record_uuid_privado)` durante o enrollment e é
+resolvido por uma decisão de confiança a partir de sinais observáveis:
 
 - MAC e fabricante/OUI correlacionado;
 - fingerprint de opções DHCP, quando DHCP estiver disponível;
 - perfil de tráfego (por exemplo, interativo ou periódico);
 - sinais futuros coletados por telemetria, inventário ou DHCP snooping.
 
+`K_servidor` fica no serviço de inventário/gerenciador de segredos, nunca no
+endpoint nem no P4. O prefixo `ft:v1:` permite versionar o tag e planejar
+rotação controlada sem mudar o contrato do dataplane.
+
+### Inventário persistente da controladora
+
+O cadastro aprovado não depende da porta nem de armazenamento no endpoint. O
+adaptador [`common/agentless_store.py`](../common/agentless_store.py) usa
+SQLite local à controladora como fonte de verdade de perfis aprovados,
+conflitos pendentes e histórico seletivo. Ele armazena o `record_uuid` privado,
+o `fingerprint_tag`, a classe e a política VLAN; **não armazena**
+`K_servidor`, `Kd` ou credenciais do endpoint.
+
+O fluxo administrativo acontece apenas no primeiro cadastro. Quando o ativo
+reaparece em outra porta, a controladora localiza o perfil já aprovado pelos
+sinais e instala automaticamente a mesma política na nova porta. Não existe
+novo pedido humano. Perfis, conflitos e histórico sobrevivem ao reinício; as
+leases P4 não são restauradas deliberadamente, pois são efêmeras. No reinício,
+o adaptador deve reconciliar/remover entradas antigas do switch e manter
+`default drop` até receber uma nova observação completa — que é reclassificada
+automaticamente, sem novo enrollment.
+
+```bash
+# Execute no host da controladora. A chave vem do cofre/secret do serviço;
+# use uma string base64 com no mínimo 32 bytes após decodificação.
+export C3_AGENTLESS_SERVER_KEY='<segredo-base64-entregue-pelo-cofre>'
+
+# O diretório state/ é ignorado pelo Git e criado com acesso privado.
+python3 scripts/agentless_inventory.py \
+  --database ../state/agentless_controller.sqlite3 init
+
+# Uma aprovação administrativa: exemplo de impressora na VLAN 30.
+python3 scripts/agentless_inventory.py \
+  --database ../state/agentless_controller.sqlite3 enroll \
+  --device-class printer --vlan 30 --mac 02:00:00:00:30:01 \
+  --dhcp-fingerprint '1,3,6,15,31,33,43,44' \
+  --manufacturer office-printer --traffic-profile periodic-printing
+
+# Saída administrativa sem UUID privado e sem segredo.
+python3 scripts/agentless_inventory.py \
+  --database ../state/agentless_controller.sqlite3 list
+```
+
+Para suspender ou revogar um ativo, use o `fingerprint_tag` devolvido pelo
+enrollment; a evidência histórica não é apagada:
+
+```bash
+python3 scripts/agentless_inventory.py \
+  --database ../state/agentless_controller.sqlite3 set-status \
+  --fingerprint-tag 'ft:v1:…' --status suspended
+```
+
+O SQLite é uma escolha comum para uma controladora única e usa transações,
+consultas parametrizadas, `WAL`, `synchronous=FULL`, `foreign_keys`,
+`trusted_schema=OFF`, `secure_delete` e permissões `0600` para banco e
+arquivos auxiliares. Ele não fornece criptografia em repouso por si só: em
+produção, mantenha o host e o volume criptografados ou use SQLCipher, limite o
+serviço ao usuário da controladora e injete `K_servidor` por um gerenciador de
+segredos — nunca por arquivo versionado.
+
 No testbed, os pesos são MAC 0,45, DHCP 0,20, fabricante 0,15 e tráfego 0,20;
 a decisão exige confiança mínima 0,80 e dois sinais secundários. São parâmetros
 reproduzíveis de laboratório, não uma prova de identidade nem um modelo pronto
 para produção. Redes com IP estático devem fornecer outros sinais observados ou
 reduzir a confiança: um campo DHCP fictício não deve ser tratado como evidência.
+O testbed correlaciona um `link_down` com reaparecimento do mesmo tag por até
+24 horas; esse intervalo está em `common/config.json` e pode ser ajustado pela
+política de correlação operacional.
 
 O contrato de entrada do coletor é exemplificado em
 [`examples/agentless_observation_pc01.json`](examples/agentless_observation_pc01.json).
@@ -37,7 +101,9 @@ Ele exige os quatro sinais completos; em produção, DHCP snooping, inventário 
 telemetria devem produzir esse JSON ou chamar a mesma interface, sem completar
 evidência ausente a partir de um perfil esperado.
 
-Depois da classificação, o P4 não recebe o fingerprint nem o `asset_id`. Ele
+Os sinais não geram o tag diretamente; eles selecionam o registro privado que
+já possui aquele tag. Depois da classificação, o P4 não recebe o fingerprint
+nem o `fingerprint_tag`. Ele
 aplica somente:
 
 ```text
@@ -53,25 +119,38 @@ não substitui C3-v1 quando for necessário provar posse de uma credencial.
 
 ```text
 link-up -> coleta de sinais -> classificação no controlador
-        -> asset_id somente no inventário -> Write P4Runtime (porta, MAC)
+        -> fingerprint_tag somente no inventário -> Write P4Runtime (porta, MAC)
 
 link-down -> Delete P4Runtime da lease daquela porta
 ```
 
-Se duas observações resolvem para o mesmo `asset_id` enquanto as duas portas
-continuam ativas, `AgentlessIdentityEngine` executa a contenção abaixo:
+Se duas observações resolvem para o mesmo `fingerprint_tag` enquanto as duas
+portas continuam ativas, ou se o mesmo MAC é visto em portas diferentes,
+`AgentlessIdentityEngine` executa a contenção abaixo:
 
-1. remove todas as leases P4 já ativas daquele ativo;
+1. remove as leases P4 ativas afetadas;
 2. não instala lease na nova porta; `default drop` bloqueia ambas;
-3. registra `conflict_id`, `asset_id`, portas, MACs/digests e horário;
+3. registra `conflict_id`, tags, MACs, portas, horário monotônico/UTC e a
+   conexão ativa mais antiga;
 4. mantém `blocked_pending_operator_review` até `resolve_conflict()` e nova
    observação.
+
+O SQLite é a trilha de auditoria canônica; o JSONL é um export opcional para
+SIEM. Uma conexão normal e seu link-down não são persistidos como histórico. O
+evento só é salvo quando o mesmo tag reaparece em outra porta, quando há
+colisão de tag/MAC ou quando o operador resolve uma colisão. Isso preserva a
+evidência necessária para investigação sem criar uma trilha de navegação ou
+inventário de todas as conexões.
 
 O demo imprime a evidência que o operador precisa para investigar as duas
 portas:
 
 ```bash
 python3 scripts/agentless_identity_demo.py --case duplicate
+
+# Persiste a linha de evidência de colisão no caminho escolhido
+python3 scripts/agentless_identity_demo.py \
+  --case duplicate-mac --history-log ../results/agentless-history.jsonl
 ```
 
 Há uma limitação deliberadamente mensurada. Se a porta legítima sofreu
@@ -120,7 +199,7 @@ separados do backend BMv2; ele não é benchmark de hardware.
 | E12 | C3-v1 sob carga/miss-flood | reattach válido e rate limit observável |
 | E13 | C3-agentless reattach | lease anterior revogada; nova lease `(porta, MAC)` |
 | E14 | C3-agentless fast path | lookup da lease ativa sem novo fingerprint |
-| E15 | ativo simultâneo em duas portas | ambas bloqueadas e portas reportadas |
+| E15 | mesmo `fingerprint_tag` simultâneo em duas portas | leases removidas, ambas bloqueadas e conexão mais antiga reportada |
 | E16 | fingerprint desconhecido | quarentena recomendada (VLAN 999) ou `default drop` |
 | E17 | clone sequencial | falsa aceitação residual explicitamente registrada |
 
@@ -137,6 +216,15 @@ bash scripts/run_real_bmv2.sh
 # C3-agentless: classificação no servidor e chave (porta, MAC)
 bash scripts/run_real_agentless_bmv2.sh
 
+# Smoke usando um inventário SQLite já aprovado e sinais realmente observados.
+# A controladora reusa a política cadastrada, sem novo pedido ao administrador.
+python3 scripts/agentless_p4runtime_controller.py \
+  --inventory-db ../state/agentless_controller.sqlite3 \
+  --observed-mac 02:00:00:00:30:01 \
+  --dhcp-fingerprint '1,3,6,15,31,33,43,44' \
+  --manufacturer office-printer --traffic-profile periodic-printing \
+  --ingress-port 3 --egress-port 2
+
 # Compilação de todos os cinco fontes P4
 docker compose --profile real -f docker-compose.yml run --rm p4c-v1 \
   python3 scripts/compile_bmv2.py --all
@@ -145,15 +233,18 @@ docker compose --profile real -f docker-compose.yml run --rm p4c-v1 \
 O smoke C3-agentless validado neste ambiente instalou e releu uma lease,
 encaminhou 30/30 quadros Ethernet autorizados e obteve zero encaminhamentos
 para MAC desconhecido e para o MAC autorizado na porta errada. A mediana/P95
-de forwarding foi 1,344/1,528 ms; a inserção P4Runtime única foi 14,532 ms.
+de forwarding foi 1,205/1,477 ms; a inserção P4Runtime única foi 7,599 ms.
 Esses valores são evidência funcional BMv2, não comparação de desempenho com
 C3-v1, C2 ou ASIC.
 
 Os JSONs auditáveis ficam em `../results/real_bmv2/`; eles registram hash dos
-artefatos P4, leitura de tabela, `endpoint_credentials_required=false` no modo
-agentless e as taxas da sonda. A contenção de duas portas é exercitada pelo
-motor de identidade, pela matriz E15 e pelo demo, porque ela requer estado de
-múltiplos eventos e revisão de operador, não apenas um pacote isolado.
+artefatos P4, leitura de tabela, `endpoint_credentials_required=false`,
+`fingerprint_tag_server_side` e as taxas da sonda. Com `--inventory-db`, o
+motor usa o SQLite da controladora para perfis, conflitos e eventos de
+movimento/colisão, sem registrar conexões normais; `--history-log` continua
+como export JSONL opcional. A contenção de duas portas é exercitada pela matriz
+E15 e pelos demos, porque requer estado de múltiplos eventos e revisão de
+operador, não apenas um pacote isolado.
 
 ## `Kd` existe somente em C3-v1
 

@@ -106,10 +106,11 @@ FAILURE_OUTCOMES = {
     "challenge_port_mismatch": "porta divergente",
     "session_unknown": "sessão desconhecida",
     "session_port_mismatch": "sessão em porta divergente",
-    "duplicate_asset_active_on_multiple_ports": "duas portas bloqueadas",
+    "duplicate_fingerprint_tag_active_on_multiple_ports": "duas portas bloqueadas",
+    "duplicate_source_mac_active_on_multiple_ports": "duas portas bloqueadas",
     "fingerprint_below_threshold": "fingerprint em quarentena",
     "ambiguous_fingerprint": "fingerprint ambíguo\nem quarentena",
-    "asset_conflict_lockdown": "ativo bloqueado até revisão",
+    "fingerprint_tag_or_mac_conflict_lockdown": "identidade/MAC bloqueado\naté revisão",
     "sequential_clone_fingerprint_accepted": "clone sequencial aceito\n(risco residual)",
 }
 

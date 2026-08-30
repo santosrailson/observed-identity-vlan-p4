@@ -23,6 +23,7 @@ from typing import Iterable, Mapping, Sequence
 from .agentless import (
     AgentlessIdentityEngine,
     FingerprintObservation,
+    lab_fingerprint_tag,
     observation_for,
     profiles_from_devices,
 )
@@ -190,12 +191,15 @@ def _base_record(
         "device_class": device.device_class,
         "device_mac": device.mac,
         "identity_device_id": device.device_id,
-        "asset_id": None,
+        "fingerprint_tag": None,
         "observed_source_mac": None,
         "fingerprint_confidence": None,
         "fingerprint_digest": None,
         "fingerprint_signals": {},
         "identity_conflict": {},
+        "identity_history": [],
+        "identity_history_event_count": 0,
+        "oldest_active_connection": {},
         "conflicting_ports": [],
         "quarantine_vlan": None,
         "old_port": cell.old_port,
@@ -598,32 +602,44 @@ def _record_agentless_observation(
     """Materializa somente evidência auditável da classificação central."""
 
     accepted = bool(result.get("accepted"))
-    asset_id = result.get("asset_id")
+    fingerprint_tag = result.get("fingerprint_tag")
     conflict = result.get("conflict", {})
+    history_events = result.get("history_events", [])
     p4_key = result.get("p4_key", {})
     p4_operations = result.get("p4_operations", [])
     p4_enforcement = result.get("p4_enforcement", {})
     if not isinstance(conflict, Mapping):
         conflict = {}
+    if not isinstance(history_events, list):
+        history_events = []
     if not isinstance(p4_key, Mapping):
         p4_key = {}
     if not isinstance(p4_operations, list):
         p4_operations = []
     if not isinstance(p4_enforcement, Mapping):
         p4_enforcement = {}
+    evidence = conflict.get("evidence", {})
+    if not isinstance(evidence, Mapping):
+        evidence = {}
+    oldest_connection = evidence.get("oldest_active_connection", {})
+    if not isinstance(oldest_connection, Mapping):
+        oldest_connection = {}
     record.update(
         {
             "auth_method": "agentless_fingerprint",
             # ``identity_device_id`` continua existindo por compatibilidade do
-            # schema, mas é o asset_id resolvido no servidor; ele não veio do
-            # pacote do endpoint.
-            "identity_device_id": asset_id,
-            "asset_id": asset_id,
+            # schema, mas representa o fingerprint_tag resolvido no servidor;
+            # ele não veio do pacote do endpoint.
+            "identity_device_id": fingerprint_tag,
+            "fingerprint_tag": fingerprint_tag,
             "observed_source_mac": observation.source_mac,
             "fingerprint_confidence": result.get("confidence"),
             "fingerprint_digest": result.get("fingerprint_digest"),
             "fingerprint_signals": dict(result.get("signal_matches", {})),
             "identity_conflict": dict(conflict),
+            "identity_history": [dict(event) for event in history_events if isinstance(event, Mapping)],
+            "identity_history_event_count": len([event for event in history_events if isinstance(event, Mapping)]),
+            "oldest_active_connection": dict(oldest_connection),
             "conflicting_ports": list(result.get("blocked_ports", [])),
             "p4_operations": [dict(operation) for operation in p4_operations if isinstance(operation, Mapping)],
             "p4_enforcement": dict(p4_enforcement),
@@ -644,12 +660,14 @@ def _record_agentless_observation(
             "p4runtime_path": "agentless-port-mac-table",
             "security_properties": [
                 "agentless_no_endpoint_credential",
-                "server_side_asset_id",
+                "server_side_fingerprint_tag",
                 "mac_dhcp_manufacturer_traffic_fingerprint",
                 "confidence_threshold",
                 "default_quarantine",
                 "not_cryptographic_identity",
                 "active_duplicate_lockdown",
+                "duplicate_source_mac_lockdown",
+                "event_history_only_for_port_change_or_collision",
             ],
         }
     )
@@ -658,7 +676,7 @@ def _record_agentless_observation(
         record["table_entries"] = 1
         record["table_snapshot"] = {
             "key": f"({p4_key.get('ingress_port')},{p4_key.get('source_mac')})",
-            "asset_id_server_side": asset_id,
+            "fingerprint_tag_server_side": fingerprint_tag,
         }
         record["control_plane_ops"] = (
             ["p4runtime_agentless_port_mac_lookup"]
@@ -670,8 +688,9 @@ def _record_agentless_observation(
         record["table_entries"] = 0
         record["table_snapshot"] = {}
         record["control_plane_ops"] = (
-            ["fingerprint_observation", "p4runtime_agentless_port_mac_delete", "security_alert_duplicate_asset"]
-            if result.get("failure_reason") == "duplicate_asset_active_on_multiple_ports"
+            ["fingerprint_observation", "p4runtime_agentless_port_mac_delete", "security_alert_identity_or_mac_collision"]
+            if result.get("failure_reason")
+            in {"duplicate_fingerprint_tag_active_on_multiple_ports", "duplicate_source_mac_active_on_multiple_ports"}
             else ["fingerprint_observation", "quarantine_or_default_deny"]
         )
         if removed:
@@ -689,9 +708,9 @@ def _run_c3_agentless(
 ) -> None:
     """Executa C3-agentless sem atribuir identidade ou chave ao endpoint.
 
-    O asset_id é consultado unicamente no inventário do motor. Nos ataques de
-    clone, o atacante reproduz sinais observáveis de ``pc-01``; a diferença
-    entre clone simultâneo e sequencial fica registrada de propósito.
+    O fingerprint_tag é consultado unicamente no inventário do motor. Nos
+    ataques de clone, o atacante reproduz sinais observáveis de ``pc-01``; a
+    diferença entre clone simultâneo e sequencial fica registrada de propósito.
     """
 
     timing_root = config.get("reference_timing_ms", {})
@@ -726,8 +745,8 @@ def _run_c3_agentless(
 
     # O atacante não anuncia um device_id. Para testar clone, ele imita todos
     # os sinais do ativo pc-01 que a rede consegue observar.
-    asset_id = "pc-01" if cell.variant in {"duplicate-identity", "sequential-clone"} else device.device_id
-    profile = engine.profile(asset_id)
+    profile_label = "pc-01" if cell.variant in {"duplicate-identity", "sequential-clone"} else device.device_id
+    profile = engine.profile(lab_fingerprint_tag(profile_label))
     observation = observation_for(profile)
 
     if cell.variant == "fingerprint-fast-path":
@@ -771,7 +790,7 @@ def _run_c3_agentless(
         initial = engine.observe(observation, int(cell.old_port or 1), t0_ns - _ns(2.0))
         if not bool(initial.get("accepted")):
             raise RuntimeError("pré-condição de clone sequencial não foi aceita")
-        record["revoked_sessions"] = engine.link_down(int(cell.old_port or 1))
+        record["revoked_sessions"] = engine.link_down(int(cell.old_port or 1), now_ns=t0_ns - _ns(1.0))
         record["p4_revocation_operations"] = list(engine.last_link_down_operations)
         result = engine.observe(observation, cell.new_port, t0_ns)
         _record_agentless_observation(record, observation, result, decision_ms=classification_ms, install_ns=install_ns)
@@ -793,7 +812,7 @@ def _run_c3_agentless(
         initial = engine.observe(observation, cell.old_port, t0_ns - _ns(2.0))
         if not bool(initial.get("accepted")):
             raise RuntimeError("pré-condição de reattach agentless não foi aceita")
-        record["revoked_sessions"] = engine.link_down(cell.old_port)
+        record["revoked_sessions"] = engine.link_down(cell.old_port, now_ns=t0_ns - _ns(1.0))
         record["p4_revocation_operations"] = list(engine.last_link_down_operations)
 
     result = engine.observe(observation, cell.new_port, t0_ns)
@@ -938,6 +957,7 @@ def run_matrix(
             agentless_engine = AgentlessIdentityEngine(
                 agentless_profiles,
                 lease_ttl_ns=int(config.get("agentless_lease_ttl_s", 300)) * 1_000_000_000,
+                movement_correlation_window_ns=int(config.get("agentless_movement_history_window_s", 86_400)) * 1_000_000_000,
                 confidence_threshold=float(config.get("agentless_confidence_threshold", 0.80)),
                 required_secondary_signals=int(config.get("agentless_required_secondary_signals", 2)),
             )

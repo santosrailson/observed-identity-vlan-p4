@@ -85,7 +85,7 @@ control C3AgentlessIngress(
         }
     }
 
-    table observed_asset_policy {
+    table observed_identity_policy {
         key = {
             standard_metadata.ingress_port : exact;
             hdr.ethernet.src_addr : exact;
@@ -99,7 +99,7 @@ control C3AgentlessIngress(
     }
 
     apply {
-        observed_asset_policy.apply();
+        observed_identity_policy.apply();
     }
 }
 

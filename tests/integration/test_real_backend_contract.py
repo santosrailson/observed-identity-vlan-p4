@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -31,7 +32,7 @@ class RealBackendContractTests(unittest.TestCase):
 
     def test_agentless_pipeline_contract_is_port_and_observed_mac_only(self) -> None:
         source = (ROOT / "cenario3_colorless_tese/p4/colorless_agentless.p4").read_text(encoding="utf-8")
-        self.assertIn("C3AgentlessIngress.observed_asset_policy", (ROOT / "cenario3_colorless_tese/scripts/agentless_p4runtime_controller.py").read_text(encoding="utf-8"))
+        self.assertIn("C3AgentlessIngress.observed_identity_policy", (ROOT / "cenario3_colorless_tese/scripts/agentless_p4runtime_controller.py").read_text(encoding="utf-8"))
         self.assertIn("standard_metadata.ingress_port : exact", source)
         self.assertIn("hdr.ethernet.src_addr : exact", source)
         self.assertIn("default_action = drop();", source)
@@ -56,9 +57,15 @@ class RealBackendContractTests(unittest.TestCase):
         self.assertGreaterEqual(elapsed_ns, 0)
         self.assertEqual(observation.source_mac, "02:00:00:00:00:01")
         self.assertTrue(decision["accepted"])
-        self.assertEqual(decision["asset_id"], "pc-01")
+        self.assertTrue(str(decision["fingerprint_tag"]).startswith("ft:v1:"))
+        self.assertNotIn("pc-01", str(decision["fingerprint_tag"]))
+        self.assertNotIn("asset_id", decision)
         self.assertEqual(decision["p4_operations"][0]["operation"], "upsert")
         self.assertEqual(decision["p4_operations"][0]["ingress_port"], 3)
+        self.assertEqual(
+            decision["p4_operations"][0]["fingerprint_tag_server_side"],
+            decision["fingerprint_tag"],
+        )
 
     def test_agentless_observation_file_requires_complete_external_evidence(self) -> None:
         observation = _load_observation_file(
@@ -74,7 +81,7 @@ class RealBackendContractTests(unittest.TestCase):
             inventory_seed=71,
             now_ns=1_000,
         )
-        self.assertEqual(decision["asset_id"], "pc-01")
+        self.assertTrue(str(decision["fingerprint_tag"]).startswith("ft:v1:"))
         with self.assertRaises(ValueError):
             _classify(
                 "pc-01",
@@ -86,6 +93,36 @@ class RealBackendContractTests(unittest.TestCase):
                 inventory_seed=71,
                 now_ns=1_000,
             )
+
+    def test_agentless_controller_can_use_persistent_sqlite_inventory(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="sdd-agentless-controller-") as directory:
+            database = Path(directory) / "controller.sqlite3"
+            observation, first, _ = _classify(
+                "pc-01",
+                None,
+                None,
+                None,
+                None,
+                ingress_port=1,
+                inventory_seed=71,
+                now_ns=1_000,
+                inventory_db=database,
+                bootstrap_lab_inventory=True,
+            )
+            self.assertTrue(first["accepted"])
+            _, later, _ = _classify(
+                "pc-01",
+                observation.source_mac,
+                observation.dhcp_fingerprint,
+                observation.manufacturer,
+                observation.traffic_profile,
+                ingress_port=3,
+                inventory_seed=999,
+                now_ns=2_000,
+                inventory_db=database,
+            )
+            self.assertTrue(later["accepted"])
+            self.assertEqual(later["fingerprint_tag"], first["fingerprint_tag"])
 
     def test_runtime_scripts_use_pipeline_push_and_real_ports(self) -> None:
         controller = (ROOT / "cenario3_colorless_tese/scripts/p4runtime_controller.py").read_text(encoding="utf-8")

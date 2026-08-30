@@ -15,7 +15,7 @@ dos diretórios e dos arquivos P4 são mantidos para preservar a reprodução.
 | C2 | PEAP, EAP-TLS full, EAP-TLS resumed, MAB e clone de MAC |
 | C3-v0 | Ablação do token HMAC/epoch, incluindo replay aceito |
 | C3-v1 | Challenge-response HMAC, sessão `(porta, device_id, session_id)`, fast path e replay bloqueado |
-| C3-agentless | Classificação central por MAC, DHCP, fabricante e tráfego; lease P4 `(porta, MAC)`, quarentena e contenção de duplicidade |
+| C3-agentless | Classificação central por MAC, DHCP, fabricante e tráfego; inventário SQLite privado, aprovação única, lease P4 `(porta, MAC)`, quarentena e contenção de duplicidade |
 
 ## As três arquiteturas na prática
 
@@ -53,10 +53,14 @@ autenticador, RADIUS e atributos de túnel para atribuição dinâmica de VLAN.
 **Dois modos C3, com propriedades distintas.** `C3-agentless` não exige
 agente, `device_id` ou `Kd` no endpoint: a controladora correlaciona sinais
 que já observa — MAC, fingerprint DHCP quando disponível, fabricante/OUI,
-perfil de tráfego e extensões futuras — e conserva o `asset_id` somente no
-inventário. Depois da decisão, o P4 aplica uma lease efêmera por
-`(ingress_port, source_mac)`. Isso aumenta a compatibilidade com dispositivos
-fechados, mas é classificação de risco, não prova criptográfica de posse.
+perfil de tráfego e extensões futuras — e resolve um `fingerprint_tag` opaco
+somente no inventário. O tag é `HMAC(K_servidor, record_uuid_privado)`: não é
+transportado pelo endpoint e não é recalculado diretamente dos sinais. O
+inventário aprovado fica no SQLite local da controladora; `K_servidor` vem de
+um cofre/variável de ambiente e não é gravado no banco. Depois da decisão, o
+P4 aplica uma lease efêmera por `(ingress_port, source_mac)`. Isso aumenta a
+compatibilidade com dispositivos fechados, mas é classificação de risco, não
+prova criptográfica de posse.
 
 `C3-v1` permanece a referência segura: o endpoint ou `identity-adapter` possui
 `Kd`, prova posse por HMAC e o P4 aplica a sessão por
@@ -81,14 +85,17 @@ No mecanismo principal, a prova é um HMAC de `device_id`, `client_nonce`,
 a sessão instalada fica vinculada à porta de ingresso. O controlador valida a
 prova com a `Kd`; o P4 aplica, por pacote, apenas o match da sessão já aceita.
 
-**Duplicidade no C3-agentless.** Se duas observações resolvem para o mesmo
-`asset_id` de inventário enquanto ambas as portas estão ativas, a controladora
-remove todas as leases P4 daquele ativo, mantém `default drop` nas duas portas,
-gera um conflito com `asset_id`, portas, MACs/digests e horário, e exige revisão
-do operador antes de uma nova observação. O caso E15 demonstra essa contenção.
-O caso E17 é deliberadamente diferente: se a porta original sofreu link-down e
-o clone reproduz todos os sinais, ele pode ser aceito; essa falsa aceitação é
-registrada como limitação residual, não omitida.
+**Duplicidade e histórico no C3-agentless.** Se duas observações resolvem para
+o mesmo `fingerprint_tag` enquanto ambas as portas estão ativas, ou se o mesmo
+MAC aparece simultaneamente em portas distintas, a controladora remove as
+leases P4, mantém `default drop` e gera um conflito com portas, MACs, tags,
+horários e a conexão ativa mais antiga. O histórico persistente fica no SQLite;
+JSONL é apenas export opcional. Ele contém apenas mudanças de porta, colisões e
+resoluções; conexões normais não são registradas. O caso E15 demonstra a
+colisão de tag; o demo `duplicate-mac` demonstra a contenção independente de
+MAC. O caso E17 é deliberadamente diferente: se a porta original sofreu
+link-down e um clone reproduz todos os sinais, ele pode parecer uma mobilidade
+legítima; essa inferência é registrada como limitação residual, não omitida.
 
 ## Execução recomendada
 
@@ -146,11 +153,22 @@ python3 cenario3_colorless_tese/experiments.py --mode crypto --quick --report
 # Zero-touch: endpoint sem credencial persistente; gera relatório E13–E17
 python3 cenario3_colorless_tese/experiments.py --mode agentless --quick --report
 
-# Demonstra a contenção: duas portas para o mesmo asset são bloqueadas e reportadas
+# Demonstra a contenção pelo mesmo fingerprint_tag e persiste somente o evento relevante
 python3 cenario3_colorless_tese/scripts/agentless_identity_demo.py --case duplicate
+
+# Mesmo MAC em duas portas: bloqueia ambos e registra qual conexão é a mais antiga
+python3 cenario3_colorless_tese/scripts/agentless_identity_demo.py \
+  --case duplicate-mac --history-log results/agentless-history.jsonl
 
 (cd cenario3_colorless_tese && python3 -B -m unittest discover -s tests -v)
 ```
+
+Para cadastrar uma impressora, notebook ou IoT uma única vez no inventário
+persistente da controladora, use
+[`agentless_inventory.py`](cenario3_colorless_tese/scripts/agentless_inventory.py).
+O fluxo completo — variável de segredo, SQLite privado, suspensão/revogação e
+uso pelo controlador P4Runtime — está em
+[`cenario3_colorless_tese/README.md`](cenario3_colorless_tese/README.md#inventário-persistente-da-controladora).
 
 Para executar toda a suíte, incluindo integração e contrato P4Runtime, use
 `python3 run_tests.py`. As demonstrações rápidas geram células parciais em
@@ -189,7 +207,7 @@ células são:
 | E10 / E11 | replay C3-v0 / C3-v1 | aceito em v0 / bloqueado em v1 |
 | E12 | C3-v1 sob carga e miss-flood | reattach válido + rate limit |
 | E13 / E14 | C3-agentless reattach / fast path | nova lease ou lookup por `(porta, MAC)` após classificação no servidor |
-| E15 | C3-agentless com o mesmo `asset_id` em duas portas | ambas as leases removidas, portas reportadas e bloqueadas |
+| E15 | C3-agentless com o mesmo `fingerprint_tag` em duas portas | leases removidas, portas reportadas, conexão mais antiga e bloqueio |
 | E16 | C3-agentless com fingerprint desconhecido | quarentena recomendada (VLAN 999) ou `default drop` |
 | E17 | clone sequencial C3-agentless | falsa aceitação registrada como risco residual |
 
@@ -201,14 +219,20 @@ C3-v1. O arquivo
 documenta esse contrato de enforcement. O P4 não recebe a `Kd`.
 
 No `C3-agentless`, [`common/agentless.py`](common/agentless.py) resolve um
-`asset_id` que existe apenas no servidor. A política configurável do testbed
+`fingerprint_tag` HMAC que existe apenas no servidor. Ele deriva de um
+`record_uuid` privado no
+[`SQLiteIdentityStore`](common/agentless_store.py); os sinais observáveis
+apenas escolhem o registro candidato. Uma aprovação humana é reutilizada em
+outras portas automaticamente; após reinício, o perfil é recarregado, mas a
+lease P4 é reavaliada em `default drop` antes de ser reinstalada. A política
+configurável do testbed
 combina MAC (0,45), fingerprint DHCP (0,20), fabricante/OUI (0,15) e perfil de
 tráfego (0,20), exige confiança mínima 0,80 e pelo menos dois sinais
 secundários. Esses pesos são parâmetros de laboratório, não uma alegação de
 precisão universal. O contrato P4 em
 [`colorless_agentless.p4`](cenario3_colorless_tese/p4/colorless_agentless.p4)
 é apenas `(ingress_port, ethernet.src_addr) → forward/VLAN`; o switch não vê
-`asset_id`, fingerprint, `device_id` ou `Kd`.
+`fingerprint_tag`, fingerprint, `device_id` ou `Kd`.
 
 O fingerprint DHCP é opcional em uma implantação: o piloto de referência usa
 perfis determinísticos para exercitar a lógica e manter reprodutibilidade; uma
@@ -326,7 +350,7 @@ inspeção e testes. Há dois profiles Docker independentes: `real` para C3-v1 e
 # da sessão à porta de ingresso.
 bash cenario3_colorless_tese/scripts/run_real_bmv2.sh
 
-# Compila C3-agentless, instala observed_asset_policy e envia Ethernet comum.
+# Compila C3-agentless, instala observed_identity_policy e envia Ethernet comum.
 # A sonda verifica MAC autorizado, MAC desconhecido e a porta de ingresso errada.
 bash cenario3_colorless_tese/scripts/run_real_agentless_bmv2.sh
 
@@ -359,13 +383,16 @@ identidade no fio:
 | Ethernet comum autorizado | 30 / 30 (100%) |
 | Falsa aceitação: MAC desconhecido | 0 / 30 |
 | Falsa aceitação: MAC autorizado na porta errada | 0 / 30 |
-| Latência dataplane p50 / p95 | 1,344 / 1,528 ms |
-| Instalação P4Runtime | 14,532 ms (n=1) |
+| Latência dataplane p50 / p95 | 1,205 / 1,477 ms |
+| Instalação P4Runtime | 7,599 ms (n=1) |
 
 O smoke usa `kd_source=ephemeral_lab_only` por padrão; para uma identidade
 provisionada, passe o arquivo de segredos ao controlador **somente no C3-v1**.
 O C3-agentless não gera nem recebe `Kd`; ele usa sinais do inventário do
-servidor e deixa explícito no JSON `endpoint_credentials_required=false`.
+servidor e deixa explícitos no JSON `endpoint_credentials_required=false` e
+`fingerprint_tag_server_side`. O SQLite persiste eventos de mudança de porta,
+colisão e resolução; JSONL é export opcional. Conexões normais não entram nesse
+histórico.
 Esses números são amostras funcionais do BMv2 nesta máquina, não uma comparação
 de desempenho entre variantes nem desempenho de ASIC. O runner comum não
 mistura esse relógio

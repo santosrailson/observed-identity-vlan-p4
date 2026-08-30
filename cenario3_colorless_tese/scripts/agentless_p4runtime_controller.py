@@ -4,8 +4,10 @@
 O endpoint não envia ``device_id`` e não possui ``Kd``. Antes do Write
 P4Runtime, esta ferramenta reproduz a decisão central por fingerprints que,
 em uma implantação, seriam coletados por DHCP snooping, inventário e
-telemetria de tráfego. O identificador canônico do ativo permanece no
-controlador; o switch recebe somente ``(ingress_port, source_mac)``.
+telemetria de tráfego. O ``fingerprint_tag`` opaco permanece no controlador;
+o switch recebe somente ``(ingress_port, source_mac)``. Com ``--inventory-db``,
+perfis aprovados, conflitos e histórico seletivo ficam no SQLite privado da
+controladora; ``K_servidor`` continua fora do banco.
 
 Este é um smoke backend de decisão positiva. A contenção de duplicidade fica
 no ``AgentlessIdentityEngine`` e é exercitada na matriz E15 e no demo script,
@@ -30,12 +32,19 @@ ROOT = PROJECT_DIR.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from common.agentless import AgentlessIdentityEngine, FingerprintObservation, observation_for, profiles_from_devices
+from common.agentless import (
+    AgentlessIdentityEngine,
+    FingerprintObservation,
+    lab_fingerprint_tag,
+    observation_for,
+    profiles_from_devices,
+)
+from common.agentless_store import AgentlessStoreError, SQLiteIdentityStore
 from common.schema import sha256_file
 from common.simulators import provision_devices
 
 
-TABLE_NAME = "C3AgentlessIngress.observed_asset_policy"
+TABLE_NAME = "C3AgentlessIngress.observed_identity_policy"
 ACTION_NAME = "C3AgentlessIngress.forward"
 OBSERVATION_FIELDS = ("source_mac", "dhcp_fingerprint", "manufacturer", "traffic_profile")
 
@@ -122,11 +131,22 @@ def _classify(
     ingress_port: int,
     inventory_seed: int,
     now_ns: int,
+    history_log: Path | None = None,
+    inventory_db: Path | None = None,
+    bootstrap_lab_inventory: bool = False,
 ) -> tuple[object, dict[str, object], int]:
     """Aplica o perfil de inventário apenas no controlador, sem Kd."""
 
-    inventory = provision_devices(inventory_seed)
-    engine = AgentlessIdentityEngine(profiles_from_devices(inventory.values()))
+    store = SQLiteIdentityStore(inventory_db) if inventory_db is not None else None
+    profiles = None
+    if store is None or bootstrap_lab_inventory:
+        inventory = provision_devices(inventory_seed)
+        profiles = profiles_from_devices(inventory.values())
+    engine = AgentlessIdentityEngine(
+        profiles,
+        audit_log_path=history_log,
+        identity_store=store,
+    )
     supplied = (observed_mac, dhcp_fingerprint, manufacturer, traffic_profile)
     if any(value is not None for value in supplied):
         if not all(isinstance(value, str) and value.strip() for value in supplied):
@@ -138,7 +158,7 @@ def _classify(
             traffic_profile=str(traffic_profile),
         ).normalized()
     else:
-        profile = engine.profile(lab_profile)
+        profile = engine.profile(lab_fingerprint_tag(lab_profile))
         observation = observation_for(profile)
     started_ns = time.monotonic_ns()
     decision = engine.observe(observation, port=ingress_port, now_ns=now_ns)
@@ -156,7 +176,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--egress-port", type=int, default=2)
     parser.add_argument(
         "--lab-profile",
-        "--asset-id",
         dest="lab_profile",
         default="pc-01",
         help="fallback de smoke no inventário; ignorado quando os quatro sinais observados são fornecidos",
@@ -166,6 +185,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--manufacturer", help="fabricante/OUI observado; requer os demais sinais")
     parser.add_argument("--traffic-profile", help="perfil de tráfego observado; requer os demais sinais")
     parser.add_argument("--observation-file", type=Path, help="JSON com source_mac, dhcp_fingerprint, manufacturer e traffic_profile")
+    parser.add_argument(
+        "--history-log",
+        type=Path,
+        help="export JSONL opcional de mudanças/colisões; com --inventory-db, SQLite é a trilha canônica",
+    )
+    parser.add_argument(
+        "--inventory-db",
+        type=Path,
+        help="SQLite privado da controladora; exige enrollment prévio, salvo com --bootstrap-lab-inventory",
+    )
+    parser.add_argument(
+        "--bootstrap-lab-inventory",
+        action="store_true",
+        help="insere perfis didáticos no SQLite; use apenas no laboratório, nunca para ativos reais",
+    )
     parser.add_argument("--vlan-id", type=int, help="sobrescreve a VLAN do perfil para o smoke")
     parser.add_argument("--inventory-seed", type=int, default=20260829)
     parser.add_argument("--repetitions", type=int, default=1, help="o smoke agentless usa uma lease por ativo")
@@ -195,6 +229,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.repetitions != 1:
         print("[erro] o smoke agentless aceita exatamente uma lease por execução", file=sys.stderr)
         return 2
+    if args.bootstrap_lab_inventory and args.inventory_db is None:
+        print("[erro] --bootstrap-lab-inventory exige --inventory-db", file=sys.stderr)
+        return 2
 
     if args.observation_file is not None:
         try:
@@ -217,6 +254,9 @@ def main(argv: list[str] | None = None) -> int:
             ingress_port=args.ingress_port,
             inventory_seed=args.inventory_seed,
             now_ns=time.monotonic_ns(),
+            history_log=args.history_log,
+            inventory_db=args.inventory_db,
+            bootstrap_lab_inventory=args.bootstrap_lab_inventory,
         )
         source_mac = str(getattr(observation, "source_mac"))
         profile_vlan = int(decision["assigned_vlan"])
@@ -224,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         if not 0 <= vlan_id < 4096:
             raise ValueError("VLAN fora de bitwidth 12")
         mac_match = _mac_to_p4(source_mac)
-    except (KeyError, RuntimeError, ValueError) as exc:
+    except (AgentlessStoreError, KeyError, RuntimeError, ValueError) as exc:
         print(f"[erro] classificação agentless falhou: {exc}", file=sys.stderr)
         return 1
 
@@ -288,13 +328,18 @@ def main(argv: list[str] | None = None) -> int:
         "p4runtime_path": "simple_switch_grpc",
         "protocol_status": "real_bmv2_functional_smoke",
         "auth_mode": "server_side_agentless_fingerprint",
+        "inventory_backend": "sqlite_private_controller_inventory" if args.inventory_db is not None else "in_memory_lab_inventory",
+        "inventory_database": str(args.inventory_db) if args.inventory_db is not None else None,
+        "inventory_lab_bootstrap": bool(args.bootstrap_lab_inventory),
         "endpoint_credentials_required": False,
-        "asset_id_server_side": decision["asset_id"],
+        "fingerprint_tag_server_side": decision["fingerprint_tag"],
         "fingerprint_confidence": decision["confidence"],
         "fingerprint_digest": decision["fingerprint_digest"],
         "fingerprint_signal_matches": decision["signal_matches"],
         "p4_operations_requested": decision["p4_operations"],
         "p4_enforcement_intent": decision["p4_enforcement"],
+        "identity_history_scope": "port_changes_and_identity_collisions_only",
+        "identity_history_events": decision.get("history_events", []),
         "security_limit": "clone sequencial com todos os sinais reproduzidos permanece risco residual",
         "grpc_addr": args.grpc_addr,
         "table": TABLE_NAME,

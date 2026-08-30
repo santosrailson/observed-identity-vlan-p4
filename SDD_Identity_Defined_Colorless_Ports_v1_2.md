@@ -62,16 +62,22 @@ Sem substituir a contribuição criptográfica C3-v1, a implementação adiciona
 possibilidade de armazenar uma credencial. A extensão é deliberadamente
 separada da segurança criptográfica:
 
-1. O `asset_id` canônico fica apenas no inventário do controlador; o endpoint
-   não recebe `device_id`, `asset_id`, `Kd`, agente nem adaptador.
+1. O `fingerprint_tag` canônico fica apenas no inventário do controlador. Ele
+   é `HMAC(K_servidor, record_uuid_privado)` atribuído no enrollment; o endpoint
+   não recebe `device_id`, `fingerprint_tag`, `Kd`, agente nem adaptador.
 2. A decisão combina MAC, fingerprint DHCP quando observado,
    fabricante/OUI e padrão de tráfego. Ela é uma classificação de risco, não
    prova de posse de segredo.
 3. O P4 recebe somente uma lease efêmera
    `{ingress_port, source_mac} -> VLAN/egress`; o `default_action` é `drop`.
-4. Duas portas simultâneas que resolvem para o mesmo `asset_id` removem todas
-   as leases desse ativo, geram alerta com as portas e exigem revisão humana.
-5. O clone sequencial após link-down é mantido como risco residual medido; ele
+4. Duas portas simultâneas que resolvem para o mesmo `fingerprint_tag`, ou o
+   mesmo MAC ativo em duas portas, removem as leases afetadas, geram alerta com
+   as portas, horários e conexão mais antiga, e exigem revisão humana.
+5. O inventário SQLite privado da controladora guarda perfis aprovados,
+   conflitos e histórico seletivo de mudança de porta/colisão de tag/MAC;
+   JSONL é somente export opcional. Não registra conexões normais nem os sinais
+   brutos de fingerprint no histórico.
+6. O clone sequencial após link-down é mantido como risco residual medido; ele
    não é reportado como equivalência de segurança a C3-v1.
 
 ---
@@ -86,7 +92,7 @@ A comparação usa três famílias arquiteturais:
 
 - **C1 — VLAN estática por porta:** a política de segmentação está associada à porta física.
 - **C2 — 802.1X/RADIUS com atribuição dinâmica de VLAN:** a política é associada à sessão autenticada e retornada pelo servidor RADIUS.
-- **C3 — Segmentação de VLANs por Identidade Criptográfica em Plano de Dados P4:** `C3-v1` associa a política à identidade lógica provada por HMAC; a variante `C3-agentless` associa uma decisão de risco a um `asset_id` mantido só no controlador. Em ambos, o switch P4 aplica a segmentação e mantém a porta sem VLAN produtiva fixa.
+- **C3 — Segmentação de VLANs por Identidade Criptográfica em Plano de Dados P4:** `C3-v1` associa a política à identidade lógica provada por HMAC; a variante `C3-agentless` associa uma decisão de risco a um `fingerprint_tag` HMAC mantido só no controlador. Em ambos, o switch P4 aplica a segmentação e mantém a porta sem VLAN produtiva fixa.
 
 O objetivo **não** é provar que P4/BMv2 opera em line rate. BMv2 é usado para validar funcionamento, latência de admissão/reattach, segurança do protocolo e reprodutibilidade.
 
@@ -106,7 +112,7 @@ O objetivo **não** é provar que P4/BMv2 opera em line rate. BMv2 é usado para
 - **H4:** `C3-v0` pode aceitar replay de uma capability capturada dentro da janela válida; `C3-v1` deve rejeitar esse replay sob o modelo de ameaça definido.
 - **H5:** MAB admite um atacante que reproduz a identidade MAC autorizada, sob a configuração experimental escolhida, evidenciando que MAB não fornece prova criptográfica de posse.
 - **H6:** sob os limiares de fingerprint congelados no piloto, `C3-agentless` pode reduzir mensagens de controle e manter segmentação correta após mobilidade em relação a C2/C3-v1, mas não iguala a resistência a clone de C3-v1.
-- **H7:** quando o mesmo `asset_id` resolvido estiver ativo em duas portas, `C3-agentless` remove as leases de ambas e entrega ao operador as portas conflitantes.
+- **H7:** quando o mesmo `fingerprint_tag` resolvido, ou o mesmo MAC, estiver ativo em duas portas, `C3-agentless` remove as leases afetadas e entrega ao operador as portas conflitantes, os horários e a conexão mais antiga.
 
 As hipóteses são falsificáveis. Não se assume antecipadamente diferença de “duas ordens de magnitude”.
 
@@ -397,8 +403,9 @@ O objetivo é medir sensibilidade, não “prejudicar” o C2.
 
 No C3-v1, a política de segmentação é associada a um `device_id` lógico
 provisionado no enrollment, e não ao MAC nem à porta. A variante C3-agentless
-(5.2.2) usa MAC como um dos sinais de classificação e mantém o `asset_id`
-somente no controlador; ela não transforma MAC em identidade criptográfica.
+(5.2.2) usa MAC como um dos sinais de classificação e mantém o
+`fingerprint_tag` somente no controlador; ela não transforma MAC em identidade
+criptográfica.
 
 ```text
 device_id  -> identidade lógica
@@ -437,14 +444,16 @@ Ausente na v1.1 e necessário antes da implementação do enrollment:
 `C3-agentless` não é uma simplificação criptográfica de C3-v1. É uma variante
 de compatibilidade para dispositivos em que não se pode instalar um
 `identity-client`, armazenar uma `Kd` ou posicionar um `identity-adapter`.
-Nenhum `asset_id` é transportado pelo endpoint; o identificador é canônico
-somente no inventário do controlador.
+Nenhum `fingerprint_tag` é transportado pelo endpoint. O tag é canônico
+somente no inventário do controlador e nasce no enrollment como
+`HMAC(K_servidor, record_uuid_privado)`. Os sinais observáveis servem para
+resolver o registro já existente; eles não são a entrada que define o tag.
 
 ```text
 Endpoint Ethernet/DHCP normal
         │ sinais observáveis
         ▼
-controladora: fingerprint -> asset_id servidor -> política/VLAN
+controladora: sinais -> fingerprint_tag servidor -> política/VLAN
         │ P4Runtime
         ▼
 P4: (ingress_port, source_mac) -> forward/VLAN ; default drop
@@ -457,23 +466,43 @@ secundários entre DHCP, fabricante e tráfego. Os pesos e limiares são políti
 experimental, não limiar de segurança universal. DHCP é opcional: quando a
 rede usa IP estático, só sinais efetivamente observados podem entrar no score.
 
-O estado central contém `AssetProfile` (inventário), observação normalizada,
-lease por `(porta, MAC)`, TTL e conflito. Não há `Kd`, HMAC ou identificador
-secreto na pipeline `colorless_agentless.p4`. O controlador expõe as intenções
-`upsert` e `delete` P4Runtime como trilha auditável antes de tocar no switch.
+O estado central separa persistência e runtime. O SQLite privado da
+controladora contém `FingerprintProfile` aprovado, `record_uuid` privado,
+política VLAN, conflitos ativos e histórico seletivo. A lease por
+`(porta, MAC)`, TTL e a fila de link-down são efêmeros no processo/controlador;
+elas não são restauradas automaticamente depois de reinício porque o estado do
+switch pode divergir. O restart deve reconciliar/remover regras antigas e
+manter `default drop` até uma observação nova, que reusa o perfil já aprovado
+sem novo pedido humano. `K_servidor` vem do cofre/ambiente do serviço e nunca é
+gravado no SQLite. Não há `Kd`, HMAC ou identificador secreto na pipeline
+`colorless_agentless.p4`; o tag HMAC é produzido somente no servidor. O
+controlador expõe as intenções `upsert` e `delete` P4Runtime como trilha
+auditável antes de tocar no switch.
 O smoke aceita a observação completa em JSON (`source_mac`,
 `dhcp_fingerprint`, `manufacturer`, `traffic_profile`) e recusa evidência
 externa parcial; esse contrato evita preencher sinais ausentes com o perfil
 esperado do inventário.
 
-**Colisão simultânea.** Ao resolver a mesma identidade de inventário em uma
-segunda porta enquanto existe lease ativa em outra, o controlador:
+**Colisão simultânea.** Ao resolver o mesmo `fingerprint_tag` em uma segunda
+porta enquanto existe lease ativa em outra, ou ao observar o mesmo MAC em duas
+portas, o controlador:
 
-1. remove todas as leases P4 do `asset_id` já ativo;
+1. remove as leases P4 ativas afetadas;
 2. deixa a nova porta sem regra permissiva, portanto sob `default drop`;
-3. cria `conflict_id` com `asset_id`, portas, MACs/digests, instante e estado
-   `blocked_pending_operator_review`;
-4. recusa nova lease até `resolve_conflict()` e coleta de uma nova observação.
+3. cria `conflict_id` com tags, portas, MACs/digests, instante monotônico e
+   UTC, além da conexão ativa mais antiga;
+4. grava um evento JSONL de alta severidade e recusa nova lease até
+   `resolve_conflict()` e coleta de uma nova observação.
+
+**Histórico mínimo de mobilidade.** `link_down` apenas mantém uma saída em
+memória. Quando o mesmo `fingerprint_tag` reaparece em outra porta dentro da
+janela configurável (24 h no testbed), o controlador grava `port_change` no
+SQLite com porta antiga/nova, MAC, horários de conexão/desconexão em `ns`
+monotônico e UTC e a conexão mais antiga. Conexões que nunca mudam de porta não
+são gravadas. Colisão e sua resolução entram no mesmo repositório; JSONL pode
+ser emitido como cópia para SIEM. Como C3-agentless não prova posse de segredo,
+esse evento é explicitamente marcado como inferência: pode representar
+mobilidade legítima ou clone sequencial com todos os sinais reproduzidos.
 
 Essa contenção reduz a janela de duas portas autorizadas em paralelo. Ela não
 impede clone sequencial: após link-down legítimo, uma cópia que reproduza todos
@@ -657,7 +686,7 @@ Os parâmetros exatos devem acompanhar a versão de BMv2 utilizada e ser congela
 Além do profile `real` de C3-v1, o repositório oferece o profile Docker
 `agentless`: `p4c-agentless -> bmv2-agentless ->
 agentless_p4runtime_controller.py -> agentless_packet_probe.py`. O primeiro
-controlador instala `C3AgentlessIngress.observed_asset_policy` e a sonda prova
+controlador instala `C3AgentlessIngress.observed_identity_policy` e a sonda prova
 encaminhamento do MAC autorizado, descarte do MAC desconhecido e descarte do
 mesmo MAC na porta errada. A contenção de múltiplas portas é validada pelo
 motor com estado e pela matriz, pois exige uma sequência de eventos e revisão
@@ -991,7 +1020,7 @@ Esses casos devem ser discutidos como limitações.
 | A9 | flood de identidades desconhecidas | manter disponibilidade |
 | A10 | revogação | bloquear dentro de janela medida |
 | B1 | fingerprint abaixo do limiar / desconhecido | não instalar lease; recomendar quarentena ou aplicar `default drop` |
-| B2 | mesmo `asset_id` resolvido em duas portas ativas | remover leases das duas portas, relatar conflito e aguardar revisão |
+| B2 | mesmo `fingerprint_tag` ou MAC resolvido em duas portas ativas | remover leases afetadas, relatar conflito, horários e conexão mais antiga; aguardar revisão |
 | B3 | clone sequencial após link-down | registrar falsa aceitação residual; não alegar resistência criptográfica |
 
 ## 10.3 Critério de segurança de C3-v1
@@ -1277,15 +1306,16 @@ testbed-colorless/
 19. Replay v1 é rejeitado nos casos definidos.
 20. Miss flood possui mitigação mínima antes da matriz principal.
 21. C3-agentless não instala lease para fingerprint desconhecido.
-22. C3-agentless remove leases e relata todas as portas quando o mesmo `asset_id` está simultaneamente ativo.
-23. O relatório marca clone sequencial agentless como falsa aceitação residual.
+22. C3-agentless remove leases e relata portas, MACs, horários e conexão mais antiga quando o mesmo `fingerprint_tag` ou MAC está simultaneamente ativo.
+23. C3-agentless persiste no SQLite somente eventos de mudança de porta, colisão e resolução; conexão normal não entra no histórico e JSONL é export opcional.
+24. O relatório marca clone sequencial agentless como falsa aceitação residual.
 
 ## 15.5 Estatística
 
-24. Piloto concluído antes da escolha do `n`.
-25. Ordem dos cenários randomizada por bloco.
-26. Script reproduz tabelas e figuras sem edição manual.
-27. Resultados brutos não são sobrescritos.
+25. Piloto concluído antes da escolha do `n`.
+26. Ordem dos cenários randomizada por bloco.
+27. Script reproduz tabelas e figuras sem edição manual.
+28. Resultados brutos não são sobrescritos.
 
 ---
 
