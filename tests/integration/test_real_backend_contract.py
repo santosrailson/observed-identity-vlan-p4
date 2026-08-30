@@ -7,8 +7,25 @@ from pathlib import Path
 
 from comparacao import stats
 from cenario3_colorless_tese.scripts.compile_bmv2 import PROGRAMS
-from cenario3_colorless_tese.scripts.agentless_p4runtime_controller import _classify, _load_observation_file, _mac_to_p4
-from cenario3_colorless_tese.scripts.agentless_packet_probe import _frame as agentless_frame
+from cenario3_colorless_tese.scripts.agentless_p4runtime_controller import (
+    _build_vlan_dataplane_plan,
+    _classify,
+    _load_observation_file,
+    _mac_to_p4,
+)
+from cenario3_colorless_tese.scripts.agentless_packet_probe import (
+    PACKET_AUXDATA,
+    SOL_PACKET,
+    TP_STATUS_VLAN_TPID_VALID,
+    TP_STATUS_VLAN_VALID,
+    TPACKET_AUXDATA,
+    CapturedFrame,
+    _auxiliary_vlan,
+    _frame as agentless_frame,
+    _frame_vlan_id,
+    _matches_expected_frame,
+    _tagged_frame as agentless_tagged_frame,
+)
 from cenario3_colorless_tese.scripts.packet_probe import _frame, _session_bytes
 from cenario3_colorless_tese.scripts.p4runtime_controller import _admit_session, _hex_value
 
@@ -42,6 +59,101 @@ class RealBackendContractTests(unittest.TestCase):
             len(agentless_frame(bytes.fromhex("020000000001"), bytes.fromhex("020000000002"), b"x")),
             15,
         )
+
+    def test_agentless_pipeline_enforces_full_access_trunk_vlan_contract(self) -> None:
+        source = (ROOT / "cenario3_colorless_tese/p4/colorless_agentless.p4").read_text(encoding="utf-8")
+        self.assertIn("table ingress_port_role", source)
+        self.assertIn("table vlan_allow", source)
+        self.assertIn("table l2_forward", source)
+        self.assertIn("table broadcast_flood", source)
+        self.assertIn("control C3AgentlessEgress", source)
+        self.assertIn("table egress_vlan_membership", source)
+        self.assertIn("meta.assigned_vlan : exact", source)
+        self.assertIn("standard_metadata.egress_port : exact", source)
+        self.assertIn("hdr.vlan.setValid()", source)
+        self.assertIn("hdr.vlan.setInvalid()", source)
+        self.assertIn("Endpoint access nunca escolhe sua própria VLAN", source)
+        self.assertIn("default_action = drop();", source)
+
+    def test_agentless_controller_builds_vlan_isolated_access_trunk_plan(self) -> None:
+        plan = _build_vlan_dataplane_plan(
+            ingress_port=1,
+            access_egress_port=2,
+            trunk_port=3,
+            source_mac="02:00:00:00:00:01",
+            access_destination_mac="02:00:00:00:02:02",
+            trunk_destination_mac="02:00:00:00:03:03",
+            isolated_vlan=20,
+            isolated_destination_mac="02:00:00:00:20:02",
+            allowed_vlans=(10, 20),
+            multicast_group=None,
+        )
+        self.assertEqual(plan["assigned_vlan"], 10)
+        self.assertEqual(plan["allowed_vlans"], [10, 20])
+        self.assertEqual(plan["access_ports"], [1, 2])
+        self.assertEqual(plan["trunk_port"], 3)
+        self.assertEqual(plan["broadcast_group"], {"group_id": 1010, "vlan": 10, "ingress_port": 1, "replicas": [2, 3]})
+        self.assertEqual(plan["tag_policy"]["ingress_access"], "drop_tagged_frames")
+        self.assertEqual(plan["tag_policy"]["egress_trunk"], "insert_or_preserve_8021q")
+        self.assertEqual(
+            plan["fdb"],
+            [
+                {"vlan": 10, "destination_mac": "0x020000000001", "egress_port": 1},
+                {"vlan": 10, "destination_mac": "0x020000000202", "egress_port": 2},
+                {"vlan": 10, "destination_mac": "0x020000000303", "egress_port": 3},
+                {"vlan": 20, "destination_mac": "0x020000002002", "egress_port": 3},
+            ],
+        )
+        operations = plan["table_operations"]
+        self.assertEqual(len(operations), 15)
+        identity = [entry for entry in operations if entry["table"].endswith("observed_identity_policy")]
+        self.assertEqual(len(identity), 1)
+        self.assertEqual(identity[0]["match"], {"standard_metadata.ingress_port": "1", "hdr.ethernet.src_addr": "0x020000000001"})
+        self.assertEqual(identity[0]["action_params"], {"vlan_id": "10"})
+        trunk_memberships = [
+            entry
+            for entry in operations
+            if entry["table"].endswith("egress_vlan_membership") and entry["action"].endswith("emit_trunk")
+        ]
+        self.assertEqual({entry["match"]["meta.assigned_vlan"] for entry in trunk_memberships}, {"10", "20"})
+        trunk_allow_list = [entry for entry in operations if entry["table"].endswith("vlan_allow")]
+        self.assertEqual({entry["match"]["standard_metadata.ingress_port"] for entry in trunk_allow_list}, {"3"})
+        with self.assertRaises(ValueError):
+            _build_vlan_dataplane_plan(
+                ingress_port=1,
+                access_egress_port=1,
+                trunk_port=3,
+                source_mac="02:00:00:00:00:01",
+                access_destination_mac="02:00:00:00:02:02",
+                trunk_destination_mac="02:00:00:00:03:03",
+                isolated_vlan=20,
+                isolated_destination_mac="02:00:00:00:20:02",
+                allowed_vlans=(10,),
+                multicast_group=None,
+            )
+
+    def test_agentless_probe_recognizes_inline_and_auxiliary_8021q_tags(self) -> None:
+        source = bytes.fromhex("020000000001")
+        destination = bytes.fromhex("020000000303")
+        untagged = agentless_frame(source, destination, b"probe")
+        tagged = agentless_tagged_frame(source, destination, b"probe", 10)
+        self.assertIsNone(_frame_vlan_id(untagged))
+        self.assertEqual(_frame_vlan_id(tagged), 10)
+        self.assertTrue(_matches_expected_frame(CapturedFrame(untagged), b"probe", None))
+        self.assertTrue(_matches_expected_frame(CapturedFrame(tagged), b"probe", 10))
+        auxiliary = TPACKET_AUXDATA.pack(
+            TP_STATUS_VLAN_VALID | TP_STATUS_VLAN_TPID_VALID,
+            len(untagged),
+            len(untagged),
+            0,
+            0,
+            10,
+            0x8100,
+        )
+        vlan_id, vlan_tpid = _auxiliary_vlan([(SOL_PACKET, PACKET_AUXDATA, auxiliary)])
+        self.assertEqual((vlan_id, vlan_tpid), (10, 0x8100))
+        self.assertTrue(_matches_expected_frame(CapturedFrame(untagged, vlan_id, vlan_tpid), b"probe", 10))
+        self.assertFalse(_matches_expected_frame(CapturedFrame(untagged, vlan_id, vlan_tpid), b"probe", None))
 
     def test_agentless_controller_classifies_server_side_and_emits_p4_intent(self) -> None:
         observation, decision, elapsed_ns = _classify(
@@ -134,6 +246,7 @@ class RealBackendContractTests(unittest.TestCase):
         self.assertIn("--grpc-server-addr 0.0.0.0:9559", switch)
         self.assertIn("-i 1@p4s1", switch)
         self.assertIn("-i 2@p4s2", switch)
+        self.assertIn("-i 3@p4s3", switch)
 
     def test_identity_wire_shape_is_32_plus_128_bits(self) -> None:
         session = _session_bytes("0x0123456789abcdef0123456789abcdef")

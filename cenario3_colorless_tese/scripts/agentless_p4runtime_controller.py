@@ -9,8 +9,10 @@ o switch recebe somente ``(ingress_port, source_mac)``. Com ``--inventory-db``,
 perfis aprovados, conflitos e histórico seletivo ficam no SQLite privado da
 controladora; ``K_servidor`` continua fora do banco.
 
-Este é um smoke backend de decisão positiva. A contenção de duplicidade fica
-no ``AgentlessIdentityEngine`` e é exercitada na matriz E15 e no demo script,
+Além da decisão positiva, este smoke instala a malha VLAN 802.1Q completa:
+roles access/trunk, allow-list, FDB isolada por VLAN, grupo multicast e
+membership de egress. A contenção de duplicidade fica no
+``AgentlessIdentityEngine`` e é exercitada na matriz E15 e no demo script,
 pois depende de manter estado de múltiplos eventos de porta.
 """
 
@@ -23,8 +25,10 @@ import os
 import socket
 import sys
 import time
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterable, Mapping
 
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
@@ -44,9 +48,39 @@ from common.schema import sha256_file
 from common.simulators import provision_devices
 
 
-TABLE_NAME = "C3AgentlessIngress.observed_identity_policy"
-ACTION_NAME = "C3AgentlessIngress.forward"
+IDENTITY_TABLE = "C3AgentlessIngress.observed_identity_policy"
+IDENTITY_ACTION = "C3AgentlessIngress.authorize_access_vlan"
+PORT_ROLE_TABLE = "C3AgentlessIngress.ingress_port_role"
+VLAN_ALLOW_TABLE = "C3AgentlessIngress.vlan_allow"
+L2_FORWARD_TABLE = "C3AgentlessIngress.l2_forward"
+BROADCAST_FLOOD_TABLE = "C3AgentlessIngress.broadcast_flood"
+EGRESS_MEMBERSHIP_TABLE = "C3AgentlessEgress.egress_vlan_membership"
+TABLE_NAME = IDENTITY_TABLE
+ACTION_NAME = IDENTITY_ACTION
 OBSERVATION_FIELDS = ("source_mac", "dhcp_fingerprint", "manufacturer", "traffic_profile")
+MIN_VLAN_ID = 1
+MAX_VLAN_ID = 4094
+DEFAULT_BROADCAST_GROUP_BASE = 1000
+
+
+@dataclass(frozen=True)
+class TableOperation:
+    """Operação declarativa, sem depender do cliente P4Runtime concreto."""
+
+    table: str
+    action: str
+    match: Mapping[str, str]
+    action_params: Mapping[str, str]
+    purpose: str
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "table": self.table,
+            "action": self.action,
+            "match": dict(self.match),
+            "action_params": dict(self.action_params),
+            "purpose": self.purpose,
+        }
 
 
 def _wait_tcp(address: str, timeout_s: float) -> None:
@@ -72,6 +106,238 @@ def _mac_to_p4(value: str) -> str:
     if len(compact) != 12 or any(char not in "0123456789abcdef" for char in compact):
         raise ValueError(f"MAC inválido: {value}")
     return "0x" + compact
+
+
+def _validate_port(value: int, *, field: str) -> int:
+    if not 0 < value < 511:
+        raise ValueError(f"{field} deve estar entre 1 e 510")
+    return value
+
+
+def _validate_vlan(value: int, *, field: str) -> int:
+    if not MIN_VLAN_ID <= value <= MAX_VLAN_ID:
+        raise ValueError(f"{field} deve estar entre {MIN_VLAN_ID} e {MAX_VLAN_ID}")
+    return value
+
+
+def _table_operation(
+    table: str,
+    action: str,
+    match: Mapping[str, str],
+    action_params: Mapping[str, str],
+    purpose: str,
+) -> TableOperation:
+    return TableOperation(
+        table=table,
+        action=action,
+        match=dict(match),
+        action_params=dict(action_params),
+        purpose=purpose,
+    )
+
+
+def _build_vlan_dataplane_plan(
+    *,
+    ingress_port: int,
+    access_egress_port: int,
+    trunk_port: int,
+    source_mac: str,
+    access_destination_mac: str,
+    trunk_destination_mac: str,
+    isolated_vlan: int,
+    isolated_destination_mac: str,
+    allowed_vlans: Iterable[int],
+    multicast_group: int | None,
+) -> dict[str, object]:
+    """Monta a política VLAN P4 sem abrir uma conexão gRPC.
+
+    A separação deixa a decisão auditável e testável: a identidade fornece
+    somente ``source_mac`` e ``assigned_vlan``; esta função traduz a política
+    de rede para tabelas P4 e valida que access/trunk não compartilhem porta.
+    """
+
+    ingress_port = _validate_port(ingress_port, field="ingress-port")
+    access_egress_port = _validate_port(access_egress_port, field="egress-port")
+    trunk_port = _validate_port(trunk_port, field="trunk-port")
+    if len({ingress_port, access_egress_port, trunk_port}) != 3:
+        raise ValueError("ingress-port, egress-port e trunk-port devem ser distintos")
+
+    source_mac_p4 = _mac_to_p4(source_mac)
+    access_destination_p4 = _mac_to_p4(access_destination_mac)
+    trunk_destination_p4 = _mac_to_p4(trunk_destination_mac)
+    isolated_destination_p4 = _mac_to_p4(isolated_destination_mac)
+    # ``allowed_vlans`` pode ser um gerador; materialize uma única vez.
+    supplied_vlans = tuple(int(value) for value in allowed_vlans)
+    if not supplied_vlans:
+        raise ValueError("ao menos a VLAN atribuída deve ser permitida")
+    # A primeira VLAN é a atribuída pelo perfil; as seguintes são permitidas
+    # apenas no trunk para demonstrar isolamento entre segmentos.
+    assigned_vlan = _validate_vlan(supplied_vlans[0], field="VLAN atribuída")
+    isolated_vlan = _validate_vlan(isolated_vlan, field="isolation-vlan")
+    permitted_vlans = tuple(sorted({_validate_vlan(value, field="allowed-vlan") for value in supplied_vlans} | {isolated_vlan}))
+
+    if multicast_group is None:
+        multicast_group = DEFAULT_BROADCAST_GROUP_BASE + assigned_vlan
+    if not 1 <= multicast_group <= 65_535:
+        raise ValueError("multicast-group deve estar entre 1 e 65535")
+
+    operations: list[TableOperation] = [
+        _table_operation(
+            PORT_ROLE_TABLE,
+            "C3AgentlessIngress.access_port",
+            {"standard_metadata.ingress_port": str(ingress_port)},
+            {},
+            "porta access do endpoint com lease agentless",
+        ),
+        _table_operation(
+            PORT_ROLE_TABLE,
+            "C3AgentlessIngress.access_port",
+            {"standard_metadata.ingress_port": str(access_egress_port)},
+            {},
+            "porta access do destino local",
+        ),
+        _table_operation(
+            PORT_ROLE_TABLE,
+            "C3AgentlessIngress.trunk_port",
+            {"standard_metadata.ingress_port": str(trunk_port)},
+            {},
+            "trunk 802.1Q sem VLAN nativa",
+        ),
+    ]
+    operations.extend(
+        _table_operation(
+            VLAN_ALLOW_TABLE,
+            "C3AgentlessIngress.permit_vlan",
+            {
+                "standard_metadata.ingress_port": str(trunk_port),
+                "meta.assigned_vlan": str(vlan_id),
+            },
+            {},
+            "VLAN permitida no trunk configurado",
+        )
+        for vlan_id in permitted_vlans
+    )
+    operations.extend(
+        (
+            _table_operation(
+                L2_FORWARD_TABLE,
+                "C3AgentlessIngress.forward",
+                {"meta.assigned_vlan": str(assigned_vlan), "hdr.ethernet.dst_addr": source_mac_p4},
+                {"egress_port": str(ingress_port)},
+                "FDB do endpoint aprovado",
+            ),
+            _table_operation(
+                L2_FORWARD_TABLE,
+                "C3AgentlessIngress.forward",
+                {"meta.assigned_vlan": str(assigned_vlan), "hdr.ethernet.dst_addr": access_destination_p4},
+                {"egress_port": str(access_egress_port)},
+                "FDB do destino access na mesma VLAN",
+            ),
+            _table_operation(
+                L2_FORWARD_TABLE,
+                "C3AgentlessIngress.forward",
+                {"meta.assigned_vlan": str(assigned_vlan), "hdr.ethernet.dst_addr": trunk_destination_p4},
+                {"egress_port": str(trunk_port)},
+                "FDB de teste para egress trunk tagueado",
+            ),
+            _table_operation(
+                L2_FORWARD_TABLE,
+                "C3AgentlessIngress.forward",
+                {"meta.assigned_vlan": str(isolated_vlan), "hdr.ethernet.dst_addr": isolated_destination_p4},
+                {"egress_port": str(trunk_port)},
+                "FDB de outra VLAN, inacessível a partir da VLAN atribuída",
+            ),
+            _table_operation(
+                BROADCAST_FLOOD_TABLE,
+                "C3AgentlessIngress.flood_vlan",
+                {
+                    "meta.assigned_vlan": str(assigned_vlan),
+                    "standard_metadata.ingress_port": str(ingress_port),
+                },
+                {"multicast_group": str(multicast_group)},
+                "ARP/broadcast limitado à VLAN e sem hairpin",
+            ),
+        )
+    )
+    for port, vlan_id, action, purpose in (
+        (ingress_port, assigned_vlan, "C3AgentlessEgress.emit_access", "entrega untagged ao endpoint"),
+        (access_egress_port, assigned_vlan, "C3AgentlessEgress.emit_access", "entrega untagged ao destino access"),
+    ):
+        operations.append(
+            _table_operation(
+                EGRESS_MEMBERSHIP_TABLE,
+                action,
+                {"standard_metadata.egress_port": str(port), "meta.assigned_vlan": str(vlan_id)},
+                {},
+                purpose,
+            )
+        )
+    for vlan_id in permitted_vlans:
+        operations.append(
+            _table_operation(
+                EGRESS_MEMBERSHIP_TABLE,
+                "C3AgentlessEgress.emit_trunk",
+                {"standard_metadata.egress_port": str(trunk_port), "meta.assigned_vlan": str(vlan_id)},
+                {},
+                "entrega 802.1Q no trunk permitido",
+            )
+        )
+    # A lease entra por último: até toda a topologia estar pronta, o switch
+    # continua em default drop.
+    operations.append(
+        _table_operation(
+            IDENTITY_TABLE,
+            IDENTITY_ACTION,
+            {
+                "standard_metadata.ingress_port": str(ingress_port),
+                "hdr.ethernet.src_addr": source_mac_p4,
+            },
+            {"vlan_id": str(assigned_vlan)},
+            "lease de identidade aprovada",
+        )
+    )
+    return {
+        "assigned_vlan": assigned_vlan,
+        "allowed_vlans": list(permitted_vlans),
+        "access_ports": [ingress_port, access_egress_port],
+        "trunk_port": trunk_port,
+        "identity_match": {"ingress_port": ingress_port, "source_mac": source_mac_p4},
+        "fdb": [
+            {"vlan": assigned_vlan, "destination_mac": source_mac_p4, "egress_port": ingress_port},
+            {"vlan": assigned_vlan, "destination_mac": access_destination_p4, "egress_port": access_egress_port},
+            {"vlan": assigned_vlan, "destination_mac": trunk_destination_p4, "egress_port": trunk_port},
+            {"vlan": isolated_vlan, "destination_mac": isolated_destination_p4, "egress_port": trunk_port},
+        ],
+        "probe_destinations": {
+            "access": access_destination_p4,
+            "trunk": trunk_destination_p4,
+            "cross_vlan": isolated_destination_p4,
+        },
+        "broadcast_group": {
+            "group_id": multicast_group,
+            "vlan": assigned_vlan,
+            "ingress_port": ingress_port,
+            "replicas": [access_egress_port, trunk_port],
+        },
+        "tag_policy": {
+            "ingress_access": "drop_tagged_frames",
+            "ingress_trunk": "require_8021q_and_vlan_allow_list",
+            "egress_access": "strip_8021q",
+            "egress_trunk": "insert_or_preserve_8021q",
+            "unknown_unicast": "drop",
+        },
+        "table_operations": [operation.as_dict() for operation in operations],
+        "_operations": operations,
+    }
+
+
+def _insert_table_operation(shell: object, operation: TableOperation) -> None:
+    entry = shell.TableEntry(operation.table)(action=operation.action)
+    for field, value in operation.match.items():
+        entry.match[field] = value
+    for field, value in operation.action_params.items():
+        entry.action[field] = value
+    entry.insert()
 
 
 def _percentile(values: list[int], quantile: float) -> float | None:
@@ -169,11 +435,24 @@ def _classify(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Instala uma lease C3-agentless via P4Runtime")
+    parser = argparse.ArgumentParser(description="Instala uma lease C3-agentless e uma malha VLAN 802.1Q via P4Runtime")
     parser.add_argument("--grpc-addr", default=os.environ.get("P4RUNTIME_ADDR", "127.0.0.1:9559"))
     parser.add_argument("--device-id", type=int, default=0, help="device-id P4Runtime do switch")
-    parser.add_argument("--ingress-port", type=int, default=1)
-    parser.add_argument("--egress-port", type=int, default=2)
+    parser.add_argument("--ingress-port", type=int, default=1, help="porta access onde a identidade foi observada")
+    parser.add_argument("--egress-port", type=int, default=2, help="porta access do destino local na mesma VLAN")
+    parser.add_argument("--trunk-port", type=int, default=3, help="porta 802.1Q usada para validar inserção/preservação de tag")
+    parser.add_argument("--access-destination-mac", default="02:00:00:00:02:02", help="MAC FDB do destino access")
+    parser.add_argument("--trunk-destination-mac", default="02:00:00:00:03:03", help="MAC FDB do destino alcançado pelo trunk")
+    parser.add_argument("--isolation-vlan", type=int, default=20, help="VLAN adicional usada para provar isolamento do FDB")
+    parser.add_argument("--isolation-destination-mac", default="02:00:00:00:20:02", help="MAC conhecido somente na isolation-vlan")
+    parser.add_argument(
+        "--allow-vlan",
+        type=int,
+        action="append",
+        default=[],
+        help="VLAN adicional permitida no trunk; pode ser repetida",
+    )
+    parser.add_argument("--multicast-group", type=int, help="grupo PRE para ARP/broadcast; padrão deriva da VLAN atribuída")
     parser.add_argument(
         "--lab-profile",
         dest="lab_profile",
@@ -223,9 +502,6 @@ def main(argv: list[str] | None = None) -> int:
     if not args.p4info.exists() or not args.device_config.exists():
         print("[erro] P4Info/JSON agentless ausente; execute compile_bmv2.py primeiro", file=sys.stderr)
         return 2
-    if not 0 < args.ingress_port < 511 or not 0 < args.egress_port < 511:
-        print("[erro] portas devem estar entre 1 e 510", file=sys.stderr)
-        return 2
     if args.repetitions != 1:
         print("[erro] o smoke agentless aceita exatamente uma lease por execução", file=sys.stderr)
         return 2
@@ -261,9 +537,20 @@ def main(argv: list[str] | None = None) -> int:
         source_mac = str(getattr(observation, "source_mac"))
         profile_vlan = int(decision["assigned_vlan"])
         vlan_id = profile_vlan if args.vlan_id is None else args.vlan_id
-        if not 0 <= vlan_id < 4096:
-            raise ValueError("VLAN fora de bitwidth 12")
-        mac_match = _mac_to_p4(source_mac)
+        vlan_programming = _build_vlan_dataplane_plan(
+            ingress_port=args.ingress_port,
+            access_egress_port=args.egress_port,
+            trunk_port=args.trunk_port,
+            source_mac=source_mac,
+            access_destination_mac=args.access_destination_mac,
+            trunk_destination_mac=args.trunk_destination_mac,
+            isolated_vlan=args.isolation_vlan,
+            isolated_destination_mac=args.isolation_destination_mac,
+            allowed_vlans=(vlan_id, *args.allow_vlan),
+            multicast_group=args.multicast_group,
+        )
+        vlan_id = int(vlan_programming["assigned_vlan"])
+        mac_match = str(vlan_programming["identity_match"]["source_mac"])
     except (AgentlessStoreError, KeyError, RuntimeError, ValueError) as exc:
         print(f"[erro] classificação agentless falhou: {exc}", file=sys.stderr)
         return 1
@@ -284,7 +571,15 @@ def main(argv: list[str] | None = None) -> int:
     installed_ns: int | None = None
     read_ns: int | None = None
     install_latencies_ns: list[int] = []
-    read_evidence: list[str] = []
+    read_evidence: dict[str, list[str]] = {}
+    table_operations = vlan_programming.get("_operations", [])
+    if not isinstance(table_operations, list) or not all(isinstance(item, TableOperation) for item in table_operations):
+        print("[erro] plano VLAN interno inválido", file=sys.stderr)
+        return 1
+    broadcast_group = vlan_programming.get("broadcast_group", {})
+    if not isinstance(broadcast_group, dict):
+        print("[erro] grupo multicast VLAN inválido", file=sys.stderr)
+        return 1
     try:
         try:
             sh.setup(
@@ -297,17 +592,27 @@ def main(argv: list[str] | None = None) -> int:
         except SystemExit as exc:
             raise RuntimeError("p4runtime-shell falhou ao carregar o pipeline agentless") from exc
         configured_ns = time.monotonic_ns()
-        entry = sh.TableEntry(TABLE_NAME)(action=ACTION_NAME)
-        entry.match["standard_metadata.ingress_port"] = str(args.ingress_port)
-        entry.match["hdr.ethernet.src_addr"] = mac_match
-        entry.action["egress_port"] = str(args.egress_port)
-        entry.action["vlan_id"] = str(vlan_id)
+
+        multicast_entry = sh.MulticastGroupEntry(int(broadcast_group["group_id"]))
+        replicas = broadcast_group.get("replicas", [])
+        if not isinstance(replicas, list) or not replicas:
+            raise RuntimeError("grupo multicast VLAN não possui réplicas")
+        for instance, port in enumerate(replicas, start=1):
+            multicast_entry.add(int(port), instance)
         insert_started_ns = time.monotonic_ns()
-        entry.insert()
+        multicast_entry.insert()
         install_latencies_ns.append(time.monotonic_ns() - insert_started_ns)
+
+        for operation in table_operations:
+            insert_started_ns = time.monotonic_ns()
+            _insert_table_operation(sh, operation)
+            install_latencies_ns.append(time.monotonic_ns() - insert_started_ns)
         installed_ns = time.monotonic_ns()
-        wildcard = sh.TableEntry(TABLE_NAME)
-        read_evidence = [str(item.msg()) for item in wildcard.read()]
+        for table_name in dict.fromkeys(operation.table for operation in table_operations):
+            wildcard = sh.TableEntry(table_name)
+            read_evidence[table_name] = [str(item.msg()) for item in wildcard.read()]
+        multicast_wildcard = sh.MulticastGroupEntry()
+        read_evidence["multicast_groups"] = [str(item.msg()) for item in multicast_wildcard.read()]
         read_ns = time.monotonic_ns()
     except Exception as exc:
         print(f"[erro] operação P4Runtime agentless falhou: {exc}", file=sys.stderr)
@@ -318,6 +623,9 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:
             pass
 
+    vlan_dataplane = {key: value for key, value in vlan_programming.items() if key != "_operations"}
+    table_entries_read = sum(len(entries) for table, entries in read_evidence.items() if table != "multicast_groups")
+    read_evidence_text = json.dumps(read_evidence, ensure_ascii=False, sort_keys=True)
     result = {
         "schema_version": "1.2",
         "run_id": f"real-bmv2-{os.environ.get('REAL_RUN_ID', 'manual')}-agentless-controller",
@@ -348,7 +656,14 @@ def main(argv: list[str] | None = None) -> int:
             "standard_metadata.ingress_port": args.ingress_port,
             "hdr.ethernet.src_addr": mac_match,
         },
-        "action_params": {"egress_port": args.egress_port, "vlan_id": vlan_id},
+        "action_params": {"vlan_id": vlan_id},
+        "vlan_dataplane": vlan_dataplane,
+        "p4runtime_operations": [
+            "SetForwardingPipelineConfig",
+            "Write INSERT multicast VLAN",
+            f"Write INSERT {len(table_operations)} entradas de tabela",
+            "Read tabelas e grupo multicast",
+        ],
         "p4info": str(args.p4info),
         "device_config": str(args.device_config),
         "p4info_sha256": sha256_file(args.p4info),
@@ -359,8 +674,10 @@ def main(argv: list[str] | None = None) -> int:
         "t_insert_to_read_ns": (read_ns - installed_ns) if read_ns and installed_ns else None,
         "insert_latencies": _summary_ms(install_latencies_ns),
         "t_p4runtime_install_ns": round(_percentile(install_latencies_ns, 0.50)) if install_latencies_ns else None,
-        "table_entries_read": len(read_evidence),
-        "table_read_evidence_sha256": hashlib.sha256("\n".join(read_evidence).encode("utf-8")).hexdigest(),
+        "table_entries_requested": len(table_operations),
+        "table_entries_read": table_entries_read,
+        "multicast_groups_read": len(read_evidence.get("multicast_groups", [])),
+        "table_read_evidence_sha256": hashlib.sha256(read_evidence_text.encode("utf-8")).hexdigest(),
         "secrets_in_data_plane": False,
     }
     _write_output(result, args.output)

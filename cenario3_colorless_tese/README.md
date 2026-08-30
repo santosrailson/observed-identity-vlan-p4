@@ -9,7 +9,8 @@ segurança:
   link-down e enforcement em `(ingress_port, device_id, session_id)`;
 - `C3-agentless`: modo zero-touch para equipamentos sem agente, segredo ou
   armazenamento local. A controladora correlaciona sinais observados e instala
-  uma lease P4 em `(ingress_port, source_mac)`.
+  uma lease P4 em `(ingress_port, source_mac)`, que atribui VLAN, comuta L2
+  por VLAN e aplica access/trunk 802.1Q no próprio plano de dados.
 
 ![Arquitetura prática do C3: modo agentless e referência criptográfica](figuras/arquitetura.png)
 
@@ -104,16 +105,48 @@ evidência ausente a partir de um perfil esperado.
 Os sinais não geram o tag diretamente; eles selecionam o registro privado que
 já possui aquele tag. Depois da classificação, o P4 não recebe o fingerprint
 nem o `fingerprint_tag`. Ele
-aplica somente:
+recebe somente a decisão de VLAN e aplica:
 
 ```text
-(ingress_port, ethernet.src_addr) -> forward(egress_port, vlan_id)
+(ingress_port, ethernet.src_addr) -> VLAN atribuída
+(VLAN, ethernet.dst_addr) -> porta de saída
+(porta de saída, VLAN) -> access sem tag | trunk 802.1Q
 default_action -> drop
 ```
 
 O arquivo [`p4/colorless_agentless.p4`](p4/colorless_agentless.p4) registra esse
 contrato. Portanto, C3-agentless melhora compatibilidade e disponibilidade, mas
 não substitui C3-v1 quando for necessário provar posse de uma credencial.
+
+## VLAN 802.1Q no plano de dados agentless
+
+O C3-agentless implementa a segmentação VLAN completa no BMv2, sem colocar um
+identificador de identidade no quadro. A controladora mantém o inventário e
+traduz uma decisão aprovada em cinco políticas P4Runtime:
+
+| Política no P4 | Função demonstrada |
+| --- | --- |
+| `ingress_port_role` | declara `p1`/`p2` como access e `p3` como trunk; não há VLAN nativa implícita |
+| `observed_identity_policy` | associa somente `(porta de entrada, MAC de origem)` à VLAN aprovada |
+| `vlan_allow` | aceita em cada porta trunk apenas VLANs explicitamente permitidas |
+| `l2_forward` e `broadcast_flood` | isolam unicast conhecido e ARP/broadcast pela chave VLAN; unicast desconhecido falha fechado |
+| `egress_vlan_membership` | remove 802.1Q para access e insere/preserva a tag no trunk, inclusive nas réplicas multicast |
+
+No smoke padrão, `p1` é o endpoint agentless, `p2` é um destino local access
+na VLAN 10 e `p3` representa um uplink trunk. Um quadro Ethernet comum vindo
+de `p1` só recebe a VLAN 10 depois da lease; em `p2` ele sai sem tag e em `p3`
+sai com `0x8100`/VID 10. Quadros tagueados que entram em uma porta access são
+descartados, assim como trunk sem tag, VLAN não permitida, MAC de origem sem
+lease, destino de outra VLAN e unicast desconhecido. Essa política reduz o
+risco de VLAN hopping no escopo do laboratório; o trunk continua sendo uma
+porta de infraestrutura confiável e, em produção, deve usar allow-list,
+controle de acesso e gerência P4Runtime autenticada.
+
+O FDB do smoke é estático e instalado pela controladora para tornar a evidência
+repetível; ele não implementa aprendizado MAC. Broadcast/ARP usa um grupo PRE
+por `(VLAN, porta de ingresso)` e não retorna para a porta de origem. O
+comportamento é intencionalmente mais restritivo que um switch de campus:
+unicast desconhecido é `drop` em vez de flood.
 
 ## Mobilidade e colisão de identidade
 
@@ -223,19 +256,39 @@ python3 scripts/agentless_p4runtime_controller.py \
   --observed-mac 02:00:00:00:30:01 \
   --dhcp-fingerprint '1,3,6,15,31,33,43,44' \
   --manufacturer office-printer --traffic-profile periodic-printing \
-  --ingress-port 3 --egress-port 2
+  --ingress-port 1 --egress-port 2 --trunk-port 3 \
+  --allow-vlan 20
 
 # Compilação de todos os cinco fontes P4
 docker compose --profile real -f docker-compose.yml run --rm p4c-v1 \
   python3 scripts/compile_bmv2.py --all
 ```
 
-O smoke C3-agentless validado neste ambiente instalou e releu uma lease,
-encaminhou 30/30 quadros Ethernet autorizados e obteve zero encaminhamentos
-para MAC desconhecido e para o MAC autorizado na porta errada. A mediana/P95
-de forwarding foi 1,205/1,477 ms; a inserção P4Runtime única foi 7,599 ms.
-Esses valores são evidência funcional BMv2, não comparação de desempenho com
-C3-v1, C2 ou ASIC.
+O smoke C3-agentless instala e relê a lease, os papéis de porta, a allow-list,
+o FDB VLAN e o grupo multicast. A sonda verifica 30 vezes: access sem tag,
+trunk com VID 802.1Q, broadcast para as duas saídas corretas, além de zero
+aceitações para MAC desconhecido, MAC na porta errada, tag injetada em access e
+destino conhecido somente em outra VLAN. A captura considera tanto a tag no
+quadro quanto `PACKET_AUXDATA`, pois algumas interfaces Linux normalizam a
+VLAN em metadados auxiliares. Os valores de latência são evidência funcional
+do BMv2, não comparação de desempenho com C3-v1, C2 ou ASIC.
+
+Resultado de referência da execução de 2026-08-30 (`vlan-final-v2`):
+
+| Verificação real BMv2/P4Runtime | Resultado |
+| --- | ---: |
+| Entradas VLAN lidas após `Write` | 15 / 15 + 1 grupo multicast |
+| `p1` access → `p2` access sem tag | 30 / 30 |
+| `p1` access → `p3` trunk com VLAN 10 | 30 / 30 |
+| `p3` trunk VLAN 10 → `p2` access sem tag | 30 / 30 |
+| Broadcast para `p2` access e `p3` trunk | 30 / 30 em cada |
+| Aceitação indevida nos cinco bloqueios | 0 / 30 em cada |
+| P50/P95 access · trunk · trunk→access | 1,268/1,907 · 1,257/1,513 · 1,297/1,924 ms |
+
+Os cinco bloqueios são: MAC sem lease, MAC autorizado na porta errada, tag
+injetada em access, lookup de FDB em outra VLAN e VLAN 4094 não permitida no
+trunk. Os JSONs dessa execução permanecem em `../results/real_bmv2/`, que é
+intencionalmente ignorado pelo Git para não versionar amostras de medição.
 
 Os JSONs auditáveis ficam em `../results/real_bmv2/`; eles registram hash dos
 artefatos P4, leitura de tabela, `endpoint_credentials_required=false`,
@@ -245,6 +298,11 @@ movimento/colisão, sem registrar conexões normais; `--history-log` continua
 como export JSONL opcional. A contenção de duas portas é exercitada pela matriz
 E15 e pelos demos, porque requer estado de múltiplos eventos e revisão de
 operador, não apenas um pacote isolado.
+
+O profile de laboratório usa gRPC local dentro da rede Docker. Uma implantação
+operacional deve proteger o canal P4Runtime com TLS mútuo, RBAC/election ID e
+segregação da rede de gerência; as decisões de inventário e as allow-lists de
+trunk não devem ser expostas a endpoints.
 
 ## `Kd` existe somente em C3-v1
 

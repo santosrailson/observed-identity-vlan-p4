@@ -15,7 +15,7 @@ dos diretórios e dos arquivos P4 são mantidos para preservar a reprodução.
 | C2 | PEAP, EAP-TLS full, EAP-TLS resumed, MAB e clone de MAC |
 | C3-v0 | Ablação do token HMAC/epoch, incluindo replay aceito |
 | C3-v1 | Challenge-response HMAC, sessão `(porta, device_id, session_id)`, fast path e replay bloqueado |
-| C3-agentless | Classificação central por MAC, DHCP, fabricante e tráfego; inventário SQLite privado, aprovação única, lease P4 `(porta, MAC)`, quarentena e contenção de duplicidade |
+| C3-agentless | Classificação central por MAC, DHCP, fabricante e tráfego; inventário SQLite privado, aprovação única, lease P4 `(porta, MAC)`, VLAN 802.1Q access/trunk, quarentena e contenção de duplicidade |
 
 ## As três arquiteturas na prática
 
@@ -65,6 +65,15 @@ prova criptográfica de posse.
 `C3-v1` permanece a referência segura: o endpoint ou `identity-adapter` possui
 `Kd`, prova posse por HMAC e o P4 aplica a sessão por
 `(ingress_port, device_id, session_id)`.
+
+**VLAN completa no C3-agentless.** Após a classificação, `p1` (endpoint) e
+`p2` (destino local) são portas access; `p3` é um trunk 802.1Q sem VLAN nativa.
+O P4 atribui a VLAN pela lease `(porta, MAC)`, encaminha unicast por
+`(VLAN, MAC_destino)`, restringe o trunk por allow-list e aplica a apresentação
+no egress: remove a tag para access e insere/preserva `0x8100` para trunk.
+ARP/broadcast é replicado apenas às portas daquela VLAN e unicast desconhecido
+falha fechado. A sonda real também prova que tag inserida em access, MAC sem
+lease, porta errada e destino de outra VLAN são descartados.
 
 **Referências de arquitetura e precedentes.** As fontes abaixo sustentam os
 elementos de portas colorless, autenticação leve e enforcement em plano de
@@ -342,7 +351,8 @@ de ameaça.
 Os artefatos P4 históricos de cada cenário permanecem disponíveis para
 inspeção e testes. Há dois profiles Docker independentes: `real` para C3-v1 e
 `agentless` para a variante zero-touch. Ambos usam `p4c`,
-`simple_switch_grpc`, P4Runtime e duas veths:
+`simple_switch_grpc` e P4Runtime; o C3-v1 usa duas veths e o C3-agentless usa
+três (access, access e trunk):
 
 ```bash
 # Compila C3-v1, sobe simple_switch_grpc e instala C3Ingress.session_policy via P4Runtime.
@@ -350,8 +360,8 @@ inspeção e testes. Há dois profiles Docker independentes: `real` para C3-v1 e
 # da sessão à porta de ingresso.
 bash cenario3_colorless_tese/scripts/run_real_bmv2.sh
 
-# Compila C3-agentless, instala observed_identity_policy e envia Ethernet comum.
-# A sonda verifica MAC autorizado, MAC desconhecido e a porta de ingresso errada.
+# Compila C3-agentless, instala papel de porta, lease, FDB e membership VLAN.
+# A sonda verifica access sem tag, trunk 802.1Q, broadcast e todos os drops.
 bash cenario3_colorless_tese/scripts/run_real_agentless_bmv2.sh
 
 # Verifica compilabilidade dos cinco fontes P4 no container p4c.
@@ -374,20 +384,23 @@ de leitura da tabela. A execução C3-v1 registrada em 2026-08-29 apresentou:
 | Latência dataplane p50 / p95 | 0,959 / 1,581 ms |
 | Instalação P4Runtime p50 / p95 | 0,280 / 0,645 ms |
 
-A execução C3-agentless registrada nesta máquina validou o contrato sem
-identidade no fio:
+A execução C3-agentless de VLAN registrada em 2026-08-30 validou o contrato
+sem identidade no fio:
 
 | Evidência C3-agentless | Resultado |
 | --- | ---: |
-| Lease instalada / lida de volta | 1 / 1 |
-| Ethernet comum autorizado | 30 / 30 (100%) |
-| Falsa aceitação: MAC desconhecido | 0 / 30 |
-| Falsa aceitação: MAC autorizado na porta errada | 0 / 30 |
-| Latência dataplane p50 / p95 | 1,205 / 1,477 ms |
-| Instalação P4Runtime | 7,599 ms (n=1) |
+| Entradas de política VLAN instaladas / lidas | 15 / 15 + 1 grupo multicast |
+| `p1` access → `p2` access, sem tag | 30 / 30 (100%) |
+| `p1` access → `p3` trunk, 802.1Q VLAN 10 | 30 / 30 (100%) |
+| `p3` trunk VLAN 10 → `p2` access, tag removida | 30 / 30 (100%) |
+| Broadcast VLAN 10 para access + trunk | 30 / 30 em cada saída |
+| Falsa aceitação: MAC desconhecido, porta errada, tag em access, outra VLAN e VLAN trunk não permitida | 0 / 30 em cada caso |
+| Latência p50 / p95: access, trunk e trunk→access | 1,268 / 1,907 · 1,257 / 1,513 · 1,297 / 1,924 ms |
+| Write P4Runtime p50 | 0,388 ms (16 operações) |
 
-O smoke usa `kd_source=ephemeral_lab_only` por padrão; para uma identidade
-provisionada, passe o arquivo de segredos ao controlador **somente no C3-v1**.
+No C3-v1, o smoke usa `kd_source=ephemeral_lab_only` por padrão; para uma
+identidade provisionada, passe o arquivo de segredos ao controlador **somente
+no C3-v1**.
 O C3-agentless não gera nem recebe `Kd`; ele usa sinais do inventário do
 servidor e deixa explícitos no JSON `endpoint_credentials_required=false` e
 `fingerprint_tag_server_side`. O SQLite persiste eventos de mudança de porta,
@@ -406,3 +419,99 @@ Os detalhes específicos continuam nos READMEs de
 [`C1`](cenario1_vlan_tradicional/README.md),
 [`C2`](cenario2_dot1x_peap/README.md) e
 [`C3`](cenario3_colorless_tese/README.md).
+
+## Recortes do diferencial no plano de dados P4
+
+Os trechos abaixo mostram onde a decisão já validada pela controladora vira
+enforcement no switch. São recortes, não substituem os arquivos completos
+vinculados em cada subtítulo.
+
+### C3-v1 — sessão criptográfica vinculada à porta
+
+O controlador verifica o challenge-response HMAC com a `Kd` **antes** de
+instalar esta entrada. O P4 não recebe a chave nem recalcula o HMAC: no caminho
+rápido, ele só aceita a sessão exata e aplica a VLAN/porta autorizadas.
+([fonte P4](cenario3_colorless_tese/p4/colorless_v1.p4), [instalação P4Runtime](cenario3_colorless_tese/scripts/p4runtime_controller.py))
+
+```p4
+action forward(bit<9> egress_port, bit<12> vlan_id) {
+    standard_metadata.egress_spec = egress_port;
+    meta.assigned_vlan = vlan_id;
+    if (hdr.vlan.isValid()) {
+        hdr.vlan.vid = vlan_id;
+    }
+}
+
+table session_policy {
+    key = {
+        standard_metadata.ingress_port : exact;
+        hdr.identity.device_id : exact;
+        hdr.identity.session_id : exact;
+    }
+    actions = { forward; drop; }
+    default_action = drop();
+}
+```
+
+```python
+# Após _admit_session(...) aceitar o HMAC, o controlador materializa a sessão.
+entry = sh.TableEntry("C3Ingress.session_policy")(action="C3Ingress.forward")
+entry.match["standard_metadata.ingress_port"] = str(args.ingress_port)
+entry.match["hdr.identity.device_id"] = identity_device_id
+entry.match["hdr.identity.session_id"] = current_session
+entry.action["egress_port"] = str(args.egress_port)
+entry.action["vlan_id"] = str(args.vlan_id)
+entry.insert()
+```
+
+### C3-agentless — identidade observada, VLAN e trunk no mesmo pipeline
+
+No modo zero-touch, `fingerprint_tag`, `K_servidor`, DHCP e telemetria ficam
+na controladora. A lease entregue ao switch continua deliberadamente pequena:
+ela dá uma VLAN à combinação `(porta, MAC)`. A comutação subsequente é isolada
+por VLAN e a apresentação 802.1Q acontece no egress.
+([fonte P4](cenario3_colorless_tese/p4/colorless_agentless.p4), [plano P4Runtime](cenario3_colorless_tese/scripts/agentless_p4runtime_controller.py))
+
+```p4
+table observed_identity_policy {
+    key = {
+        standard_metadata.ingress_port : exact;
+        hdr.ethernet.src_addr : exact;
+    }
+    actions = { authorize_access_vlan; drop; }
+    default_action = drop();
+}
+
+table l2_forward {
+    key = {
+        meta.assigned_vlan : exact;
+        hdr.ethernet.dst_addr : exact;
+    }
+    actions = { forward; drop; }
+    default_action = drop();
+}
+```
+
+```p4
+action emit_trunk() {
+    if (hdr.vlan.isValid()) {
+        hdr.vlan.vid = meta.assigned_vlan;
+    } else {
+        hdr.vlan.setValid();
+        hdr.vlan.pcp = 0;
+        hdr.vlan.cfi = 0;
+        hdr.vlan.vid = meta.assigned_vlan;
+        hdr.vlan.ether_type = hdr.ethernet.ether_type;
+        hdr.ethernet.ether_type = ETHERTYPE_VLAN;
+    }
+}
+
+table egress_vlan_membership {
+    key = {
+        standard_metadata.egress_port : exact;
+        meta.assigned_vlan : exact;
+    }
+    actions = { emit_access; emit_trunk; drop; }
+    default_action = drop();
+}
+```

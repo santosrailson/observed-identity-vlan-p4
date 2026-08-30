@@ -481,10 +481,10 @@ def architecture_colorless(destination: Path) -> None:
         "Segmentação de VLANs por identidade no plano de dados P4",
         "C3-agentless classifica no servidor sem configurar o endpoint; C3-v1 preserva a referência com prova criptográfica",
     )
-    _panel(ax, 0.045, 0.190, 0.910, 0.600, "Topologia orientada à identidade", "decisão centralizada; P4 aplica somente leases efêmeras")
+    _panel(ax, 0.045, 0.165, 0.910, 0.625, "Topologia orientada à identidade", "decisão centralizada; P4 aplica leases e segmentação 802.1Q")
     _criterion(ax, 0.070, 0.700, "C3-AGENTLESS", "sinais observados → fingerprint_tag HMAC + inventário SQLite", color=PALETTE["teal"])
     _panel(ax, 0.065, 0.505, 0.870, 0.180, "Plano de controle", "SQLite: perfis aprovados, histórico seletivo, contenção e P4Runtime")
-    _panel(ax, 0.065, 0.235, 0.870, 0.220, "Plano de dados", "Ethernet normal; default drop antes de uma lease permitida")
+    _panel(ax, 0.065, 0.215, 0.870, 0.240, "Plano de dados")
 
     _real_node(ax, 0.085, 0.525, 0.200, 0.125, "Sinais observados", "MAC + DHCP\nOUI/fabricante + tráfego", accent=PALETTE["orange"], kind="monitor", footer="sem agente no endpoint")
     _real_node(ax, 0.365, 0.520, 0.245, 0.130, "Controlador / SQLite", "classifica confiança\nperfil + tag HMAC só no servidor", accent=PALETTE["teal"], kind="controller", footer="C3-agentless · aprovação única")
@@ -492,19 +492,21 @@ def architecture_colorless(destination: Path) -> None:
     _arrow(ax, (0.285, 0.587), (0.365, 0.587), "telemetria", color=PALETTE["orange"], label_xy=(0.325, 0.637))
     _arrow(ax, (0.710, 0.555), (0.610, 0.555), "modo v1", color=PALETTE["blue"], control=True, label_xy=(0.660, 0.522), rad=0.06)
 
-    _real_node(ax, 0.085, 0.285, 0.205, 0.120, "Notebook / IoT", "sem device_id\nsem Kd · sem agente", accent=PALETTE["teal"], kind="pc", asset="laptop", footer="Ethernet + DHCP normal")
-    _hardware_switch(ax, 0.385, 0.275, 0.300, 0.155, "S1 · plano de dados P4", "observed_identity_policy", accent=PALETTE["teal"], port_colors=[PALETTE["teal"], PALETTE["red"], PALETTE["green"], PALETTE["line"]], footer="match: (porta, MAC) · default drop")
-    _real_node(ax, 0.755, 0.285, 0.160, 0.120, "Servidor", "recurso\nVLAN 10", accent=PALETTE["green"], kind="server", asset="server", footer="segmento permitido")
-    _arrow(ax, (0.290, 0.345), (0.385, 0.345), "Ethernet normal", color=PALETTE["teal"], label_xy=(0.337, 0.392))
-    _arrow(ax, (0.685, 0.345), (0.755, 0.345), "VLAN 10", color=PALETTE["green"], label_xy=(0.720, 0.392))
+    _real_node(ax, 0.085, 0.295, 0.205, 0.120, "Notebook / IoT", "sem device_id\nsem Kd · sem agente", accent=PALETTE["teal"], kind="pc", asset="laptop", footer="p1 · access · Ethernet normal")
+    _hardware_switch(ax, 0.385, 0.270, 0.300, 0.165, "S1 · plano de dados P4", "lease → VLAN · FDB por VLAN", accent=PALETTE["teal"], port_colors=[PALETTE["teal"], PALETTE["green"], PALETTE["blue"], PALETTE["line"]], footer="p1/p2 access · p3 trunk · default drop")
+    _real_node(ax, 0.755, 0.335, 0.160, 0.100, "Recurso local", "VLAN 10", accent=PALETTE["green"], kind="server", asset="server", footer="p2 · access · sem tag")
+    _real_node(ax, 0.755, 0.215, 0.160, 0.110, "Agregação", "VLAN 10 / 20", accent=PALETTE["blue"], kind="switch", footer="p3 · trunk · 802.1Q")
+    _arrow(ax, (0.290, 0.355), (0.385, 0.355), "p1 · access\nsem tag", color=PALETTE["teal"], label_xy=(0.337, 0.404))
+    _arrow(ax, (0.685, 0.380), (0.755, 0.380), "p2 · sem tag", color=PALETTE["green"], label_xy=(0.720, 0.430))
+    _arrow(ax, (0.685, 0.305), (0.755, 0.268), "p3 · 802.1Q", color=PALETTE["blue"], label_xy=(0.710, 0.330))
     _arrow(ax, (0.488, 0.520), (0.535, 0.430), "P4Runtime\nupsert / delete", color=PALETTE["teal"], control=True, label_xy=(0.600, 0.490), rad=0.08)
-    _badge(ax, 0.085, 0.245, "reattach: p1 → p3", color=PALETTE["teal"], width=0.150)
-    _badge(ax, 0.255, 0.245, "tag/MAC em p1 + p3 → bloqueia ambos", color=PALETTE["red"], width=0.270)
-    ax.text(0.540, 0.260, "clone sequencial ainda é risco residual; C3-v1 é o controle criptográfico.", color=PALETTE["muted"], fontsize=7.15, va="center")
+    _badge(ax, 0.085, 0.175, "access tagueado → drop", color=PALETTE["red"], width=0.175)
+    _badge(ax, 0.275, 0.175, "outra VLAN / unknown unicast → drop", color=PALETTE["red"], width=0.255)
+    ax.text(0.555, 0.190, "clone sequencial ainda é risco residual; C3-v1 é o controle criptográfico.", color=PALETTE["muted"], fontsize=7.15, va="center")
     _footer(
         ax,
-        "E13–E17 · disponibilidade com contenção explícita",
-        "Tag/MAC simultâneo remove leases, relata portas e conexão mais antiga; SQLite registra só movimento, colisão e resolução. Não há prova de posse de segredo.",
+        "E13–E17 · disponibilidade, VLAN e contenção explícita",
+        "Tag/MAC simultâneo remove leases, relata portas e conexão mais antiga; o P4 isola FDB/broadcast pela VLAN. Não há prova de posse de segredo.",
         tone="teal",
     )
     _visual_credit(ax)

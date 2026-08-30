@@ -1040,6 +1040,14 @@ ele é uma limitação esperada que deve constar explicitamente no relatório de
 falsa aceitação. A variante não deve ser usada para sustentar as afirmações de
 anti-replay, anti-forgery ou prova de posse feitas para C3-v1.
 
+Quando a variante incluir segmentação VLAN no backend BMv2, o smoke também deve
+provar: porta access entra e sai sem 802.1Q; trunk entra com tag e allow-list e
+sai com o VID atribuído; FDB é indexada por `(VLAN, MAC_destino)`; e uma tag
+injetada em access, VLAN não permitida, unicast desconhecido ou destino de
+outra VLAN é descartado. O teste pode reconhecer a VLAN no quadro ou em
+metadado de captura equivalente (`PACKET_AUXDATA`), desde que a evidência do
+switch confirme a emissão 802.1Q.
+
 ---
 
 # 11. Plano estatístico
@@ -1309,13 +1317,15 @@ testbed-colorless/
 22. C3-agentless remove leases e relata portas, MACs, horários e conexão mais antiga quando o mesmo `fingerprint_tag` ou MAC está simultaneamente ativo.
 23. C3-agentless persiste no SQLite somente eventos de mudança de porta, colisão e resolução; conexão normal não entra no histórico e JSONL é export opcional.
 24. O relatório marca clone sequencial agentless como falsa aceitação residual.
+25. C3-agentless aplica roles access/trunk, allow-list e membership de VLAN no P4; não existe VLAN nativa implícita.
+26. O smoke C3-agentless comprova apresentação sem tag em access, 802.1Q no trunk, isolamento do FDB/broadcast e descarte de injeção tagueada em access.
 
 ## 15.5 Estatística
 
-25. Piloto concluído antes da escolha do `n`.
-26. Ordem dos cenários randomizada por bloco.
-27. Script reproduz tabelas e figuras sem edição manual.
-28. Resultados brutos não são sobrescritos.
+27. Piloto concluído antes da escolha do `n`.
+28. Ordem dos cenários randomizada por bloco.
+29. Script reproduz tabelas e figuras sem edição manual.
+30. Resultados brutos não são sobrescritos.
 
 ---
 
@@ -1370,6 +1380,8 @@ Um dispositivo está no segmento correto quando:
 1. o enforcement o associa à VLAN esperada pela política;
 2. o primeiro pacote de teste atravessa o caminho autorizado;
 3. o mesmo pacote não aparece em VLAN produtiva incorreta.
+4. quando houver access/trunk no cenário, a apresentação 802.1Q observada na
+   saída corresponde ao papel da porta e ao VID autorizado.
 
 ## A.2 Sucesso
 

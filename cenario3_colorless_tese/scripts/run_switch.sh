@@ -29,9 +29,11 @@ delete_if_present() {
 # do host fora do container privilegiado.
 delete_if_present p4h1
 delete_if_present p4h2
+delete_if_present p4h3
 ip link add p4h1 type veth peer name p4s1
 ip link add p4h2 type veth peer name p4s2
-for iface in p4h1 p4h2 p4s1 p4s2; do
+ip link add p4h3 type veth peer name p4s3
+for iface in p4h1 p4h2 p4h3 p4s1 p4s2 p4s3; do
   ip link set "${iface}" up
 done
 
@@ -41,6 +43,7 @@ exec "${SWITCH_BIN}" \
   --device-id 0 \
   -i 1@p4s1 \
   -i 2@p4s2 \
+  -i 3@p4s3 \
   -- \
   --grpc-server-addr 0.0.0.0:9559 \
   --cpu-port 255
