@@ -6,9 +6,8 @@ Uso no container ``p4lang/p4c``:
     python3 scripts/compile_bmv2.py --program c3-v1
     python3 scripts/compile_bmv2.py --all
 
-``--all`` é uma verificação de portabilidade dos quatro cenários. O profile
-real do Compose usa C3-v1, que é a única pipeline exercitada pela sonda
-P4Runtime fim a fim.
+``--all`` é uma verificação de portabilidade dos cenários. Os profiles reais
+do Compose exercitam tanto C3-v1 quanto a variante C3-agentless zero-touch.
 """
 
 from __future__ import annotations
@@ -33,6 +32,7 @@ PROGRAMS = {
     "c2": ("C2", ROOT / "cenario2_dot1x_peap/p4/dot1x.p4", "dot1x"),
     "c3-v0": ("C3-v0", PROJECT_DIR / "p4/colorless.p4", "colorless_v0"),
     "c3-v1": ("C3-v1", PROJECT_DIR / "p4/colorless_v1.p4", "colorless_v1"),
+    "c3-agentless": ("C3-agentless", PROJECT_DIR / "p4/colorless_agentless.p4", "colorless_agentless"),
 }
 
 
@@ -44,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
         default="c3-v1",
         help="pipeline a compilar; use --all para todos",
     )
-    parser.add_argument("--all", action="store_true", help="compila C1, C2, C3-v0 e C3-v1")
+    parser.add_argument("--all", action="store_true", help="compila C1, C2, C3-v0, C3-v1 e C3-agentless")
     parser.add_argument(
         "--output-dir",
         type=Path,

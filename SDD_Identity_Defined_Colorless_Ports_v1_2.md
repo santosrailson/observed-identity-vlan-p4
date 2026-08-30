@@ -5,7 +5,7 @@
 |---|---|
 | **Projeto** | Segmentação de VLANs por Identidade Criptográfica em Plano de Dados P4 — dissertação |
 | **Autor** | Railson dos Santos Silva — IFPB |
-| **Versão** | **1.2 — Polimento de especificação técnica — Agosto de 2026** |
+| **Versão** | **1.2 — extensão C3-agentless zero-touch — Agosto de 2026** |
 | **Tipo de documento** | SDD (Software Design Document) — especificação do sistema de experimentação |
 | **Documentos relacionados** | `conversa_completa.md`; `Validação e Material de Estudo — Identity-Defined Colorless Ports.md` |
 | **Status** | **Aprovado para implementação de PoCs; matriz experimental final condicionada aos pilotos e critérios deste SDD** |
@@ -30,7 +30,7 @@ Principais mudanças:
 4. O **C3** foi dividido em:
    - `C3-v0`: capability/token reutilizável, mantido apenas como ablação de desempenho e demonstração de replay;
    - `C3-v1`: mecanismo principal, com **reattach criptográfico leve, challenge-response e sessão vinculada à porta atual**, reduzindo replay.
-5. A expressão “sem supplicant” foi substituída por **“sem supplicant IEEE 802.1X”**; C3 continua exigindo agente no endpoint ou `identity-adapter` para dispositivos legados.
+5. A expressão “sem supplicant” foi substituída por **“sem supplicant IEEE 802.1X”**; na versão C3-v1 então especificada, C3 continuava exigindo agente no endpoint ou `identity-adapter` para dispositivos legados.
 6. O controlador do C3 passou a usar **P4Runtime + `simple_switch_grpc`** como caminho principal; Thrift ficou fora do núcleo do experimento.
 7. O plano de timestamps foi corrigido: `tcpdump` permanece como trilha de auditoria, mas **T0 e T2 são registrados no host em domínio monotônico compatível**.
 8. A análise estatística passou a usar **blocos randomizados/pareados**, piloto para dimensionamento de `n` e análise de equivalência quando necessário.
@@ -55,6 +55,25 @@ Esta versão não altera o desenho experimental da v1.1. Ela fecha lacunas de es
 
 Nenhuma hipótese, métrica primária ou critério de aceitação da v1.1 foi removido ou enfraquecido nesta revisão.
 
+## 0.3 Extensão implementada — C3-agentless zero-touch
+
+Sem substituir a contribuição criptográfica C3-v1, a implementação adiciona
+`C3-agentless` como variante de compatibilidade para endpoints fechados ou sem
+possibilidade de armazenar uma credencial. A extensão é deliberadamente
+separada da segurança criptográfica:
+
+1. O `asset_id` canônico fica apenas no inventário do controlador; o endpoint
+   não recebe `device_id`, `asset_id`, `Kd`, agente nem adaptador.
+2. A decisão combina MAC, fingerprint DHCP quando observado,
+   fabricante/OUI e padrão de tráfego. Ela é uma classificação de risco, não
+   prova de posse de segredo.
+3. O P4 recebe somente uma lease efêmera
+   `{ingress_port, source_mac} -> VLAN/egress`; o `default_action` é `drop`.
+4. Duas portas simultâneas que resolvem para o mesmo `asset_id` removem todas
+   as leases desse ativo, geram alerta com as portas e exigem revisão humana.
+5. O clone sequencial após link-down é mantido como risco residual medido; ele
+   não é reportado como equivalência de segurança a C3-v1.
+
 ---
 
 # 1. Propósito, escopo e perguntas de pesquisa
@@ -67,7 +86,7 @@ A comparação usa três famílias arquiteturais:
 
 - **C1 — VLAN estática por porta:** a política de segmentação está associada à porta física.
 - **C2 — 802.1X/RADIUS com atribuição dinâmica de VLAN:** a política é associada à sessão autenticada e retornada pelo servidor RADIUS.
-- **C3 — Segmentação de VLANs por Identidade Criptográfica em Plano de Dados P4:** a política é associada à identidade lógica do dispositivo; o switch P4 aplica a segmentação e mantém a porta sem VLAN produtiva fixa.
+- **C3 — Segmentação de VLANs por Identidade Criptográfica em Plano de Dados P4:** `C3-v1` associa a política à identidade lógica provada por HMAC; a variante `C3-agentless` associa uma decisão de risco a um `asset_id` mantido só no controlador. Em ambos, o switch P4 aplica a segmentação e mantém a porta sem VLAN produtiva fixa.
 
 O objetivo **não** é provar que P4/BMv2 opera em line rate. BMv2 é usado para validar funcionamento, latência de admissão/reattach, segurança do protocolo e reprodutibilidade.
 
@@ -86,6 +105,8 @@ O objetivo **não** é provar que P4/BMv2 opera em line rate. BMv2 é usado para
 - **H3:** no C1, mover um dispositivo para uma porta com PVID diferente de sua política resulta em **segmentação incorreta imediatamente após o link-up**, até intervenção administrativa.
 - **H4:** `C3-v0` pode aceitar replay de uma capability capturada dentro da janela válida; `C3-v1` deve rejeitar esse replay sob o modelo de ameaça definido.
 - **H5:** MAB admite um atacante que reproduz a identidade MAC autorizada, sob a configuração experimental escolhida, evidenciando que MAB não fornece prova criptográfica de posse.
+- **H6:** sob os limiares de fingerprint congelados no piloto, `C3-agentless` pode reduzir mensagens de controle e manter segmentação correta após mobilidade em relação a C2/C3-v1, mas não iguala a resistência a clone de C3-v1.
+- **H7:** quando o mesmo `asset_id` resolvido estiver ativo em duas portas, `C3-agentless` remove as leases de ambas e entrega ao operador as portas conflitantes.
 
 As hipóteses são falsificáveis. Não se assume antecipadamente diferença de “duas ordens de magnitude”.
 
@@ -149,6 +170,7 @@ O Containerlab fornece topologias declarativas e reprodutíveis; a operação de
 │ VLAN filtering   │ 802.1X + FreeRADIUS         │ + P4 pipeline             │
 │                  │ PEAP / EAP-TLS / MAB        │ + P4Runtime controller    │
 │                  │                             │ + identity client/adapter │
+│                  │                             │   ou collector agentless  │
 ├──────────────────┴─────────────────────────────┴────────────────────────────┤
 │ dev-pc | dev-iot | dev-prn | dev-evil                                      │
 │ gw-vlan10 | gw-vlan20 | gw-vlan30 | gw-vlan200                             │
@@ -176,12 +198,12 @@ Somente o mecanismo de admissão/segmentação deve variar.
 
 | Classe | Política lógica | C1 | C2 | C3 |
 |---|---:|---|---|---|
-| PC corporativo | VLAN 10 | PVID de porta | PEAP ou EAP-TLS | `identity-client` |
-| IoT/câmera | VLAN 20 | PVID de porta | MAB ou EAP-TLS quando suportado | `identity-client` ou `identity-adapter` |
-| Impressora | VLAN 30 | PVID de porta | MAB ou EAP-TLS quando suportado | `identity-adapter` |
-| Atacante | VLAN 200 | sem autorização | spoof/replay | forgery/replay/flood |
+| PC corporativo | VLAN 10 | PVID de porta | PEAP ou EAP-TLS | `identity-client` C3-v1 ou fingerprint C3-agentless |
+| IoT/câmera | VLAN 20 | PVID de porta | MAB ou EAP-TLS quando suportado | `identity-client`/`identity-adapter` C3-v1 ou agentless |
+| Impressora | VLAN 30 | PVID de porta | MAB ou EAP-TLS quando suportado | `identity-adapter` C3-v1 ou agentless |
+| Atacante | VLAN 200 | sem autorização | spoof/replay | forgery/replay/flood/fingerprint clone |
 
-**Nota:** C3 não exige um supplicant IEEE 802.1X, mas exige software no endpoint ou um adaptador intermediário capaz de participar do protocolo de identidade.
+**Nota:** C3-v1 não exige supplicant IEEE 802.1X, mas exige software no endpoint ou um adaptador intermediário capaz de participar do protocolo de identidade. C3-agentless não exige esse armazenamento ou software, porém perde a prova criptográfica de posse e deve ser analisado separadamente.
 
 ## 2.4 VLANs
 
@@ -193,6 +215,13 @@ Somente o mecanismo de admissão/segmentação deve variar.
 | 200 | Quarentena/staging | `gw-vlan200` | 10.10.200.0/24 |
 
 A VLAN 200 representa o estado sem autorização produtiva. Seu uso deve ser semanticamente equivalente nos cenários automáticos.
+
+`VLAN 999` aparece apenas como recomendação local de quarentena/onboarding nas
+pipelines C2 e C3-agentless. Ela não é uma VLAN produtiva nem possui gateway
+neste SDD. No backend P4 atual, o pacote desconhecido fica em `default drop`;
+se uma implantação optar por encaminhar onboarding em VLAN 999, ela deve
+mapeá-la explicitamente para uma rede de staging equivalente à VLAN 200 e
+documentar esse gateway antes da coleta.
 
 ---
 
@@ -366,7 +395,10 @@ O objetivo é medir sensibilidade, não “prejudicar” o C2.
 
 ## 5.1 Princípio
 
-A política de segmentação é associada a um `device_id` lógico provisionado no enrollment, e não ao MAC nem à porta.
+No C3-v1, a política de segmentação é associada a um `device_id` lógico
+provisionado no enrollment, e não ao MAC nem à porta. A variante C3-agentless
+(5.2.2) usa MAC como um dos sinais de classificação e mantém o `asset_id`
+somente no controlador; ela não transforma MAC em identidade criptográfica.
 
 ```text
 device_id  -> identidade lógica
@@ -375,7 +407,8 @@ Kd         -> segredo do dispositivo
 policy     -> VLAN/segmento autorizado
 ```
 
-O MAC pode participar do contexto da prova, mas não deve ser a identidade primária.
+No C3-v1, o MAC pode participar do contexto da prova, mas não deve ser a
+identidade primária.
 
 ## 5.2 Componentes
 
@@ -398,6 +431,55 @@ Ausente na v1.1 e necessário antes da implementação do enrollment:
 - **Armazenamento no endpoint:** para `identity-client` em host Linux, `Kd` em arquivo com permissão restrita ao usuário do processo. Para `identity-adapter`, `Kd` reside no processo do adaptador, nunca no dispositivo legado em si — reforça por que o adaptador é TCB (ver 5.8 e risco correspondente em 14).
 - **Rotação:** fora do escopo da matriz principal (rotação de `Kd` é operação rara, tipicamente ligada a re-enrollment). Se um experimento específico de revogação por comprometimento de `Kd` for desejado, ele deve ser tratado como caso adicional de A10, não como parte da rotina de sessão.
 - **Escopo por dispositivo:** cada `device_id` tem exatamente uma `Kd` ativa. Nunca compartilhada entre dispositivos, mesmo da mesma classe — isolamento é o que torna a revogação individual (A10) possível sem afetar os demais.
+
+### 5.2.2 C3-agentless — variante zero-touch com fingerprint observado
+
+`C3-agentless` não é uma simplificação criptográfica de C3-v1. É uma variante
+de compatibilidade para dispositivos em que não se pode instalar um
+`identity-client`, armazenar uma `Kd` ou posicionar um `identity-adapter`.
+Nenhum `asset_id` é transportado pelo endpoint; o identificador é canônico
+somente no inventário do controlador.
+
+```text
+Endpoint Ethernet/DHCP normal
+        │ sinais observáveis
+        ▼
+controladora: fingerprint -> asset_id servidor -> política/VLAN
+        │ P4Runtime
+        ▼
+P4: (ingress_port, source_mac) -> forward/VLAN ; default drop
+```
+
+O fingerprint de laboratório tem quatro sinais e pesos explicitamente
+versionados: MAC 0,45; opções DHCP 0,20; fabricante/OUI 0,15; perfil de tráfego
+0,20. Uma decisão positiva exige escore >= 0,80 e pelo menos dois sinais
+secundários entre DHCP, fabricante e tráfego. Os pesos e limiares são política
+experimental, não limiar de segurança universal. DHCP é opcional: quando a
+rede usa IP estático, só sinais efetivamente observados podem entrar no score.
+
+O estado central contém `AssetProfile` (inventário), observação normalizada,
+lease por `(porta, MAC)`, TTL e conflito. Não há `Kd`, HMAC ou identificador
+secreto na pipeline `colorless_agentless.p4`. O controlador expõe as intenções
+`upsert` e `delete` P4Runtime como trilha auditável antes de tocar no switch.
+O smoke aceita a observação completa em JSON (`source_mac`,
+`dhcp_fingerprint`, `manufacturer`, `traffic_profile`) e recusa evidência
+externa parcial; esse contrato evita preencher sinais ausentes com o perfil
+esperado do inventário.
+
+**Colisão simultânea.** Ao resolver a mesma identidade de inventário em uma
+segunda porta enquanto existe lease ativa em outra, o controlador:
+
+1. remove todas as leases P4 do `asset_id` já ativo;
+2. deixa a nova porta sem regra permissiva, portanto sob `default drop`;
+3. cria `conflict_id` com `asset_id`, portas, MACs/digests, instante e estado
+   `blocked_pending_operator_review`;
+4. recusa nova lease até `resolve_conflict()` e coleta de uma nova observação.
+
+Essa contenção reduz a janela de duas portas autorizadas em paralelo. Ela não
+impede clone sequencial: após link-down legítimo, uma cópia que reproduza todos
+os sinais observáveis pode receber a nova lease. E17 deve apresentar essa
+falsa aceitação como risco residual; C3-v1 permanece o mecanismo exigido quando
+prova de posse é requisito de segurança.
 
 ## 5.3 C3-v0 — variante de ablação
 
@@ -529,7 +611,10 @@ Essa decomposição também deve ser aplicada, de forma análoga, ao C2: `T_radi
 
 ## 5.6 Cabeçalho experimental
 
-O EtherType experimental 0x88B5 pode ser mantido no laboratório.
+O EtherType experimental 0x88B5 pode ser mantido no laboratório para C3-v0 e
+C3-v1. C3-agentless não usa shim de identidade: a sonda real envia Ethernet
+comum e o P4 só consulta a lease `(ingress_port, source_mac)` instalada pelo
+controlador.
 
 A versão v1.1 **não congela** o layout final do shim antes dos pilotos. O cabeçalho deve conter somente os campos necessários para a variante medida, por exemplo:
 
@@ -568,6 +653,15 @@ python3 scripts/provision.py --devices devices.csv
 ```
 
 Os parâmetros exatos devem acompanhar a versão de BMv2 utilizada e ser congelados no README do artefato.
+
+Além do profile `real` de C3-v1, o repositório oferece o profile Docker
+`agentless`: `p4c-agentless -> bmv2-agentless ->
+agentless_p4runtime_controller.py -> agentless_packet_probe.py`. O primeiro
+controlador instala `C3AgentlessIngress.observed_asset_policy` e a sonda prova
+encaminhamento do MAC autorizado, descarte do MAC desconhecido e descarte do
+mesmo MAC na porta errada. A contenção de múltiplas portas é validada pelo
+motor com estado e pela matriz, pois exige uma sequência de eventos e revisão
+do operador, não apenas um pacote.
 
 ## 5.8 Dispositivos legados
 
@@ -815,6 +909,11 @@ Células mínimas:
 | E10 | replay C3-v0 | atacante |
 | E11 | replay C3-v1 | atacante |
 | E12 | C3 sob carga | pc |
+| E13 | C3-agentless fingerprint reattach | pc |
+| E14 | C3-agentless fingerprint fast path | pc |
+| E15 | C3-agentless identidade simultânea em duas portas | atacante reproduz sinais de pc |
+| E16 | C3-agentless fingerprint desconhecido | atacante |
+| E17 | C3-agentless clone sequencial após link-down | atacante reproduz sinais de pc |
 
 ## 9.4 Sensibilidade
 
@@ -828,6 +927,8 @@ Fatores:
 | estado de autenticação | full / resumed quando aplicável |
 | cardinalidade C3 | 10, 1k, 10k entradas |
 | timeout MAB | valores documentados na configuração do testbed |
+| disponibilidade de sinais agentless | MAC apenas; MAC + 2 secundários; todos os sinais |
+| deriva de fingerprint | DHCP/telemetria estável; parcial; divergente |
 
 80% de carga não deve ser o único ponto de robustez.
 
@@ -889,6 +990,9 @@ Esses casos devem ser discutidos como limitações.
 | A8 | duas portas simultâneas | detectar/anular sessão conforme política |
 | A9 | flood de identidades desconhecidas | manter disponibilidade |
 | A10 | revogação | bloquear dentro de janela medida |
+| B1 | fingerprint abaixo do limiar / desconhecido | não instalar lease; recomendar quarentena ou aplicar `default drop` |
+| B2 | mesmo `asset_id` resolvido em duas portas ativas | remover leases das duas portas, relatar conflito e aguardar revisão |
+| B3 | clone sequencial após link-down | registrar falsa aceitação residual; não alegar resistência criptográfica |
 
 ## 10.3 Critério de segurança de C3-v1
 
@@ -898,6 +1002,14 @@ A versão segura somente é aprovada para matriz final se:
 - link-down remover/inutilizar a sessão antiga;
 - uma nova porta exigir reattach;
 - a política de rate-limit para misses estiver implementada.
+
+## 10.4 Critério de segurança de C3-agentless
+
+`C3-agentless` só entra na comparação de disponibilidade se B1 e B2 forem
+observados no smoke e na matriz. B3 não é um critério de aprovação de segurança:
+ele é uma limitação esperada que deve constar explicitamente no relatório de
+falsa aceitação. A variante não deve ser usada para sustentar as afirmações de
+anti-replay, anti-forgery ou prova de posse feitas para C3-v1.
 
 ---
 
@@ -935,6 +1047,13 @@ Opções:
 4. tamanho de efeito: correlação rank-biserial pareada (matched-pairs rank-biserial correlation), reportada junto com IC 95% por bootstrap.
 
 O número de comparações planejadas deve ser fixado **antes** da matriz final e listado no relatório de piloto (seção 9.2), não decidido a posteriori a partir dos dados coletados.
+
+Para a extensão C3-agentless, as comparações planejadas são E13/E4,
+E13/E6 e E14/E7, sempre dentro do mesmo bloco. Elas respondem à disponibilidade
+e ao custo operacional de reattach/fast path; não podem ser interpretadas como
+teste de equivalência de segurança entre fingerprint e HMAC. E15–E17 devem ser
+apresentados por taxas de bloqueio e falsa aceitação, não por uma única medida
+de latência.
 
 ### Abordagem de modelo
 
@@ -1098,9 +1217,13 @@ testbed-colorless/
 | Risco | Gravidade | Mitigação |
 |---|---:|---|
 | Replay do token v0 | Crítica | C3-v1 challenge-response + sessão vinculada à porta |
-| Endpoint ainda exige agente | Alta | declarar; implementar identity-adapter |
+| C3-v1 ainda exige agente | Alta | declarar; implementar identity-adapter |
+| Fingerprint agentless confundido com prova de identidade | Crítica | separar C3-agentless de C3-v1; reportar B3 e nunca prometer prova criptográfica |
+| Clone simultâneo de sinais agentless | Alta | remover leases P4, bloquear ambas as portas, registrar conflito e exigir revisão |
+| Drift/ausência de DHCP ou perfil de tráfego | Média-alta | sinal opcional, limiar explícito, quarentena/default drop e piloto de sensibilidade |
+| Dados de fingerprint expõem telemetria de endpoint | Média | armazenar digest/evidência mínima, retenção limitada e acesso controlado ao inventário |
 | Extração de `Kd` | Alta | threat model; revogação; TPM como futuro |
-| MAC usado como identidade | Alta | `device_id` independente |
+| MAC usado isoladamente como identidade | Alta | C3-v1 usa `device_id` independente; agentless exige múltiplos sinais e declara o risco residual |
 | C2 software difere de NAC real | Alta | calibração em switch físico quando possível |
 | PEAP como único baseline | Alta | EAP-TLS full/resumed |
 | Timestamps em clocks distintos | Crítica | event recorder monotônico |
@@ -1153,13 +1276,16 @@ testbed-colorless/
 18. Replay v0 é reproduzido no experimento de ablação.
 19. Replay v1 é rejeitado nos casos definidos.
 20. Miss flood possui mitigação mínima antes da matriz principal.
+21. C3-agentless não instala lease para fingerprint desconhecido.
+22. C3-agentless remove leases e relata todas as portas quando o mesmo `asset_id` está simultaneamente ativo.
+23. O relatório marca clone sequencial agentless como falsa aceitação residual.
 
 ## 15.5 Estatística
 
-21. Piloto concluído antes da escolha do `n`.
-22. Ordem dos cenários randomizada por bloco.
-23. Script reproduz tabelas e figuras sem edição manual.
-24. Resultados brutos não são sobrescritos.
+24. Piloto concluído antes da escolha do `n`.
+25. Ordem dos cenários randomizada por bloco.
+26. Script reproduz tabelas e figuras sem edição manual.
+27. Resultados brutos não são sobrescritos.
 
 ---
 
@@ -1189,13 +1315,14 @@ Se o C2 ou C3 exigir correção após o piloto, a matriz final é adiada; result
 
 | Elemento | Uso |
 |---|---|
-| RQ1 / E2–E8 | capítulo de avaliação de desempenho |
-| RQ2 / E1–E8 | mobilidade e preservação de política |
-| RQ3 / E9–E12 | análise de segurança |
+| RQ1 / E2–E8, E13–E14 | capítulo de desempenho e disponibilidade |
+| RQ2 / E1–E8, E13 | mobilidade e preservação de política |
+| RQ3 / E9–E12, E15–E17 | análise de segurança e limitações |
 | C1 | motivação e contraste com política por porta |
 | C2 PEAP/TLS/MAB | baseline padronizado e legado |
 | C3-v0 | ablação e demonstração de replay |
 | C3-v1 | contribuição principal |
+| C3-agentless | variante zero-touch, compatibilidade e contenção de duplicidade |
 | identity-adapter | aplicabilidade a legado |
 | P4Runtime | arquitetura/implementação |
 | event recorder | metodologia |

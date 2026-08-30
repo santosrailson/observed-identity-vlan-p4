@@ -38,6 +38,26 @@ class ScenarioReportIntegrationTests(unittest.TestCase):
             self.assertIn("replay bloqueado", outcomes["E11"])
             self.assertEqual({row["n_blocks"] for row in rows}, {"2"})
 
+    def test_agentless_collection_exposes_collision_and_residual_clone_risk(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="sdd-agentless-report-test-") as directory:
+            root = Path(directory)
+            input_path = root / "c3-agentless-quick.jsonl"
+            run_matrix(
+                blocks=2,
+                seed=71,
+                scenarios=["C3-agentless"],
+                output=input_path,
+            )
+            artifacts = generate_report(input_path, output_dir=root / "reports")
+            with artifacts.csv.open(encoding="utf-8", newline="") as source:
+                rows = list(csv.DictReader(source))
+
+            self.assertEqual(len(rows), 5)
+            outcomes = {row["experiment"]: row["outcome_observed"] for row in rows}
+            self.assertIn("duas portas bloqueadas", outcomes["E15"])
+            self.assertIn("risco residual", outcomes["E17"])
+            self.assertEqual({row["n_blocks"] for row in rows}, {"2"})
+
 
 if __name__ == "__main__":
     unittest.main()

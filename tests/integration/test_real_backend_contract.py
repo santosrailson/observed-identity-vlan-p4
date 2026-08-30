@@ -6,6 +6,8 @@ from pathlib import Path
 
 from comparacao import stats
 from cenario3_colorless_tese.scripts.compile_bmv2 import PROGRAMS
+from cenario3_colorless_tese.scripts.agentless_p4runtime_controller import _classify, _load_observation_file, _mac_to_p4
+from cenario3_colorless_tese.scripts.agentless_packet_probe import _frame as agentless_frame
 from cenario3_colorless_tese.scripts.packet_probe import _frame, _session_bytes
 from cenario3_colorless_tese.scripts.p4runtime_controller import _admit_session, _hex_value
 
@@ -23,9 +25,67 @@ class RealBackendContractTests(unittest.TestCase):
         self.assertIn("default_action = drop();", source)
 
     def test_compiler_manifest_covers_every_sdd_pipeline(self) -> None:
-        self.assertEqual(set(PROGRAMS), {"c1", "c2", "c3-v0", "c3-v1"})
+        self.assertEqual(set(PROGRAMS), {"c1", "c2", "c3-v0", "c3-v1", "c3-agentless"})
         for _, source, _ in PROGRAMS.values():
             self.assertTrue(source.exists(), source)
+
+    def test_agentless_pipeline_contract_is_port_and_observed_mac_only(self) -> None:
+        source = (ROOT / "cenario3_colorless_tese/p4/colorless_agentless.p4").read_text(encoding="utf-8")
+        self.assertIn("C3AgentlessIngress.observed_asset_policy", (ROOT / "cenario3_colorless_tese/scripts/agentless_p4runtime_controller.py").read_text(encoding="utf-8"))
+        self.assertIn("standard_metadata.ingress_port : exact", source)
+        self.assertIn("hdr.ethernet.src_addr : exact", source)
+        self.assertIn("default_action = drop();", source)
+        self.assertNotIn("identity_t", source)
+        self.assertEqual(_mac_to_p4("02:00:00:00:00:01"), "0x020000000001")
+        self.assertEqual(
+            len(agentless_frame(bytes.fromhex("020000000001"), bytes.fromhex("020000000002"), b"x")),
+            15,
+        )
+
+    def test_agentless_controller_classifies_server_side_and_emits_p4_intent(self) -> None:
+        observation, decision, elapsed_ns = _classify(
+            "pc-01",
+            None,
+            None,
+            None,
+            None,
+            ingress_port=3,
+            inventory_seed=71,
+            now_ns=1_000,
+        )
+        self.assertGreaterEqual(elapsed_ns, 0)
+        self.assertEqual(observation.source_mac, "02:00:00:00:00:01")
+        self.assertTrue(decision["accepted"])
+        self.assertEqual(decision["asset_id"], "pc-01")
+        self.assertEqual(decision["p4_operations"][0]["operation"], "upsert")
+        self.assertEqual(decision["p4_operations"][0]["ingress_port"], 3)
+
+    def test_agentless_observation_file_requires_complete_external_evidence(self) -> None:
+        observation = _load_observation_file(
+            ROOT / "cenario3_colorless_tese/examples/agentless_observation_pc01.json"
+        )
+        _, decision, _ = _classify(
+            "pc-01",
+            observation["source_mac"],
+            observation["dhcp_fingerprint"],
+            observation["manufacturer"],
+            observation["traffic_profile"],
+            ingress_port=1,
+            inventory_seed=71,
+            now_ns=1_000,
+        )
+        self.assertEqual(decision["asset_id"], "pc-01")
+        with self.assertRaises(ValueError):
+            _classify(
+                "pc-01",
+                observation["source_mac"],
+                None,
+                None,
+                None,
+                ingress_port=1,
+                inventory_seed=71,
+                now_ns=1_000,
+            )
 
     def test_runtime_scripts_use_pipeline_push_and_real_ports(self) -> None:
         controller = (ROOT / "cenario3_colorless_tese/scripts/p4runtime_controller.py").read_text(encoding="utf-8")
@@ -92,15 +152,22 @@ class RealBackendContractTests(unittest.TestCase):
     def test_compose_has_opt_in_real_profile(self) -> None:
         compose = (ROOT / "cenario3_colorless_tese/docker-compose.yml").read_text(encoding="utf-8")
         self.assertIn('profiles: ["real"]', compose)
+        self.assertIn('profiles: ["agentless"]', compose)
+        self.assertIn("p4c-agentless", compose)
+        self.assertIn("agentless-packet-probe", compose)
         self.assertIn("p4lang/p4c:1.2.5.15", compose)
         self.assertIn("p4lang/p4runtime-sh:latest", compose)
         self.assertIn("simple_switch_grpc", (ROOT / "cenario3_colorless_tese/scripts/run_switch.sh").read_text(encoding="utf-8"))
 
     def test_real_runner_waits_for_probe_and_cleans_up(self) -> None:
         runner = (ROOT / "cenario3_colorless_tese/scripts/run_real_bmv2.sh").read_text(encoding="utf-8")
+        agentless_runner = (ROOT / "cenario3_colorless_tese/scripts/run_real_agentless_bmv2.sh").read_text(encoding="utf-8")
         self.assertIn("--detach", runner)
         self.assertIn("wait packet-probe", runner)
         self.assertIn("down --remove-orphans", runner)
+        self.assertIn("--profile agentless", agentless_runner)
+        self.assertIn("wait agentless-packet-probe", agentless_runner)
+        self.assertIn("down --remove-orphans", agentless_runner)
 
 
 if __name__ == "__main__":

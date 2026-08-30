@@ -57,6 +57,7 @@ SCENARIO_LABELS = {
     "C2": "C2 · 802.1X/PEAP e VLAN dinâmica",
     "C3-v0": "C3-v0 · token reutilizável",
     "C3-v1": "C3-v1 · sessão criptográfica",
+    "C3-agentless": "C3-agentless · zero-touch por fingerprint",
 }
 
 REPORT_TITLES = {
@@ -65,6 +66,8 @@ REPORT_TITLES = {
     frozenset({"C3-v0", "C3-v1"}): "C3 · Segmentação de VLANs por Identidade Criptográfica em Plano de Dados P4",
     frozenset({"C3-v0"}): "C3-v0 · ablação do token reutilizável",
     frozenset({"C3-v1"}): "C3-v1 · sessão por identidade criptográfica",
+    frozenset({"C3-agentless"}): "C3-agentless · segmentação zero-touch por fingerprint",
+    frozenset({"C3-v0", "C3-v1", "C3-agentless"}): "C3 · Comparação entre token, identidade criptográfica e zero-touch",
 }
 
 VARIANT_LABELS = {
@@ -80,6 +83,11 @@ VARIANT_LABELS = {
     "fast-token": "token C3-v0",
     "replay": "replay",
     "secure-reattach-load": "reattach sob carga",
+    "fingerprint-reattach": "fingerprint reattach",
+    "fingerprint-fast-path": "fingerprint fast path",
+    "duplicate-identity": "identidade duplicada",
+    "unknown-fingerprint": "fingerprint desconhecido",
+    "sequential-clone": "clone sequencial",
 }
 
 METRIC_LABELS = {
@@ -98,6 +106,11 @@ FAILURE_OUTCOMES = {
     "challenge_port_mismatch": "porta divergente",
     "session_unknown": "sessão desconhecida",
     "session_port_mismatch": "sessão em porta divergente",
+    "duplicate_asset_active_on_multiple_ports": "duas portas bloqueadas",
+    "fingerprint_below_threshold": "fingerprint em quarentena",
+    "ambiguous_fingerprint": "fingerprint ambíguo\nem quarentena",
+    "asset_conflict_lockdown": "ativo bloqueado até revisão",
+    "sequential_clone_fingerprint_accepted": "clone sequencial aceito\n(risco residual)",
 }
 
 PALETTE = {

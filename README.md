@@ -15,12 +15,14 @@ dos diretórios e dos arquivos P4 são mantidos para preservar a reprodução.
 | C2 | PEAP, EAP-TLS full, EAP-TLS resumed, MAB e clone de MAC |
 | C3-v0 | Ablação do token HMAC/epoch, incluindo replay aceito |
 | C3-v1 | Challenge-response HMAC, sessão `(porta, device_id, session_id)`, fast path e replay bloqueado |
+| C3-agentless | Classificação central por MAC, DHCP, fabricante e tráfego; lease P4 `(porta, MAC)`, quarentena e contenção de duplicidade |
 
 ## As três arquiteturas na prática
 
 As figuras abaixo usam a mesma linguagem visual e mostram a diferença
-operacional entre localização física, autenticação centralizada e identidade
-criptográfica aplicada no caminho rápido.
+operacional entre localização física, autenticação centralizada e decisão de
+identidade aplicada no caminho rápido. Em C3, a figura separa explicitamente
+o modo zero-touch `C3-agentless` da referência criptográfica `C3-v1`.
 
 Os endpoints e servidores das três figuras usam ícones de
 [computador portátil](https://www.flaticon.com/br/icone-gratis/computador-portatil_10609758)
@@ -48,11 +50,22 @@ autenticador, RADIUS e atributos de túnel para atribuição dinâmica de VLAN.
 
 ![Arquitetura prática da segmentação de VLANs por identidade criptográfica em plano de dados P4](cenario3_colorless_tese/figuras/arquitetura.png)
 
+**Dois modos C3, com propriedades distintas.** `C3-agentless` não exige
+agente, `device_id` ou `Kd` no endpoint: a controladora correlaciona sinais
+que já observa — MAC, fingerprint DHCP quando disponível, fabricante/OUI,
+perfil de tráfego e extensões futuras — e conserva o `asset_id` somente no
+inventário. Depois da decisão, o P4 aplica uma lease efêmera por
+`(ingress_port, source_mac)`. Isso aumenta a compatibilidade com dispositivos
+fechados, mas é classificação de risco, não prova criptográfica de posse.
+
+`C3-v1` permanece a referência segura: o endpoint ou `identity-adapter` possui
+`Kd`, prova posse por HMAC e o P4 aplica a sessão por
+`(ingress_port, device_id, session_id)`.
+
 **Referências de arquitetura e precedentes.** As fontes abaixo sustentam os
 elementos de portas colorless, autenticação leve e enforcement em plano de
-dados programável. Elas não afirmam que C3-v1 seja uma reprodução literal de
-outro sistema: neste laboratório, a `Kd` permanece no controlador e o P4
-aplica somente a sessão já validada.
+dados programável. Elas não afirmam que C3-v1 ou C3-agentless sejam uma
+reprodução literal de outro sistema.
 
 - [1] Juniper Networks. [*Dynamic VLAN Assignment for Colorless Ports — Junos OS TechLibrary*](https://www.juniper.net/documentation/us/en/software/junos/user-access/topics/concept/dynamic-vlan-assignment-colorless-ports.html), 2024.
 - [4] Almaini, A.; Al-Dubai, A.; Romdhani, I.; Schramm, M. *Delegation of Authentication to the Data Plane in Software-Defined Networks*. IEEE IUCC/DSCI/SmartCNS, 2019.
@@ -68,6 +81,15 @@ No mecanismo principal, a prova é um HMAC de `device_id`, `client_nonce`,
 a sessão instalada fica vinculada à porta de ingresso. O controlador valida a
 prova com a `Kd`; o P4 aplica, por pacote, apenas o match da sessão já aceita.
 
+**Duplicidade no C3-agentless.** Se duas observações resolvem para o mesmo
+`asset_id` de inventário enquanto ambas as portas estão ativas, a controladora
+remove todas as leases P4 daquele ativo, mantém `default drop` nas duas portas,
+gera um conflito com `asset_id`, portas, MACs/digests e horário, e exige revisão
+do operador antes de uma nova observação. O caso E15 demonstra essa contenção.
+O caso E17 é deliberadamente diferente: se a porta original sofreu link-down e
+o clone reproduz todos os sinais, ele pode ser aceito; essa falsa aceitação é
+registrada como limitação residual, não omitida.
+
 ## Execução recomendada
 
 Pré-requisitos: Python 3.10+ e `numpy`, `scipy` e `matplotlib` conforme
@@ -76,7 +98,7 @@ permissões de rede são opcionais para o caminho de referência; o profile real
 é ativado separadamente.
 
 ```bash
-# Piloto SDD: 20 blocos, todas as células E1–E12
+# Piloto SDD: 20 blocos, todas as células E1–E17
 python3 run_matrix.py --phase pilot --blocks 20 --seed 20260829
 
 # Resumo estatístico da última coleta
@@ -115,7 +137,18 @@ python3 cenario2_dot1x_peap/experiments.py --quick --report
 ### C3 · Segmentação de VLANs por Identidade Criptográfica em Plano de Dados P4
 
 ```bash
+# Comparação completa: C3-v0, C3-v1 e C3-agentless
 python3 cenario3_colorless_tese/experiments.py --quick --report
+
+# Apenas os fluxos criptográficos (ablação + C3-v1)
+python3 cenario3_colorless_tese/experiments.py --mode crypto --quick --report
+
+# Zero-touch: endpoint sem credencial persistente; gera relatório E13–E17
+python3 cenario3_colorless_tese/experiments.py --mode agentless --quick --report
+
+# Demonstra a contenção: duas portas para o mesmo asset são bloqueadas e reportadas
+python3 cenario3_colorless_tese/scripts/agentless_identity_demo.py --case duplicate
+
 (cd cenario3_colorless_tese && python3 -B -m unittest discover -s tests -v)
 ```
 
@@ -155,6 +188,10 @@ células são:
 | E9 | MAB com MAC clonado | falsa aceitação registrada |
 | E10 / E11 | replay C3-v0 / C3-v1 | aceito em v0 / bloqueado em v1 |
 | E12 | C3-v1 sob carga e miss-flood | reattach válido + rate limit |
+| E13 / E14 | C3-agentless reattach / fast path | nova lease ou lookup por `(porta, MAC)` após classificação no servidor |
+| E15 | C3-agentless com o mesmo `asset_id` em duas portas | ambas as leases removidas, portas reportadas e bloqueadas |
+| E16 | C3-agentless com fingerprint desconhecido | quarentena recomendada (VLAN 999) ou `default drop` |
+| E17 | clone sequencial C3-agentless | falsa aceitação registrada como risco residual |
 
 O caso C3-v1 é separado em duas camadas: o controlador verifica o HMAC com a
 `Kd` do dispositivo e consome o challenge; o P4 aplica a sessão por match
@@ -162,6 +199,25 @@ exato em `(ingress_port, device_id, session_id)`. Não há `epoch` no HMAC de
 C3-v1. O arquivo
 [`cenario3_colorless_tese/p4/colorless_v1.p4`](cenario3_colorless_tese/p4/colorless_v1.p4)
 documenta esse contrato de enforcement. O P4 não recebe a `Kd`.
+
+No `C3-agentless`, [`common/agentless.py`](common/agentless.py) resolve um
+`asset_id` que existe apenas no servidor. A política configurável do testbed
+combina MAC (0,45), fingerprint DHCP (0,20), fabricante/OUI (0,15) e perfil de
+tráfego (0,20), exige confiança mínima 0,80 e pelo menos dois sinais
+secundários. Esses pesos são parâmetros de laboratório, não uma alegação de
+precisão universal. O contrato P4 em
+[`colorless_agentless.p4`](cenario3_colorless_tese/p4/colorless_agentless.p4)
+é apenas `(ingress_port, ethernet.src_addr) → forward/VLAN`; o switch não vê
+`asset_id`, fingerprint, `device_id` ou `Kd`.
+
+O fingerprint DHCP é opcional em uma implantação: o piloto de referência usa
+perfis determinísticos para exercitar a lógica e manter reprodutibilidade; uma
+rede com IP estático deve substituí-lo por sinais efetivamente observados ou
+reduzir a confiança. A coleta de DHCP, inventário e telemetria deve ocorrer em
+serviços confiáveis da controladora, não ser declarada pelo endpoint como prova.
+O backend aceita uma observação completa no formato
+[`agentless_observation_pc01.json`](cenario3_colorless_tese/examples/agentless_observation_pc01.json),
+que funciona como fronteira explícita para um coletor DHCP/telemetria real.
 
 ## Dados e estatística
 
@@ -212,20 +268,33 @@ por bloqueio e falsa aceitação, não por boxplot de latência.
 
 ### Visualizações estatísticas geradas
 
-As três figuras abaixo são regeneradas com `MPLBACKEND=Agg python3
-comparacao/figuras.py` a partir da coleta disponível em `results/raw/`.
+As três figuras abaixo foram geradas com o piloto de 20 blocos do modelo de
+referência, incluindo E13–E17 (`seed=20260829`). Elas podem ser regeneradas,
+sem editar imagem manualmente, com uma nova coleta completa e:
+
+```bash
+MPLBACKEND=Agg python3 comparacao/figuras.py
+```
+
+São visualizações da referência discreta; os JSONs BMv2 permanecem separados
+por `measurement_mode`.
 
 #### Distribuições por célula
 
-![Distribuições por célula, com C2, C3 e casos de segurança](comparacao/figuras/boxplots_comparativos.png)
+![Distribuições por célula, com C2, C3 e casos agentless](comparacao/figuras/boxplots_comparativos.png)
 
 #### Corretude e segurança
 
 ![Taxa de bloqueio observada nos casos de corretude e segurança](comparacao/figuras/taxa_bloqueio_e_d.png)
 
+E15 e E16 devem aparecer bloqueados; E17 deve aparecer com bloqueio zero
+porque representa, intencionalmente, o clone sequencial aceito. A métrica de
+falsa aceitação correspondente é mantida nas tabelas e no relatório PDF/CSV,
+para que “zero bloqueio” não seja interpretado como sucesso de segurança.
+
 #### Tempo por fluxo
 
-![Tempo registrado por fluxo, sem misturar a janela D2](comparacao/figuras/reacao_e_c_ponta_a_ponta.png)
+![Tempo registrado por fluxo, incluindo C3-agentless, sem misturar a janela D2](comparacao/figuras/reacao_e_c_ponta_a_ponta.png)
 
 ## Provisionamento de `Kd`
 
@@ -247,8 +316,8 @@ de ameaça.
 ## P4/BMv2 real e limites
 
 Os artefatos P4 históricos de cada cenário permanecem disponíveis para
-inspeção e testes. O caminho real está implementado no profile Docker de
-C3-v1 e foi validado end-to-end neste ambiente com `p4c`,
+inspeção e testes. Há dois profiles Docker independentes: `real` para C3-v1 e
+`agentless` para a variante zero-touch. Ambos usam `p4c`,
 `simple_switch_grpc`, P4Runtime e duas veths:
 
 ```bash
@@ -257,15 +326,20 @@ C3-v1 e foi validado end-to-end neste ambiente com `p4c`,
 # da sessão à porta de ingresso.
 bash cenario3_colorless_tese/scripts/run_real_bmv2.sh
 
-# Verifica compilabilidade dos quatro fontes P4 no container p4c.
+# Compila C3-agentless, instala observed_asset_policy e envia Ethernet comum.
+# A sonda verifica MAC autorizado, MAC desconhecido e a porta de ingresso errada.
+bash cenario3_colorless_tese/scripts/run_real_agentless_bmv2.sh
+
+# Verifica compilabilidade dos cinco fontes P4 no container p4c.
 docker compose --profile real -f cenario3_colorless_tese/docker-compose.yml \
   run --rm p4c-v1 \
   python3 scripts/compile_bmv2.py --all
 ```
 
-Os artefatos reais ficam em `results/real_bmv2/` (`p4runtime_controller_*.json`
-e `packet_probe_*.json`) e contêm hashes do P4Info, JSON e da evidência de
-leitura da tabela. A última execução validada, em 2026-08-29, apresentou:
+Os artefatos reais ficam em `results/real_bmv2/` (`p4runtime_controller_*.json`,
+`packet_probe_*.json`, `agentless_p4runtime_controller_*.json` e
+`agentless_packet_probe_*.json`) e contêm hashes do P4Info, JSON e da evidência
+de leitura da tabela. A execução C3-v1 registrada em 2026-08-29 apresentou:
 
 | Evidência | Resultado |
 | --- | ---: |
@@ -276,10 +350,25 @@ leitura da tabela. A última execução validada, em 2026-08-29, apresentou:
 | Latência dataplane p50 / p95 | 0,959 / 1,581 ms |
 | Instalação P4Runtime p50 / p95 | 0,280 / 0,645 ms |
 
+A execução C3-agentless registrada nesta máquina validou o contrato sem
+identidade no fio:
+
+| Evidência C3-agentless | Resultado |
+| --- | ---: |
+| Lease instalada / lida de volta | 1 / 1 |
+| Ethernet comum autorizado | 30 / 30 (100%) |
+| Falsa aceitação: MAC desconhecido | 0 / 30 |
+| Falsa aceitação: MAC autorizado na porta errada | 0 / 30 |
+| Latência dataplane p50 / p95 | 1,344 / 1,528 ms |
+| Instalação P4Runtime | 14,532 ms (n=1) |
+
 O smoke usa `kd_source=ephemeral_lab_only` por padrão; para uma identidade
-provisionada, passe o arquivo de segredos ao controlador. Esses números são
-uma amostra funcional do BMv2 nesta máquina e não devem ser apresentados como
-desempenho de ASIC. O runner comum não mistura esse relógio
+provisionada, passe o arquivo de segredos ao controlador **somente no C3-v1**.
+O C3-agentless não gera nem recebe `Kd`; ele usa sinais do inventário do
+servidor e deixa explícito no JSON `endpoint_credentials_required=false`.
+Esses números são amostras funcionais do BMv2 nesta máquina, não uma comparação
+de desempenho entre variantes nem desempenho de ASIC. O runner comum não
+mistura esse relógio
 `host_monotonic_ns` com `reference_discrete_event_simulation`:
 `comparacao/stats.py` particiona ambos por `measurement_mode`. O BMv2 é um
 switch de referência para desenvolvimento e validação funcional; tempos de

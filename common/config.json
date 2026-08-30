@@ -13,6 +13,9 @@
   },
   "session_duration_min": 30,
   "challenge_ttl_s": 2,
+  "agentless_lease_ttl_s": 300,
+  "agentless_confidence_threshold": 0.8,
+  "agentless_required_secondary_signals": 2,
   "mab_timeout_ms": 3000,
   "reference_timing_ms": {
     "c1": {
@@ -35,6 +38,13 @@
       "token_decision": 0.18,
       "token_forward": 0.7,
       "forward": 1.7
+    },
+    "agentless": {
+      "classification": 1.05,
+      "p4runtime_install": 2.4,
+      "fast_decision": 0.1,
+      "fast_forward": 0.38,
+      "forward": 1.25
     }
   },
   "randomization": {
@@ -63,6 +73,9 @@
     ["E6", "E3"],
     ["E6", "E8"],
     ["E7", "E6"],
-    ["E12", "E6"]
+    ["E12", "E6"],
+    ["E13", "E4"],
+    ["E13", "E6"],
+    ["E14", "E7"]
   ]
 }

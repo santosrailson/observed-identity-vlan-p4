@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from common.agentless import AgentlessIdentityEngine, FingerprintObservation, observation_for, profiles_from_devices
 from common.matrix import run_matrix
 from common.schema import REQUIRED_FIELDS, validate_record
 from common.simulators import SecureIdentityEngine, provision_devices
@@ -20,8 +21,8 @@ class ReferenceMatrixIntegrationTests(unittest.TestCase):
             result, manifest, records = run_matrix(blocks=2, seed=17, output=output)
             self.assertEqual(result, output)
             self.assertTrue(manifest.exists())
-            self.assertEqual(len(records), 26)
-            self.assertEqual(len(output.read_text(encoding="utf-8").splitlines()), 26)
+            self.assertEqual(len(records), 36)
+            self.assertEqual(len(output.read_text(encoding="utf-8").splitlines()), 36)
 
             for record in records:
                 validate_record(record)
@@ -40,10 +41,29 @@ class ReferenceMatrixIntegrationTests(unittest.TestCase):
             self.assertTrue(all(row["success"] for row in by_experiment["E6"]))
             self.assertTrue(all(row["success"] for row in by_experiment["E7"]))
             self.assertTrue(all(row["rate_limited"] > 0 for row in by_experiment["E12"]))
+            self.assertTrue(all(row["success"] for row in by_experiment["E13"]))
+            self.assertTrue(all(row["success"] for row in by_experiment["E14"]))
+            self.assertTrue(
+                all(
+                    row["blocked"]
+                    and row["failure_reason"] == "duplicate_asset_active_on_multiple_ports"
+                    and row["conflicting_ports"] == [1, 3]
+                    and row["table_entries"] == 0
+                    for row in by_experiment["E15"]
+                )
+            )
+            self.assertTrue(all(row["blocked"] and row["quarantine_vlan"] == 999 for row in by_experiment["E16"]))
+            self.assertTrue(
+                all(
+                    row["false_acceptance"]
+                    and row["failure_reason"] == "sequential_clone_fingerprint_accepted"
+                    for row in by_experiment["E17"]
+                )
+            )
 
             loaded_manifest = json.loads(manifest.read_text(encoding="utf-8"))
-            self.assertEqual(loaded_manifest["record_count"], 26)
-            self.assertEqual(loaded_manifest["cells_per_block"], 13)
+            self.assertEqual(loaded_manifest["record_count"], 36)
+            self.assertEqual(loaded_manifest["cells_per_block"], 18)
 
             second_output = Path(directory) / "matrix-second.jsonl"
             _, _, second_records = run_matrix(blocks=2, seed=17, output=second_output)
@@ -80,6 +100,55 @@ class ReferenceMatrixIntegrationTests(unittest.TestCase):
         self.assertTrue(engine.accept_v0(token, 1, 3)["accepted"])
         self.assertTrue(engine.accept_v0(token, 1, 4)["accepted"])
 
+    def test_agentless_duplicate_lockdown_reports_both_ports_and_requires_review(self) -> None:
+        devices = provision_devices(123)
+        engine = AgentlessIdentityEngine(profiles_from_devices(devices.values()))
+        profile = engine.profile("pc-01")
+        observation = observation_for(profile)
+        self.assertTrue(engine.observe(observation, 1, 1_000)["accepted"])
+        duplicate = engine.observe(observation, 3, 2_000)
+        self.assertFalse(duplicate["accepted"])
+        self.assertEqual(duplicate["failure_reason"], "duplicate_asset_active_on_multiple_ports")
+        self.assertEqual(duplicate["blocked_ports"], [1, 3])
+        self.assertEqual(duplicate["table_entries_removed"], 1)
+        self.assertEqual(duplicate["p4_operations"][0]["operation"], "delete")
+        self.assertEqual(duplicate["p4_operations"][0]["ingress_port"], 1)
+        self.assertEqual(duplicate["p4_enforcement"]["ports_without_allow_lease"], [1, 3])
+        self.assertFalse(engine.fast_path(1, observation.source_mac, 3_000)["accepted"])
+        self.assertFalse(engine.fast_path(3, observation.source_mac, 3_000)["accepted"])
+        self.assertEqual(engine.conflict_report()[0]["ports"], [1, 3])
+        self.assertFalse(engine.observe(observation, 3, 4_000)["accepted"])
+        self.assertTrue(engine.resolve_conflict("pc-01")["resolved"])
+        self.assertTrue(engine.observe(observation, 3, 5_000)["accepted"])
+
+    def test_agentless_reattach_and_sequential_clone_are_distinguished(self) -> None:
+        devices = provision_devices(123)
+        profile = AgentlessIdentityEngine(profiles_from_devices(devices.values())).profile("pc-01")
+        observation = observation_for(profile)
+
+        reattach = AgentlessIdentityEngine(profiles_from_devices(devices.values()))
+        self.assertTrue(reattach.observe(observation, 1, 1_000)["accepted"])
+        self.assertEqual(reattach.link_down(1), 1)
+        self.assertEqual(reattach.last_link_down_operations[0]["reason"], "link_down_revocation")
+        self.assertTrue(reattach.observe(observation, 3, 2_000)["accepted"])
+
+        clone = AgentlessIdentityEngine(profiles_from_devices(devices.values()))
+        self.assertTrue(clone.observe(observation, 1, 1_000)["accepted"])
+        clone.link_down(1)
+        # Limitação deliberadamente exposta: sem posse de segredo, um clone
+        # sequencial que reproduz todos os sinais observáveis pode passar.
+        self.assertTrue(clone.observe(observation, 3, 2_000)["accepted"])
+
+        unknown = FingerprintObservation(
+            source_mac=devices["attacker-01"].mac,
+            dhcp_fingerprint="1,3,6,15,28",
+            manufacturer="unrecognized-device",
+            traffic_profile="scanning-burst",
+        )
+        rejected = clone.observe(unknown, 4, 3_000)
+        self.assertEqual(rejected["failure_reason"], "fingerprint_below_threshold")
+        self.assertEqual(rejected["recommended_quarantine_vlan"], 999)
+
     def test_link_recorder_uses_debounce_and_monotonic_timestamps(self) -> None:
         recorder = LinkEventRecorder(debounce_ms=100)
         recorder.link_down(3, 1_000)
@@ -115,6 +184,15 @@ class ReferenceMatrixIntegrationTests(unittest.TestCase):
         self.assertIn("hdr.identity.device_id : exact", source)
         self.assertIn("hdr.identity.session_id : exact", source)
         self.assertNotIn("bit<256>", source)
+
+    def test_agentless_p4_contract_exposes_only_observed_port_mac(self) -> None:
+        source = (Path(__file__).resolve().parents[2] / "cenario3_colorless_tese/p4/colorless_agentless.p4").read_text(encoding="utf-8")
+        self.assertIn("table observed_asset_policy", source)
+        self.assertIn("standard_metadata.ingress_port : exact", source)
+        self.assertIn("hdr.ethernet.src_addr : exact", source)
+        self.assertIn("default_action = drop();", source)
+        self.assertNotIn("device_id : exact", source)
+        self.assertNotIn("session_id : exact", source)
 
 
 if __name__ == "__main__":

@@ -473,36 +473,38 @@ def architecture_dot1x(destination: Path) -> None:
 
 
 def architecture_colorless(destination: Path) -> None:
-    if _copy_canonical_architecture("c3", destination):
-        return
+    # A arte canônica histórica descrevia somente C3-v1. C3 agora inclui a
+    # variante zero-touch, portanto esta composição é gerada diretamente para
+    # que README e fonte mantenham o mesmo contrato visual.
     fig, ax = _canvas(
         "Arquitetura comparativa · cenário 3",
-        "Segmentação de VLANs por identidade criptográfica",
-        "A política acompanha a identidade; uma sessão HMAC ligada à porta é aplicada no fast path do plano de dados P4",
+        "Segmentação de VLANs por identidade no plano de dados P4",
+        "C3-agentless classifica no servidor sem configurar o endpoint; C3-v1 preserva a referência com prova criptográfica",
     )
-    _panel(ax, 0.045, 0.190, 0.910, 0.600, "Topologia orientada à identidade", "controle criptográfico separado do encaminhamento")
-    _criterion(ax, 0.070, 0.700, "IDENTIDADE + PROVA", "device_id + HMAC → sessão P4", color=PALETTE["blue"])
-    _panel(ax, 0.065, 0.505, 0.870, 0.180, "Plano de controle", "compilação, prova e programação P4Runtime")
-    _panel(ax, 0.065, 0.235, 0.870, 0.220, "Plano de dados", "encaminhamento somente após match exato da sessão")
+    _panel(ax, 0.045, 0.190, 0.910, 0.600, "Topologia orientada à identidade", "decisão centralizada; P4 aplica somente leases efêmeras")
+    _criterion(ax, 0.070, 0.700, "C3-AGENTLESS", "sinais observados → asset_id somente no servidor", color=PALETTE["teal"])
+    _panel(ax, 0.065, 0.505, 0.870, 0.180, "Plano de controle", "coleta de sinais, inventário, contenção de duplicidade e P4Runtime")
+    _panel(ax, 0.065, 0.235, 0.870, 0.220, "Plano de dados", "Ethernet normal; default drop antes de uma lease permitida")
 
-    _real_node(ax, 0.085, 0.520, 0.175, 0.130, "Compilador", "colorless_v1.p4\nJSON + P4Info", accent=PALETTE["orange"], kind="compiler", footer="p4c")
-    _real_node(ax, 0.355, 0.525, 0.235, 0.125, "Controlador de identidade", "verifica HMAC\ncria / revoga sessão", accent=PALETTE["blue"], kind="controller", footer="Kd permanece protegido")
-    _arrow(ax, (0.260, 0.587), (0.355, 0.587), "artefatos P4", color=PALETTE["orange"], label_xy=(0.307, 0.637))
+    _real_node(ax, 0.085, 0.525, 0.200, 0.125, "Sinais observados", "MAC + DHCP\nOUI/fabricante + tráfego", accent=PALETTE["orange"], kind="monitor", footer="sem agente no endpoint")
+    _real_node(ax, 0.365, 0.520, 0.245, 0.130, "Controlador / inventário", "classifica confiança\nasset_id só no servidor", accent=PALETTE["teal"], kind="controller", footer="C3-agentless")
+    _real_node(ax, 0.710, 0.525, 0.205, 0.125, "Controle C3-v1", "nonce + HMAC\nKd no cliente/adaptador", accent=PALETTE["blue"], kind="lock", footer="referência criptográfica")
+    _arrow(ax, (0.285, 0.587), (0.365, 0.587), "telemetria", color=PALETTE["orange"], label_xy=(0.325, 0.637))
+    _arrow(ax, (0.710, 0.555), (0.610, 0.555), "modo v1", color=PALETTE["blue"], control=True, label_xy=(0.660, 0.522), rad=0.06)
 
-    _real_node(ax, 0.085, 0.285, 0.190, 0.120, "PC-01 · identidade", "device_id provisionado\nporta 1 ou porta 2", accent=PALETTE["blue"], kind="lock", asset="laptop", footer="Kd no endpoint")
-    _hardware_switch(ax, 0.375, 0.275, 0.290, 0.155, "S1 · plano de dados P4", "C3Ingress.session_policy", accent=PALETTE["teal"], port_colors=[PALETTE["blue"], PALETTE["blue"], PALETTE["green"], PALETTE["line"]], footer="default drop · portas 1 / 2")
-    _real_node(ax, 0.745, 0.285, 0.170, 0.120, "Servidor", "recurso VLAN 10\nporta 2", accent=PALETTE["green"], kind="server", asset="server", footer="segmento correto")
-    _arrow(ax, (0.275, 0.345), (0.375, 0.345), "device_id + session_id", color=PALETTE["blue"], label_xy=(0.325, 0.392))
-    _arrow(ax, (0.665, 0.345), (0.745, 0.345), "VLAN 10", color=PALETTE["green"], label_xy=(0.705, 0.392))
-    _arrow(ax, (0.472, 0.525), (0.520, 0.430), "P4Runtime\nWrite / Read", color=PALETTE["blue"], control=True, label_xy=(0.575, 0.490), rad=0.08)
-    _arrow(ax, (0.430, 0.525), (0.180, 0.405), "nonce + HMAC", color=PALETTE["orange"], control=True, label_xy=(0.280, 0.480), rad=0.11)
-    _badge(ax, 0.085, 0.245, "mobilidade: p1 ↔ p2", color=PALETTE["blue"], width=0.150)
-    ax.text(0.250, 0.260, "a mesma identidade recebe nova sessão; a política continua VLAN 10", color=PALETTE["muted"], fontsize=7.55, va="center")
-    _badge(ax, 0.525, 0.245, "match: (porta, device_id, session_id)", color=PALETTE["red"], width=0.250)
+    _real_node(ax, 0.085, 0.285, 0.205, 0.120, "Notebook / IoT", "sem device_id\nsem Kd · sem agente", accent=PALETTE["teal"], kind="pc", asset="laptop", footer="Ethernet + DHCP normal")
+    _hardware_switch(ax, 0.385, 0.275, 0.300, 0.155, "S1 · plano de dados P4", "observed_asset_policy", accent=PALETTE["teal"], port_colors=[PALETTE["teal"], PALETTE["red"], PALETTE["green"], PALETTE["line"]], footer="match: (porta, MAC) · default drop")
+    _real_node(ax, 0.755, 0.285, 0.160, 0.120, "Servidor", "recurso\nVLAN 10", accent=PALETTE["green"], kind="server", asset="server", footer="segmento permitido")
+    _arrow(ax, (0.290, 0.345), (0.385, 0.345), "Ethernet normal", color=PALETTE["teal"], label_xy=(0.337, 0.392))
+    _arrow(ax, (0.685, 0.345), (0.755, 0.345), "VLAN 10", color=PALETTE["green"], label_xy=(0.720, 0.392))
+    _arrow(ax, (0.488, 0.520), (0.535, 0.430), "P4Runtime\nupsert / delete", color=PALETTE["teal"], control=True, label_xy=(0.600, 0.490), rad=0.08)
+    _badge(ax, 0.085, 0.245, "reattach: p1 → p3", color=PALETTE["teal"], width=0.150)
+    _badge(ax, 0.255, 0.245, "mesmo asset em p1 + p3 → bloqueia ambos", color=PALETTE["red"], width=0.270)
+    ax.text(0.540, 0.260, "clone sequencial ainda é risco residual; C3-v1 é o controle criptográfico.", color=PALETTE["muted"], fontsize=7.15, va="center")
     _footer(
         ax,
-        "E-D · Replay comparável",
-        "C3-v0 aceita o mesmo token em outra porta; C3-v1 consome o desafio e exige sessão ligada à porta.",
+        "E13–E17 · disponibilidade com contenção explícita",
+        "Ao ver o mesmo asset ativo em duas portas, o controlador remove as leases P4, relata as portas e exige revisão; não há prova de posse de segredo.",
         tone="teal",
     )
     _visual_credit(ax)
@@ -558,8 +560,8 @@ def architecture_real_backend(destination: Path) -> None:
 def boxplots(rows: List[dict], destination: Path) -> None:
     groups = {
         "C2 · autenticação": ("E2", "E3", "E4", "E5"),
-        "C3 · reattach": ("E6", "E7", "E8", "E12"),
-        "segurança": ("E9", "E10", "E11"),
+        "C3 · reattach": ("E6", "E7", "E8", "E13", "E14", "E12"),
+        "segurança": ("E9", "E10", "E11", "E15", "E16", "E17"),
     }
     by_experiment: Dict[str, List[float]] = defaultdict(list)
     for row in rows:
@@ -584,14 +586,18 @@ def boxplots(rows: List[dict], destination: Path) -> None:
 
 
 def blocking_rate(rows: List[dict], destination: Path) -> None:
-    experiments = ("E1", "E9", "E10", "E11")
+    experiments = ("E1", "E9", "E10", "E11", "E15", "E16", "E17")
     grouped: Dict[str, List[dict]] = defaultdict(list)
     for row in rows:
         if row.get("experiment") in experiments:
             grouped[row["experiment"]].append(row)
     rates = [sum(bool(row["blocked"]) for row in grouped[experiment]) / len(grouped[experiment]) if grouped[experiment] else 0.0 for experiment in experiments]
     fig, ax = plt.subplots(figsize=(8.5, 4.8))
-    bars = ax.bar(list(experiments), rates, color=[PALETTE["orange"], PALETTE["orange"], PALETTE["red"], PALETTE["green"]])
+    bars = ax.bar(
+        list(experiments),
+        rates,
+        color=[PALETTE["orange"], PALETTE["orange"], PALETTE["red"], PALETTE["green"], PALETTE["green"], PALETTE["green"], PALETTE["red"]],
+    )
     ax.set_ylim(0, 1.08); ax.set_ylabel("taxa de bloqueio")
     ax.set_title("Corretude e segurança — bloqueio observado")
     ax.grid(axis="y", alpha=0.25)
@@ -600,7 +606,7 @@ def blocking_rate(rows: List[dict], destination: Path) -> None:
 
 
 def reaction_window(rows: List[dict], destination: Path) -> None:
-    experiments = ("E2", "E3", "E4", "E5", "E6", "E7", "E8", "E12")
+    experiments = ("E2", "E3", "E4", "E5", "E6", "E7", "E8", "E13", "E14", "E12")
     data = defaultdict(list)
     for row in rows:
         if row.get("experiment") in experiments and row.get("metric_ms") is not None:
@@ -625,7 +631,7 @@ def _metric_values(rows: List[dict], experiments: Tuple[str, ...]) -> Dict[str, 
 
 
 def ecdf(rows: List[dict], destination: Path) -> None:
-    values = _metric_values(rows, ("E2", "E4", "E6", "E7"))
+    values = _metric_values(rows, ("E2", "E4", "E6", "E7", "E13", "E14"))
     fig, ax = plt.subplots(figsize=(8.5, 5.0))
     for experiment, items in values.items():
         ordered = sorted(items)
@@ -637,7 +643,7 @@ def ecdf(rows: List[dict], destination: Path) -> None:
 
 
 def percentile_by_class(rows: List[dict], destination: Path) -> None:
-    selected = ("E2", "E4", "E6", "E7")
+    selected = ("E2", "E4", "E6", "E7", "E13", "E14")
     grouped: Dict[Tuple[str, str], List[float]] = defaultdict(list)
     for row in rows:
         if row.get("experiment") in selected and row.get("metric_ms") is not None:
@@ -656,7 +662,7 @@ def percentile_by_class(rows: List[dict], destination: Path) -> None:
 
 
 def block_drift(rows: List[dict], destination: Path) -> None:
-    selected = ("E2", "E4", "E6", "E12")
+    selected = ("E2", "E4", "E6", "E13", "E12")
     grouped: Dict[str, Dict[int, List[float]]] = defaultdict(lambda: defaultdict(list))
     for row in rows:
         if row.get("experiment") in selected and row.get("metric_ms") is not None:
@@ -705,13 +711,13 @@ def c1_correctness(rows: List[dict], destination: Path) -> None:
 
 
 def far_frr(rows: List[dict], destination: Path) -> None:
-    experiments = ("E9", "E10", "E11")
+    experiments = ("E9", "E10", "E11", "E15", "E16", "E17")
     far = [sum(bool(row.get("false_acceptance")) for row in rows if row["experiment"] == experiment) / max(1, sum(row["experiment"] == experiment for row in rows)) for experiment in experiments]
     blocked = [sum(bool(row.get("blocked")) for row in rows if row["experiment"] == experiment) / max(1, sum(row["experiment"] == experiment for row in rows)) for experiment in experiments]
     fig, ax = plt.subplots(figsize=(8.0, 4.8)); positions = list(range(len(experiments))); width = 0.36
     ax.bar([pos - width / 2 for pos in positions], far, width, label="falsa aceitação", color=PALETTE["red"])
     ax.bar([pos + width / 2 for pos in positions], blocked, width, label="bloqueado", color=PALETTE["green"])
-    ax.set_xticks(positions, experiments); ax.set_ylim(0, 1.08); ax.set_ylabel("taxa"); ax.set_title("A3/A7/A11 — FAR e bloqueio"); ax.grid(axis="y", alpha=0.25); ax.legend()
+    ax.set_xticks(positions, experiments); ax.set_ylim(0, 1.08); ax.set_ylabel("taxa"); ax.set_title("Segurança — falsa aceitação e bloqueio"); ax.grid(axis="y", alpha=0.25); ax.legend()
     fig.savefig(destination, bbox_inches="tight"); plt.close(fig)
 
 

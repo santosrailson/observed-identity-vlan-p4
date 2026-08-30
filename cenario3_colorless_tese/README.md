@@ -1,104 +1,161 @@
-# Cenário 3 — C3: Segmentação de VLANs por Identidade Criptográfica em Plano de Dados P4
+# Cenário 3 — Segmentação de VLANs por Identidade Criptográfica em Plano de Dados P4
 
-O núcleo comparável foi dividido explicitamente em duas versões:
+O C3 agora reúne três variantes comparáveis, sem confundir seus níveis de
+segurança:
 
-- `C3-v0`: token HMAC/epoch reutilizável, mantido como ablação e demonstração
-  da vulnerabilidade de replay;
-- `C3-v1`: challenge-response HMAC com `Kd` por dispositivo, nonce do cliente
-  e servidor, `session_id` não sequencial, TTL, revogação por link-down e
-  enforcement na chave `(ingress_port, device_id, session_id)`.
+- `C3-v0`: token HMAC/epoch reutilizável, preservado como ablação e demonstração
+  de replay;
+- `C3-v1`: challenge-response HMAC com `Kd`, nonces, `session_id`, revogação por
+  link-down e enforcement em `(ingress_port, device_id, session_id)`;
+- `C3-agentless`: modo zero-touch para equipamentos sem agente, segredo ou
+  armazenamento local. A controladora correlaciona sinais observados e instala
+  uma lease P4 em `(ingress_port, source_mac)`.
 
-Em C3-v1, `epoch` não entra no HMAC: ele é exclusivo da ablação C3-v0. A
-proteção contra replay de v1 vem do challenge com nonces, do `session_id`, do
-consumo do desafio e do vínculo da sessão à porta.
+![Arquitetura prática do C3: modo agentless e referência criptográfica](figuras/arquitetura.png)
 
-![Arquitetura prática da segmentação de VLANs por identidade criptográfica em plano de dados P4](figuras/arquitetura.png)
+## C3-agentless: o que fica — e o que não fica — no dispositivo
+
+O endpoint não carrega `device_id`, `asset_id`, `Kd`, agente ou configuração
+específica do C3. Ele usa Ethernet e DHCP normais. O `asset_id` canônico existe
+somente no inventário da controladora e é obtido por uma decisão de confiança a
+partir de sinais observáveis:
+
+- MAC e fabricante/OUI correlacionado;
+- fingerprint de opções DHCP, quando DHCP estiver disponível;
+- perfil de tráfego (por exemplo, interativo ou periódico);
+- sinais futuros coletados por telemetria, inventário ou DHCP snooping.
+
+No testbed, os pesos são MAC 0,45, DHCP 0,20, fabricante 0,15 e tráfego 0,20;
+a decisão exige confiança mínima 0,80 e dois sinais secundários. São parâmetros
+reproduzíveis de laboratório, não uma prova de identidade nem um modelo pronto
+para produção. Redes com IP estático devem fornecer outros sinais observados ou
+reduzir a confiança: um campo DHCP fictício não deve ser tratado como evidência.
+
+O contrato de entrada do coletor é exemplificado em
+[`examples/agentless_observation_pc01.json`](examples/agentless_observation_pc01.json).
+Ele exige os quatro sinais completos; em produção, DHCP snooping, inventário e
+telemetria devem produzir esse JSON ou chamar a mesma interface, sem completar
+evidência ausente a partir de um perfil esperado.
+
+Depois da classificação, o P4 não recebe o fingerprint nem o `asset_id`. Ele
+aplica somente:
+
+```text
+(ingress_port, ethernet.src_addr) -> forward(egress_port, vlan_id)
+default_action -> drop
+```
+
+O arquivo [`p4/colorless_agentless.p4`](p4/colorless_agentless.p4) registra esse
+contrato. Portanto, C3-agentless melhora compatibilidade e disponibilidade, mas
+não substitui C3-v1 quando for necessário provar posse de uma credencial.
+
+## Mobilidade e colisão de identidade
+
+```text
+link-up -> coleta de sinais -> classificação no controlador
+        -> asset_id somente no inventário -> Write P4Runtime (porta, MAC)
+
+link-down -> Delete P4Runtime da lease daquela porta
+```
+
+Se duas observações resolvem para o mesmo `asset_id` enquanto as duas portas
+continuam ativas, `AgentlessIdentityEngine` executa a contenção abaixo:
+
+1. remove todas as leases P4 já ativas daquele ativo;
+2. não instala lease na nova porta; `default drop` bloqueia ambas;
+3. registra `conflict_id`, `asset_id`, portas, MACs/digests e horário;
+4. mantém `blocked_pending_operator_review` até `resolve_conflict()` e nova
+   observação.
+
+O demo imprime a evidência que o operador precisa para investigar as duas
+portas:
+
+```bash
+python3 scripts/agentless_identity_demo.py --case duplicate
+```
+
+Há uma limitação deliberadamente mensurada. Se a porta legítima sofreu
+link-down, a lease é revogada e um clone que reproduza todos os sinais pode ser
+classificado como o mesmo ativo na nova porta. O caso `sequential-clone` é
+marcado como falsa aceitação residual — não é divulgado como bloqueio:
+
+```bash
+python3 scripts/agentless_identity_demo.py --case sequential-clone
+```
 
 ## Coleta demonstrável
 
-Na raiz:
+Na raiz, a matriz completa inclui C3-v0, C3-v1 e C3-agentless:
 
 ```bash
 python3 run_matrix.py --scenario C3 --phase pilot --blocks 20 --seed 20260829
 ```
 
-Compatibilidade dentro deste diretório:
+Dentro deste diretório:
 
 ```bash
+# Todas as variantes C3
 python3 experiments.py --quick --report
-python3 experiments.py --runs 20
+
+# Apenas a referência criptográfica
+python3 experiments.py --mode crypto --quick --report
+
+# Apenas C3-agentless: E13–E17 e figura/tabela legíveis
+python3 experiments.py --mode agentless --quick --report
 ```
 
-O resultado é gravado em `../results/raw/` no schema SDD 1.2. O arquivo
-[`p4/colorless_v1.p4`](p4/colorless_v1.p4) registra o contrato de enforcement:
-o controlador verifica a prova e o switch aplica a entrada P4Runtime; a `Kd`
-nunca vai para o data plane. Com `--report`, a mesma execução também gera PNG,
-PDF e CSV em `../results/figures/relatorios/`.
+Os JSONLs vão para `../results/raw/`; `--report` gera PNG, PDF e CSV em
+`../results/figures/relatorios/`. O modo de referência mantém tempos sintéticos
+separados do backend BMv2; ele não é benchmark de hardware.
 
 ## Células C3
 
 | Experimento | Fluxo | Resultado esperado |
 | --- | --- | --- |
-| E6 | secure reattach | novo desafio, sessão instalada e segmento correto |
-| E7 | fast path após sessão | lookup rápido sem nova prova por pacote |
+| E6 | C3-v1 secure reattach | novo desafio, sessão instalada e segmento correto |
+| E7 | C3-v1 fast path | lookup rápido sem prova por pacote |
 | E8 | token C3-v0 | ablação de desempenho |
-| E10 | replay do token v0 | aceitação registrada como falsa aceitação |
+| E10 | replay do token v0 | falsa aceitação registrada |
 | E11 | replay do challenge v1 | bloqueio por desafio consumido |
-| E12 | reattach sob carga/miss-flood | sessão válida e rate limit observável |
-
-Os nonces e provas são armazenados apenas como hash no JSONL. O modo comum é
-determinístico para permitir reprodução; `SecureIdentityEngine` usa CSPRNG
-quando instanciado sem fábrica de nonce.
+| E12 | C3-v1 sob carga/miss-flood | reattach válido e rate limit observável |
+| E13 | C3-agentless reattach | lease anterior revogada; nova lease `(porta, MAC)` |
+| E14 | C3-agentless fast path | lookup da lease ativa sem novo fingerprint |
+| E15 | ativo simultâneo em duas portas | ambas bloqueadas e portas reportadas |
+| E16 | fingerprint desconhecido | quarentena recomendada (VLAN 999) ou `default drop` |
+| E17 | clone sequencial | falsa aceitação residual explicitamente registrada |
 
 ## Backend real p4c/simple_switch_grpc
 
-O profile `real` transforma o contrato em uma demonstração executável:
+O profile `real` executa C3-v1. O profile `agentless` é independente e executa
+`colorless_agentless.p4`, portanto nenhum pacote contém `device_id`,
+`session_id` ou `Kd`.
 
 ```bash
+# C3-v1: sessão HMAC e chave (porta, device_id, session_id)
 bash scripts/run_real_bmv2.sh
-```
 
-Ele compila `colorless_v1.p4` com `p4c`, inicia `simple_switch_grpc --no-p4`,
-carrega o pipeline e instala `C3Ingress.session_policy` usando
-`p4runtime-shell`. Em seguida, duas veths exercitam o dataplane sem Scapy:
-uma sessão válida é encaminhada; uma sessão desconhecida e a mesma sessão em
-outra porta são descartadas. Os resultados auditáveis são gravados em
-`../results/real_bmv2/`.
+# C3-agentless: classificação no servidor e chave (porta, MAC)
+bash scripts/run_real_agentless_bmv2.sh
 
-![Pipeline real p4c, BMv2 e P4Runtime](figuras/backend_real_p4runtime.png)
-
-Validação end-to-end registrada em 2026-08-29: 30/30 sessões válidas foram
-encaminhadas, 30 entradas foram lidas de volta pelo controlador, e houve zero
-falsas aceitações para sessão desconhecida ou porta incorreta. Na mesma
-execução, o p50/p95 do forwarding foi 0,959/1,581 ms e o p50/p95 de uma
-inserção P4Runtime foi 0,280/0,645 ms. São números de um smoke funcional
-BMv2, não benchmark de ASIC.
-
-Para verificar todos os fontes P4 no compilador:
-
-```bash
+# Compilação de todos os cinco fontes P4
 docker compose --profile real -f docker-compose.yml run --rm p4c-v1 \
   python3 scripts/compile_bmv2.py --all
 ```
 
-Essa verificação foi executada com sucesso e compilou C1, C2, C3-v0 e C3-v1
-no container `p4lang/p4c:1.2.5.15`. O smoke end-to-end usa somente C3-v1;
-`--all` é a checagem de portabilidade dos demais fontes.
+O smoke C3-agentless validado neste ambiente instalou e releu uma lease,
+encaminhou 30/30 quadros Ethernet autorizados e obteve zero encaminhamentos
+para MAC desconhecido e para o MAC autorizado na porta errada. A mediana/P95
+de forwarding foi 1,344/1,528 ms; a inserção P4Runtime única foi 14,532 ms.
+Esses valores são evidência funcional BMv2, não comparação de desempenho com
+C3-v1, C2 ou ASIC.
 
-Em uma instalação nativa, o cliente pode ser instalado com
-`python3 -m pip install -r requirements-p4runtime.txt`; o switch ainda deve
-ser compilado com suporte a PI/P4Runtime.
+Os JSONs auditáveis ficam em `../results/real_bmv2/`; eles registram hash dos
+artefatos P4, leitura de tabela, `endpoint_credentials_required=false` no modo
+agentless e as taxas da sonda. A contenção de duas portas é exercitada pelo
+motor de identidade, pela matriz E15 e pelo demo, porque ela requer estado de
+múltiplos eventos e revisão de operador, não apenas um pacote isolado.
 
-Esse backend é uma validação funcional real, com relógio monotônico do host.
-O wrapper sobe em modo desacoplado, espera a saída da sonda e remove os
-containers automaticamente. O smoke padrão usa uma Kd efêmera explicitamente
-marcada no resultado (`kd_source=ephemeral_lab_only`); o fluxo provisionado
-usa `--secret-file` no controlador.
-Ele não substitui automaticamente a matriz estatística: `stats.py` mantém
-`measurement_mode` separado para não comparar latência de BMv2 com a referência
-discreta ou inferir desempenho de hardware.
-
-## Provisionamento de `Kd`
+## `Kd` existe somente em C3-v1
 
 ```bash
 python3 scripts/provision.py --device-id dev-pc-01 \
@@ -107,18 +164,19 @@ python3 scripts/provision.py --device-id dev-pc-01 \
   --endpoint-file /tmp/dev-pc-01-secret.json
 ```
 
-O script usa 256 bits de CSPRNG, grava controlador e endpoint com modo 600 e
-recusa rotação acidental. `secrets.json` está no `.gitignore`; o canal de
-provisionamento é uma pré-condição confiável do laboratório.
+Esse provisionamento não participa do C3-agentless. Para C3-v1, a `Kd` é de
+256 bits, fica no controlador e no `identity-client` ou `identity-adapter` e
+nunca entra no P4. O canal de provisionamento é uma pré-condição confiável do
+laboratório.
 
-## Artefatos legados e testes
-
-`colorless.p4`, `control_plane.py`, `admission.py`, `ml/` e os manifests
-históricos permanecem para reprodução da tese/D2. Eles estão fora do núcleo
-C3-v1 comparável; não se deve usar o token v0 como mecanismo de segurança.
+## Testes e artefatos legados
 
 ```bash
-python3 -m unittest discover -s tests -v
+python3 -B -m unittest discover -s tests -v
 python3 topo.py --json
 python3 topo.py --verify-pipeline
 ```
+
+`colorless.p4`, `control_plane.py`, `admission.py`, `ml/` e manifests antigos
+permanecem para reprodução da tese/D2. C3-v0 não deve ser usado como mecanismo
+de segurança; C3-agentless não deve ser apresentado como prova criptográfica.

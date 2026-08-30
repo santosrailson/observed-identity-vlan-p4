@@ -27,12 +27,13 @@ from scipy.stats import friedmanchisquare, rankdata, wilcoxon
 ROOT = Path(__file__).resolve().parents[1]
 MATRIX_DIR = ROOT / "results" / "raw"
 TABLES_DIR = ROOT / "comparacao" / "tabelas"
-SCENARIOS = ("C1", "C2", "C3-v0", "C3-v1")
+SCENARIOS = ("C1", "C2", "C3-v0", "C3-v1", "C3-agentless")
 LABELS = {
     "C1": "C1 · VLAN estática",
     "C2": "C2 · NAC/RADIUS",
     "C3-v0": "C3-v0 · token",
     "C3-v1": "C3-v1 · sessão",
+    "C3-agentless": "C3-agentless · zero-touch",
 }
 
 
@@ -55,10 +56,14 @@ PAIRINGS = (
     ("ablation", "E6", "E8", "C3-v1 secure", "C3-v0 token"),
     ("ablation", "E7", "E6", "C3-v1 fast", "C3-v1 secure"),
     ("load", "E12", "E6", "C3-v1 sob carga", "C3-v1 nominal"),
+    ("agentless", "E13", "E4", "C3 agentless reattach", "TLS resume"),
+    ("agentless", "E13", "E6", "C3 agentless reattach", "C3-v1 secure"),
+    ("agentless", "E14", "E7", "C3 agentless fast", "C3-v1 fast"),
 )
 FRIEDMAN_GROUPS = (
     ("authentication-pc", ("E2", "E3", "E4")),
     ("reattach", ("E8", "E6", "E7")),
+    ("reattach-agentless", ("E4", "E6", "E13")),
 )
 
 

@@ -20,6 +20,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
+from .agentless import (
+    AgentlessIdentityEngine,
+    FingerprintObservation,
+    observation_for,
+    profiles_from_devices,
+)
 from .schema import (
     SCHEMA_VERSION,
     controller_hash,
@@ -73,6 +79,11 @@ CELLS: tuple[Cell, ...] = (
     Cell("E10", "C3-v0", "replay", "E-D", "pc-01", 1, 3, "c3-v0"),
     Cell("E11", "C3-v1", "replay", "E-D", "pc-01", 1, 3, "c3-v1"),
     Cell("E12", "C3-v1", "secure-reattach-load", "E-B", "pc-01", 1, 4, "c3-v1"),
+    Cell("E13", "C3-agentless", "fingerprint-reattach", "E-B", "pc-01", 1, 3, "c3-agentless"),
+    Cell("E14", "C3-agentless", "fingerprint-fast-path", "E-B", "pc-01", None, 3, "c3-agentless"),
+    Cell("E15", "C3-agentless", "duplicate-identity", "E-D", "attacker-01", 1, 3, "c3-agentless"),
+    Cell("E16", "C3-agentless", "unknown-fingerprint", "E-D", "attacker-01", None, 4, "c3-agentless"),
+    Cell("E17", "C3-agentless", "sequential-clone", "E-D", "attacker-01", 1, 3, "c3-agentless"),
 )
 
 
@@ -81,6 +92,7 @@ P4_PATHS = {
     "C2": PROJECT_ROOT / "cenario2_dot1x_peap/p4/dot1x.p4",
     "C3-v0": PROJECT_ROOT / "cenario3_colorless_tese/p4/colorless.p4",
     "C3-v1": PROJECT_ROOT / "cenario3_colorless_tese/p4/colorless_v1.p4",
+    "C3-agentless": PROJECT_ROOT / "cenario3_colorless_tese/p4/colorless_agentless.p4",
 }
 
 
@@ -178,6 +190,14 @@ def _base_record(
         "device_class": device.device_class,
         "device_mac": device.mac,
         "identity_device_id": device.device_id,
+        "asset_id": None,
+        "observed_source_mac": None,
+        "fingerprint_confidence": None,
+        "fingerprint_digest": None,
+        "fingerprint_signals": {},
+        "identity_conflict": {},
+        "conflicting_ports": [],
+        "quarantine_vlan": None,
         "old_port": cell.old_port,
         "new_port": cell.new_port,
         "ports": {"old": cell.old_port, "new": cell.new_port},
@@ -566,6 +586,235 @@ def _run_c3_v1(record: dict[str, object], cell: Cell, device: Device, engine: Se
     _finish_success(record, duration_ms)
 
 
+def _record_agentless_observation(
+    record: dict[str, object],
+    observation: FingerprintObservation,
+    result: Mapping[str, object],
+    *,
+    decision_ms: float,
+    install_ns: int = 0,
+    fast_path: bool = False,
+) -> None:
+    """Materializa somente evidência auditável da classificação central."""
+
+    accepted = bool(result.get("accepted"))
+    asset_id = result.get("asset_id")
+    conflict = result.get("conflict", {})
+    p4_key = result.get("p4_key", {})
+    p4_operations = result.get("p4_operations", [])
+    p4_enforcement = result.get("p4_enforcement", {})
+    if not isinstance(conflict, Mapping):
+        conflict = {}
+    if not isinstance(p4_key, Mapping):
+        p4_key = {}
+    if not isinstance(p4_operations, list):
+        p4_operations = []
+    if not isinstance(p4_enforcement, Mapping):
+        p4_enforcement = {}
+    record.update(
+        {
+            "auth_method": "agentless_fingerprint",
+            # ``identity_device_id`` continua existindo por compatibilidade do
+            # schema, mas é o asset_id resolvido no servidor; ele não veio do
+            # pacote do endpoint.
+            "identity_device_id": asset_id,
+            "asset_id": asset_id,
+            "observed_source_mac": observation.source_mac,
+            "fingerprint_confidence": result.get("confidence"),
+            "fingerprint_digest": result.get("fingerprint_digest"),
+            "fingerprint_signals": dict(result.get("signal_matches", {})),
+            "identity_conflict": dict(conflict),
+            "conflicting_ports": list(result.get("blocked_ports", [])),
+            "p4_operations": [dict(operation) for operation in p4_operations if isinstance(operation, Mapping)],
+            "p4_enforcement": dict(p4_enforcement),
+            "quarantine_vlan": result.get("recommended_quarantine_vlan"),
+            "assigned_vlan": result.get("assigned_vlan"),
+            "auth_messages": 0,
+            "control_bytes": 0,
+            "t_first_identity_ns": int(record["t0_linkup_ns"]) + _ns(0.15),
+            "t1_identity_start_ns": int(record["t0_linkup_ns"]) + _ns(0.15),
+            "t_policy_install_ns": (
+                int(record["t0_linkup_ns"]) + _ns(decision_ms) + install_ns
+                if accepted and not fast_path
+                else None
+            ),
+            "t_p4runtime_install_ns": install_ns if accepted and not fast_path else 0,
+            "t_p4runtime_install_duration_ns": install_ns if accepted and not fast_path else 0,
+            "t_install_ns": install_ns if accepted and not fast_path else 0,
+            "p4runtime_path": "agentless-port-mac-table",
+            "security_properties": [
+                "agentless_no_endpoint_credential",
+                "server_side_asset_id",
+                "mac_dhcp_manufacturer_traffic_fingerprint",
+                "confidence_threshold",
+                "default_quarantine",
+                "not_cryptographic_identity",
+                "active_duplicate_lockdown",
+            ],
+        }
+    )
+    _set_decision(record, decision_ms)
+    if accepted:
+        record["table_entries"] = 1
+        record["table_snapshot"] = {
+            "key": f"({p4_key.get('ingress_port')},{p4_key.get('source_mac')})",
+            "asset_id_server_side": asset_id,
+        }
+        record["control_plane_ops"] = (
+            ["p4runtime_agentless_port_mac_lookup"]
+            if fast_path
+            else ["fingerprint_observation", "p4runtime_agentless_port_mac_upsert"]
+        )
+    else:
+        removed = int(result.get("table_entries_removed", 0) or 0)
+        record["table_entries"] = 0
+        record["table_snapshot"] = {}
+        record["control_plane_ops"] = (
+            ["fingerprint_observation", "p4runtime_agentless_port_mac_delete", "security_alert_duplicate_asset"]
+            if result.get("failure_reason") == "duplicate_asset_active_on_multiple_ports"
+            else ["fingerprint_observation", "quarantine_or_default_deny"]
+        )
+        if removed:
+            record["control_plane_ops"].append(f"removed_leases:{removed}")
+    record["control_plane_op_count"] = len(record["control_plane_ops"])
+
+
+def _run_c3_agentless(
+    record: dict[str, object],
+    cell: Cell,
+    device: Device,
+    engine: AgentlessIdentityEngine,
+    config,
+    rng,
+) -> None:
+    """Executa C3-agentless sem atribuir identidade ou chave ao endpoint.
+
+    O asset_id é consultado unicamente no inventário do motor. Nos ataques de
+    clone, o atacante reproduz sinais observáveis de ``pc-01``; a diferença
+    entre clone simultâneo e sequencial fica registrada de propósito.
+    """
+
+    timing_root = config.get("reference_timing_ms", {})
+    timings = (
+        timing_root.get("agentless", {})
+        if isinstance(timing_root, Mapping) and isinstance(timing_root.get("agentless", {}), Mapping)
+        else {}
+    )
+    t0_ns = int(record["t0_linkup_ns"])
+    classification_ms = bounded_jitter(rng, float(timings.get("classification", 1.05)))
+    install_ns = _ns(float(timings.get("p4runtime_install", 2.4)))
+
+    if cell.variant == "unknown-fingerprint":
+        observation = FingerprintObservation(
+            source_mac=device.mac,
+            dhcp_fingerprint="1,3,6,15,28",
+            manufacturer="unrecognized-device",
+            traffic_profile="scanning-burst",
+        ).normalized()
+        result = engine.observe(observation, cell.new_port, t0_ns)
+        _record_agentless_observation(record, observation, result, decision_ms=classification_ms)
+        record["security_case"] = True
+        record["security_blocked"] = bool(result.get("action") in {"quarantine", "drop"})
+        _finish_failure(
+            record,
+            str(result.get("failure_reason", "fingerprint_rejected")),
+            blocked=True,
+            metric_name="security_decision_ms",
+            metric_ms=classification_ms,
+        )
+        return
+
+    # O atacante não anuncia um device_id. Para testar clone, ele imita todos
+    # os sinais do ativo pc-01 que a rede consegue observar.
+    asset_id = "pc-01" if cell.variant in {"duplicate-identity", "sequential-clone"} else device.device_id
+    profile = engine.profile(asset_id)
+    observation = observation_for(profile)
+
+    if cell.variant == "fingerprint-fast-path":
+        established = engine.observe(observation, cell.new_port, t0_ns - _ns(20))
+        fast = engine.fast_path(cell.new_port, observation.source_mac, t0_ns)
+        result = {**established, **fast}
+        fast_ms = bounded_jitter(rng, float(timings.get("fast_decision", 0.10)))
+        _record_agentless_observation(record, observation, result, decision_ms=fast_ms, fast_path=True)
+        if bool(fast.get("accepted")):
+            _finish_success(record, bounded_jitter(rng, float(timings.get("fast_forward", 0.38))))
+        else:
+            _finish_failure(
+                record,
+                str(fast.get("failure_reason", "agentless_fast_path_rejected")),
+                blocked=True,
+                metric_name="security_decision_ms",
+                metric_ms=fast_ms,
+            )
+        return
+
+    if cell.variant == "duplicate-identity":
+        initial = engine.observe(observation, int(cell.old_port or 1), t0_ns - _ns(2.0))
+        if not bool(initial.get("accepted")):
+            raise RuntimeError("pré-condição de clone simultâneo não foi aceita")
+        result = engine.observe(observation, cell.new_port, t0_ns)
+        _record_agentless_observation(record, observation, result, decision_ms=classification_ms)
+        record["security_case"] = True
+        record["security_blocked"] = not bool(result.get("accepted"))
+        record["replay_attempts"] = 2
+        record["replay_accepted"] = bool(result.get("accepted"))
+        _finish_failure(
+            record,
+            str(result.get("failure_reason", "duplicate_identity_not_blocked")),
+            blocked=not bool(result.get("accepted")),
+            metric_name="security_decision_ms",
+            metric_ms=classification_ms,
+        )
+        return
+
+    if cell.variant == "sequential-clone":
+        initial = engine.observe(observation, int(cell.old_port or 1), t0_ns - _ns(2.0))
+        if not bool(initial.get("accepted")):
+            raise RuntimeError("pré-condição de clone sequencial não foi aceita")
+        record["revoked_sessions"] = engine.link_down(int(cell.old_port or 1))
+        record["p4_revocation_operations"] = list(engine.last_link_down_operations)
+        result = engine.observe(observation, cell.new_port, t0_ns)
+        _record_agentless_observation(record, observation, result, decision_ms=classification_ms, install_ns=install_ns)
+        record["security_case"] = True
+        record["false_acceptance"] = bool(result.get("accepted"))
+        record["replay_attempts"] = 1
+        record["replay_accepted"] = bool(result.get("accepted"))
+        record["security_properties"] = [*record["security_properties"], "sequential_clone_residual_risk"]
+        _finish_failure(
+            record,
+            "sequential_clone_fingerprint_accepted" if result.get("accepted") else str(result.get("failure_reason")),
+            blocked=not bool(result.get("accepted")),
+            metric_name="security_decision_ms",
+            metric_ms=classification_ms,
+        )
+        return
+
+    if cell.variant == "fingerprint-reattach" and cell.old_port is not None:
+        initial = engine.observe(observation, cell.old_port, t0_ns - _ns(2.0))
+        if not bool(initial.get("accepted")):
+            raise RuntimeError("pré-condição de reattach agentless não foi aceita")
+        record["revoked_sessions"] = engine.link_down(cell.old_port)
+        record["p4_revocation_operations"] = list(engine.last_link_down_operations)
+
+    result = engine.observe(observation, cell.new_port, t0_ns)
+    _record_agentless_observation(record, observation, result, decision_ms=classification_ms, install_ns=install_ns)
+    if not bool(result.get("accepted")):
+        _finish_failure(
+            record,
+            str(result.get("failure_reason", "fingerprint_rejected")),
+            blocked=True,
+            metric_name="security_decision_ms",
+            metric_ms=classification_ms,
+        )
+        return
+    duration_ms = (
+        classification_ms
+        + install_ns / 1_000_000
+        + bounded_jitter(rng, float(timings.get("forward", 1.25)) + float(record["netem_ms"]))
+    )
+    _finish_success(record, duration_ms)
+
+
 def _run_c3_v0(record: dict[str, object], cell: Cell, device: Device, engine: SecureIdentityEngine, config, rng) -> None:
     epoch = 1
     token = engine.issue_v0_token(device, epoch)
@@ -607,7 +856,17 @@ def _run_c3_v0(record: dict[str, object], cell: Cell, device: Device, engine: Se
     _finish_success(record, bounded_jitter(rng, _timing(config, "c3", "token_forward", 0.7)))
 
 
-def _dispatch(record: dict[str, object], cell: Cell, devices, static_policy, nac, engine, config, rng) -> None:
+def _dispatch(
+    record: dict[str, object],
+    cell: Cell,
+    devices,
+    static_policy,
+    nac,
+    engine,
+    agentless_engine,
+    config,
+    rng,
+) -> None:
     device = devices[cell.device_id]
     if cell.kind == "c1":
         _run_c1(record, cell, device, static_policy, config, rng)
@@ -617,6 +876,8 @@ def _dispatch(record: dict[str, object], cell: Cell, devices, static_policy, nac
         _run_c3_v1(record, cell, device, engine, config, rng)
     elif cell.kind == "c3-v0":
         _run_c3_v0(record, cell, device, engine, config, rng)
+    elif cell.kind == "c3-agentless":
+        _run_c3_agentless(record, cell, device, agentless_engine, config, rng)
     else:
         raise ValueError(f"tipo de célula desconhecido: {cell.kind}")
 
@@ -640,6 +901,7 @@ def run_matrix(
     config = load_config(config_path)
     selected = select_cells(scenarios, experiments)
     devices = provision_devices(seed)
+    agentless_profiles = profiles_from_devices(devices.values())
     p4_hashes = {scenario: _hash_or_missing(path) for scenario, path in P4_PATHS.items()}
     git_hash = controller_hash(PROJECT_ROOT)
     records: list[dict[str, object]] = []
@@ -670,7 +932,16 @@ def run_matrix(
                 git_hash=git_hash,
             )
             cell_rng = random.Random(block_seed + (index + 1) * 7_919)
-            _dispatch(record, cell, devices, static_policy, nac, engine, config, cell_rng)
+            # Cada célula agentless contém sua própria pré-condição. Isolar o
+            # motor evita que a ordem randomizada de outras células transforme
+            # uma lease residual em conflito artificial.
+            agentless_engine = AgentlessIdentityEngine(
+                agentless_profiles,
+                lease_ttl_ns=int(config.get("agentless_lease_ttl_s", 300)) * 1_000_000_000,
+                confidence_threshold=float(config.get("agentless_confidence_threshold", 0.80)),
+                required_secondary_signals=int(config.get("agentless_required_secondary_signals", 2)),
+            )
+            _dispatch(record, cell, devices, static_policy, nac, engine, agentless_engine, config, cell_rng)
             validate_record(record)
             records.append(record)
 
@@ -722,7 +993,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--phase", choices=("pilot", "main"), default="pilot")
     parser.add_argument(
         "--scenario",
-        choices=("all", "C1", "C2", "C3", "C3-v0", "C3-v1"),
+        choices=("all", "C1", "C2", "C3", "C3-v0", "C3-v1", "C3-agentless"),
         default="all",
     )
     parser.add_argument("--experiment", action="append", help="restringe a E1, E2, ...")
@@ -734,9 +1005,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "all": None,
         "C1": ["C1"],
         "C2": ["C2"],
-        "C3": ["C3-v0", "C3-v1"],
+        "C3": ["C3-v0", "C3-v1", "C3-agentless"],
         "C3-v0": ["C3-v0"],
         "C3-v1": ["C3-v1"],
+        "C3-agentless": ["C3-agentless"],
     }
     output, manifest, records = run_matrix(
         blocks=args.blocks,
