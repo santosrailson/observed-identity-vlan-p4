@@ -11,7 +11,7 @@ PEAP, EAP-TLS full, EAP-TLS resumed e MAB.
 Na raiz:
 
 ```bash
-python3 run_matrix.py --scenario C2 --phase pilot --blocks 20 --seed 20260829
+python3 run_comparacoes.py --phase pilot --blocks 20 --seed 20260829
 ```
 
 Compatibilidade dentro deste diretório:
@@ -21,11 +21,10 @@ python3 experiments.py --quick --report
 python3 experiments.py --runs 20
 ```
 
-Os comandos geram o mesmo schema SDD 1.2 em `../results/raw/`. A pilha
+Os comandos geram o mesmo schema SDD 1.2 em `../resultados/`. A pilha
 `authenticator.py` continua útil para inspecionar estados e CoA, mas não deve
 ser confundida com uma implementação interoperável de FreeRADIUS/hostapd/TLS.
-Com `--report`, a coleta também gera PNG, PDF e CSV resumidos em
-`../results/figures/relatorios/`.
+A comparação oficial gera gráficos, CSVs e fórmulas no mesmo diretório plano.
 
 ## Células C2
 

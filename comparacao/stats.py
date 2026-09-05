@@ -4,7 +4,7 @@
 Cada célula é repetida dentro dos mesmos blocos e a randomização ocorre no
 nível do bloco. Portanto os testes principais usam diferenças pareadas, não
 Mann–Whitney entre amostras independentes. O arquivo de entrada padrão é o
-último ``results/raw/matrix_*.jsonl``; um caminho explícito evita misturar
+último ``resultados/dados_brutos.jsonl``; um caminho explícito evita misturar
 coletas de fases ou seeds diferentes.
 """
 
@@ -25,8 +25,8 @@ from scipy.stats import friedmanchisquare, rankdata, wilcoxon
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MATRIX_DIR = ROOT / "results" / "raw"
-TABLES_DIR = ROOT / "comparacao" / "tabelas"
+MATRIX_DIR = ROOT / "resultados"
+TABLES_DIR = ROOT / "resultados"
 SCENARIOS = ("C1", "C2", "C3-v0", "C3-v1", "C3-agentless")
 LABELS = {
     "C1": "C1 · VLAN estática",
@@ -74,15 +74,22 @@ def latest_result_files(all_runs: bool = False, input_paths: Sequence[Path] | No
         if missing:
             raise FileNotFoundError(f"JSONL não encontrado: {missing}")
         return paths
-    candidates = sorted(MATRIX_DIR.glob("matrix_*.jsonl"), key=lambda path: path.stat().st_mtime)
+    canonical = MATRIX_DIR / "dados_brutos.jsonl"
+    candidates = ([canonical] if canonical.exists() else []) + sorted(
+        MATRIX_DIR.glob("coleta_*.jsonl"), key=lambda path: path.stat().st_mtime
+    )
     if not candidates:
         raise FileNotFoundError(
-            "nenhuma coleta SDD 1.2 em results/raw; execute primeiro "
-            "python3 run_matrix.py --blocks 20"
+            "nenhuma coleta SDD 1.2 em resultados; execute primeiro "
+            "python3 run_comparacoes.py --blocks 20"
         )
     complete = []
     for candidate in candidates:
-        manifest_path = candidate.with_suffix(".manifest.json")
+        manifest_path = (
+            MATRIX_DIR / "manifesto_coleta.json"
+            if candidate.name == "dados_brutos.jsonl"
+            else candidate.with_suffix(".manifest.json")
+        )
         if not manifest_path.exists():
             continue
         try:
@@ -97,8 +104,8 @@ def latest_result_files(all_runs: bool = False, input_paths: Sequence[Path] | No
     if len(candidates) == 1:
         return candidates
     raise FileNotFoundError(
-        "há apenas coletas parciais em results/raw; execute uma matriz completa "
-        "com python3 run_matrix.py ou passe --input explicitamente"
+        "há apenas coletas parciais em resultados; execute uma matriz completa "
+        "com python3 run_comparacoes.py ou passe --input explicitamente"
     )
 
 
@@ -465,7 +472,7 @@ def run(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Analisa coleta JSONL SDD 1.2")
     parser.add_argument("--input", action="append", type=Path, help="JSONL; pode ser repetido")
-    parser.add_argument("--all-runs", action="store_true", help="usa todas as matrizes em results/raw")
+    parser.add_argument("--all-runs", action="store_true", help="usa todas as matrizes em resultados")
     parser.add_argument("--tables-dir", type=Path, default=TABLES_DIR)
     args = parser.parse_args()
     result = run(args.all_runs, args.tables_dir, args.input)

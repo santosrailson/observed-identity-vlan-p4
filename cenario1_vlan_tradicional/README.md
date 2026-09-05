@@ -11,7 +11,7 @@ mesmos blocos dos baselines C2 e C3.
 Na raiz do repositório:
 
 ```bash
-python3 run_matrix.py --scenario C1 --phase pilot --blocks 20 --seed 20260829
+python3 run_comparacoes.py --phase pilot --blocks 20 --seed 20260829
 ```
 
 Ou, preservando o comando histórico:
@@ -21,10 +21,9 @@ python3 experiments.py --quick --report
 python3 experiments.py --runs 20
 ```
 
-O wrapper histórico agora grava o schema SDD 1.2 em `../results/raw/` e não
-produz um formato estatístico separado. Com `--report`, ele também gera um
-PNG de alta resolução, PDF vetorial e CSV compacto em
-`../results/figures/relatorios/`.
+O wrapper histórico grava o schema SDD 1.2 no diretório plano
+`../resultados/`. A comparação oficial usa `run_comparacoes.py`, que gera
+as seis figuras e as tabelas reutilizáveis no mesmo local.
 
 ## Células C1
 

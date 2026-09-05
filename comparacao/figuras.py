@@ -22,7 +22,7 @@ import stats
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FIGURES_DIR = ROOT / "comparacao" / "figuras"
+FIGURES_DIR = ROOT / "resultados"
 ASSETS_DIR = ROOT / "comparacao" / "assets" / "flaticon"
 ARCHITECTURE_ASSETS_DIR = ROOT / "comparacao" / "assets" / "arquiteturas"
 FLATICON_ASSETS = {
@@ -745,48 +745,17 @@ def load_sensitivity(rows: List[dict], destination: Path) -> None:
 
 
 def run(all_runs: bool = False, output_dir: Path = FIGURES_DIR, input_paths=None) -> List[Path]:
-    output_dir.mkdir(parents=True, exist_ok=True)
-    rows = stats.load_rows(all_runs, input_paths)
-    outputs = [
-        output_dir / "arquitetura_vlan_tradicional.png", output_dir / "arquitetura_dot1x_peap.png",
-        output_dir / "arquitetura_colorless_tese.png", output_dir / "boxplots_comparativos.png",
-        output_dir / "taxa_bloqueio_e_d.png", output_dir / "reacao_e_c_ponta_a_ponta.png",
-        output_dir / "backend_real_p4runtime.png",
-    ]
-    architecture_vlan(outputs[0]); architecture_dot1x(outputs[1]); architecture_colorless(outputs[2]); architecture_real_backend(outputs[6])
-    boxplots(rows, outputs[3]); blocking_rate(rows, outputs[4]); reaction_window(rows, outputs[5])
-    results_figures = ROOT / "results" / "figures"
-    results_figures.mkdir(parents=True, exist_ok=True)
-    generated = [
-        (ecdf, results_figures / "RQ1_E6vsE4_ecdf.pdf"),
-        (boxplots, results_figures / "RQ1_E2E8_boxplot.pdf"),
-        (percentile_by_class, results_figures / "RQ1_classes_p50_p95.pdf"),
-        (block_drift, results_figures / "RQ1_blocks_drift.pdf"),
-        (success_rates, results_figures / "RQ1_success_rate.pdf"),
-        (control_overhead, results_figures / "RQ1_control_overhead.pdf"),
-        (c1_correctness, results_figures / "RQ2_E1_correctness.pdf"),
-        (far_frr, results_figures / "RQ3_A3A11_far_frr.pdf"),
-        (packet_loss, results_figures / "RQ3_packet_loss.pdf"),
-        (load_sensitivity, results_figures / "RQ1_load_sensitivity.pdf"),
-    ]
-    for builder, target in generated:
-        builder(rows, target)
-    outputs.extend(target for _, target in generated)
-    # Cada laboratório também recebe sua própria figura de arquitetura, para
-    # que seus READMEs permaneçam autoexplicativos fora da raiz do repositório.
-    architecture_targets = {
-        "C1": ROOT / "cenario1_vlan_tradicional" / "figuras" / "arquitetura.png",
-        "C2": ROOT / "cenario2_dot1x_peap" / "figuras" / "arquitetura.png",
-        "C3-v1": ROOT / "cenario3_colorless_tese" / "figuras" / "arquitetura.png",
-    }
-    for scenario, source in zip(architecture_targets, outputs[:3]):
-        target = architecture_targets[scenario]
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target)
-    real_backend_target = ROOT / "cenario3_colorless_tese" / "figuras" / "backend_real_p4runtime.png"
-    real_backend_target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(outputs[6], real_backend_target)
-    return outputs
+    """Compatibilidade: redireciona para as seis figuras da avaliação única."""
+
+    try:
+        from .avaliacao_unificada import generate_artifacts
+    except ImportError:
+        from avaliacao_unificada import generate_artifacts
+
+    paths = stats.latest_result_files(all_runs, input_paths)
+    if len(paths) != 1:
+        raise ValueError("use uma única matriz por vez na avaliação unificada")
+    return list(generate_artifacts(paths[0], output_dir=output_dir).figures)
 
 
 def main() -> int:

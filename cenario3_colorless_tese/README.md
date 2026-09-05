@@ -183,7 +183,7 @@ python3 scripts/agentless_identity_demo.py --case duplicate
 
 # Persiste a linha de evidência de colisão no caminho escolhido
 python3 scripts/agentless_identity_demo.py \
-  --case duplicate-mac --history-log ../results/agentless-history.jsonl
+  --case duplicate-mac --history-log ../resultados/agentless-history.jsonl
 ```
 
 Há uma limitação deliberadamente mensurada. Se a porta legítima sofreu
@@ -200,7 +200,7 @@ python3 scripts/agentless_identity_demo.py --case sequential-clone
 Na raiz, a matriz completa inclui C3-v0, C3-v1 e C3-agentless:
 
 ```bash
-python3 run_matrix.py --scenario C3 --phase pilot --blocks 20 --seed 20260829
+python3 run_comparacoes.py --phase pilot --blocks 20 --seed 20260829
 ```
 
 Dentro deste diretório:
@@ -216,9 +216,9 @@ python3 experiments.py --mode crypto --quick --report
 python3 experiments.py --mode agentless --quick --report
 ```
 
-Os JSONLs vão para `../results/raw/`; `--report` gera PNG, PDF e CSV em
-`../results/figures/relatorios/`. O modo de referência mantém tempos sintéticos
-separados do backend BMv2; ele não é benchmark de hardware.
+Os JSONLs, tabelas e figuras vão para `../resultados/`, sem subpastas por
+cenário. O modo de referência mantém tempos sintéticos separados do backend
+BMv2; ele não é benchmark de hardware.
 
 ## Células C3
 
@@ -287,10 +287,10 @@ Resultado de referência da execução de 2026-08-30 (`vlan-final-v2`):
 
 Os cinco bloqueios são: MAC sem lease, MAC autorizado na porta errada, tag
 injetada em access, lookup de FDB em outra VLAN e VLAN 4094 não permitida no
-trunk. Os JSONs dessa execução permanecem em `../results/real_bmv2/`, que é
+trunk. Os JSONs dessa execução permanecem em `../resultados/`, que é
 intencionalmente ignorado pelo Git para não versionar amostras de medição.
 
-Os JSONs auditáveis ficam em `../results/real_bmv2/`; eles registram hash dos
+Os JSONs auditáveis ficam em `../resultados/`; eles registram hash dos
 artefatos P4, leitura de tabela, `endpoint_credentials_required=false`,
 `fingerprint_tag_server_side` e as taxas da sonda. Com `--inventory-db`, o
 motor usa o SQLite da controladora para perfis, conflitos e eventos de

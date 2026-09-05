@@ -60,7 +60,7 @@ def source_tree_hash(root: Path) -> str:
     por isso o manifest também incorpora conteúdo e caminho dos arquivos.
     """
     digest = hashlib.sha256()
-    ignored_parts = {".git", "results", "figuras", "tabelas", "__pycache__"}
+    ignored_parts = {".git", "results", "resultados", "figuras", "tabelas", "__pycache__"}
     ignored_names = {".DS_Store", "secrets.json", "inventory.json", "policy.json", "behavior_tree.json"}
     paths: list[Path] = []
     for path in root.rglob("*"):

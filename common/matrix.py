@@ -968,7 +968,7 @@ def run_matrix(
     if output is None:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         selection_tag = "-".join(sorted({cell.scenario for cell in selected})).lower().replace("-", "")
-        output = PROJECT_ROOT / "results/raw" / f"matrix_{phase}_{selection_tag}_b{blocks:03d}_s{seed}_{stamp}_{uuid.uuid4().hex[:8]}.jsonl"
+        output = PROJECT_ROOT / "resultados" / f"coleta_{phase}_{selection_tag}_b{blocks:03d}_s{seed}_{stamp}_{uuid.uuid4().hex[:8]}.jsonl"
     output = Path(output)
     manifest_path = output.with_suffix(".manifest.json")
     if output.exists() or manifest_path.exists():

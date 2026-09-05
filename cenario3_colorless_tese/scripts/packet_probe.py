@@ -127,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--session-id")
     parser.add_argument("--controller-result", type=Path)
     parser.add_argument("--invalid-session-id", default="0xdeadbeefdeadbeefdeadbeefdeadbeef")
-    parser.add_argument("--output", type=Path, default=Path("/workspace/results/real_bmv2/packet_probe.json"))
+    parser.add_argument("--output", type=Path, default=Path("/workspace/resultados/packet_probe.json"))
     parser.add_argument("--timeout-ms", type=float, default=250.0)
     parser.add_argument("--drop-timeout-ms", type=float, default=25.0)
     parser.add_argument("--repetitions", type=int, default=30)

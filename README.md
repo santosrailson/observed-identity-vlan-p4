@@ -114,22 +114,20 @@ permissões de rede são opcionais para o caminho de referência; o profile real
 é ativado separadamente.
 
 ```bash
-# Piloto SDD: 20 blocos, todas as células E1–E17
-python3 run_matrix.py --phase pilot --blocks 20 --seed 20260829
+# Execução única: matriz bloqueada + seis comparações + tabelas + figuras
+python3 run_comparacoes.py --phase pilot --blocks 20 --seed 20260829
 
-# Resumo estatístico da última coleta
-python3 comparacao/stats.py
-
-# Figuras compactas da mesma coleta
-MPLBACKEND=Agg python3 comparacao/figuras.py
+# Demonstração rápida: cinco blocos e os mesmos artefatos
+python3 run_comparacoes.py --quick
 
 # Suíte unitária + integração de todos os cenários
 python3 run_tests.py
 ```
 
 Para uma coleta principal, use uma nova seed e o número de blocos definido
-após o piloto, por exemplo `--phase main --blocks 30`. O runner nunca
-sobrescreve JSONL ou manifesto existentes.
+após o piloto, por exemplo `--phase main --blocks 30`. A execução substitui
+somente os arquivos canônicos da última coleta em `resultados/`, sem criar
+pastas por cenário, tabela ou figura.
 
 ## Executar e testar cada cenário
 
@@ -167,7 +165,7 @@ python3 cenario3_colorless_tese/scripts/agentless_identity_demo.py --case duplic
 
 # Mesmo MAC em duas portas: bloqueia ambos e registra qual conexão é a mais antiga
 python3 cenario3_colorless_tese/scripts/agentless_identity_demo.py \
-  --case duplicate-mac --history-log results/agentless-history.jsonl
+  --case duplicate-mac --history-log resultados/agentless-history.jsonl
 
 (cd cenario3_colorless_tese && python3 -B -m unittest discover -s tests -v)
 ```
@@ -180,25 +178,24 @@ uso pelo controlador P4Runtime — está em
 [`cenario3_colorless_tese/README.md`](cenario3_colorless_tese/README.md#inventário-persistente-da-controladora).
 
 Para executar toda a suíte, incluindo integração e contrato P4Runtime, use
-`python3 run_tests.py`. As demonstrações rápidas geram células parciais em
-`results/raw/`; para estatística comparativa use o `run_matrix.py` da raiz,
-que garante blocos equivalentes para todos os cenários.
+`python3 run_tests.py`. Os comandos individuais continuam úteis para depuração,
+mas a evidência comparativa oficial é produzida por `run_comparacoes.py` em
+`resultados/`, usando os mesmos blocos para todos os cenários.
 
-### Relatório visual de uma execução
+### Artefatos de uma execução
 
-O `--report` preserva o JSONL bruto e gera, em `results/figures/relatorios/`,
-três saídas com o mesmo nome da coleta: PNG de alta resolução para slides ou
-README, PDF vetorial para o trabalho acadêmico e CSV compacto para tabelas.
-Cada lâmina traz a tabela de resultado observado, taxas de segmentação,
-bloqueio e falsa aceitação, além de P50/P95 da métrica registrada pela célula.
-Ela não apresenta métricas de naturezas diferentes como um único benchmark.
+Cada execução oficial substitui, no diretório plano `resultados/`:
 
-Para gerar o relatório de um JSONL já existente:
+- `dados_brutos.jsonl` e `manifesto_coleta.json`;
+- `estatisticas_descritivas.csv`, `comparacoes_pareadas.csv` e
+  `tabela_para_trabalho.csv`;
+- `tabela_para_trabalho.md` e `formulas_estatisticas.md`;
+- seis PNGs, um para cada comparação planejada.
 
-```bash
-python3 comparacao/relatorio_cenario.py \
-  --input results/raw/matrix_pilot_c1_b005_s20260829_....jsonl
-```
+Cada PNG reúne ECDF, boxplot, barras de média/mediana/P95 e linha por bloco.
+As comparações C1 contra C2/C3 são explicitamente descritivas, pois E1 mede
+recuperação manual; as demais usam diferenças pareadas quando a métrica é
+equivalente.
 
 ## Matriz implementada
 
@@ -254,7 +251,7 @@ que funciona como fronteira explícita para um coletor DHCP/telemetria real.
 
 ## Dados e estatística
 
-Cada linha de `results/raw/*.jsonl` contém, entre outros campos:
+Cada linha de `resultados/dados_brutos.jsonl` contém, entre outros campos:
 
 ```json
 {
@@ -280,54 +277,41 @@ O `t0_linkup_ns` só é aceito depois do debounce de 100 ms. Campos não
 aplicáveis ficam `null`. `metric_name` e `metric_ms` impedem misturar tempo de
 segmento com tempo de decisão de segurança.
 
-`comparacao/stats.py` produz:
+`run_comparacoes.py` concentra todos os artefatos em `resultados/`:
 
-- `resumo_descritivo.csv`: média, mediana, IQR, P95, bootstrap 95% e taxas;
-- `corretude_e_seguranca.csv`: sucesso, bloqueio, falha e falsa aceitação;
-- `comparacoes_globais.csv`: Friedman por família;
-- `comparacoes_pareadas.csv`: Wilcoxon signed-rank nas hipóteses planejadas,
-  correção de Holm e rank-biserial pareado;
-- `manifesto_analise.json`: fontes, método e número de blocos.
+- `estatisticas_descritivas.csv`: média, desvio-padrão, mínimo, P25, mediana,
+  P75, P90, P95, P99, máximo, IQR, IC bootstrap e taxas;
+- `comparacoes_pareadas.csv`: diferença por bloco, Wilcoxon, Holm e
+  rank-biserial quando a métrica é comparável;
+- `tabela_para_trabalho.csv` e `tabela_para_trabalho.md`: valores prontos
+  para reutilização na escrita;
+- `formulas_estatisticas.md`: fórmulas e limites de interpretação;
+- seis figuras com ECDF, boxplot, barras e série temporal por bloco.
 
-`comparacao/figuras.py` mantém sete PNGs editoriais em
-`comparacao/figuras/` e dez PDFs rastreáveis em `results/figures/` (ECDF,
-P50/P95, drift por bloco, sucesso, overhead, corretude C1, FAR/bloqueio,
-perdas e sensibilidade de carga).
-
-O resumo não usa Mann–Whitney nem combina amostras independentes: comparações
-de latência são feitas por diferenças dentro do mesmo bloco. C1 é interpretado
-separadamente por corretude e recuperação operacional; segurança é avaliada
-por bloqueio e falsa aceitação, não por boxplot de latência.
+O resumo não usa Mann–Whitney nem combina amostras independentes. C1 é
+reportado como custo operacional e corretude; segurança continua sendo avaliada
+por bloqueio e falsa aceitação, não por uma única latência.
 
 ### Visualizações estatísticas geradas
 
-As três figuras abaixo foram geradas com o piloto de 20 blocos do modelo de
-referência, incluindo E13–E17 (`seed=20260829`). Elas podem ser regeneradas,
-sem editar imagem manualmente, com uma nova coleta completa e:
+O comando abaixo gera seis figuras de alta resolução, sem edição manual:
 
 ```bash
-MPLBACKEND=Agg python3 comparacao/figuras.py
+python3 run_comparacoes.py --phase pilot --blocks 20 --seed 20260829
 ```
 
-São visualizações da referência discreta; os JSONs BMv2 permanecem separados
-por `measurement_mode`.
+| Comparação | Figura |
+| --- | --- |
+| C1 vs C2 | `comparacao_c1_vs_c2.png` |
+| C1 vs C3-v1 | `comparacao_c1_vs_c3.png` |
+| C2 vs C3-v1 | `comparacao_c2_vs_c3.png` |
+| C3-v0 vs C3-v1 | `comparacao_c3_v0_vs_c3_v1.png` |
+| C3-v0 vs C3-agentless | `comparacao_c3_v0_vs_c3_agentless.png` |
+| C3-v1 vs C3-agentless | `comparacao_c3_v1_vs_c3_agentless.png` |
 
-#### Distribuições por célula
-
-![Distribuições por célula, com C2, C3 e casos agentless](comparacao/figuras/boxplots_comparativos.png)
-
-#### Corretude e segurança
-
-![Taxa de bloqueio observada nos casos de corretude e segurança](comparacao/figuras/taxa_bloqueio_e_d.png)
-
-E15 e E16 devem aparecer bloqueados; E17 deve aparecer com bloqueio zero
-porque representa, intencionalmente, o clone sequencial aceito. A métrica de
-falsa aceitação correspondente é mantida nas tabelas e no relatório PDF/CSV,
-para que “zero bloqueio” não seja interpretado como sucesso de segurança.
-
-#### Tempo por fluxo
-
-![Tempo registrado por fluxo, incluindo C3-agentless, sem misturar a janela D2](comparacao/figuras/reacao_e_c_ponta_a_ponta.png)
+Todas ficam em `resultados/` e usam somente um `measurement_mode` por
+execução. E15, E16 e E17 continuam registrados nos dados brutos e tabelas de
+segurança; eles não são escondidos por uma figura de latência.
 
 ## Provisionamento de `Kd`
 
@@ -370,7 +354,7 @@ docker compose --profile real -f cenario3_colorless_tese/docker-compose.yml \
   python3 scripts/compile_bmv2.py --all
 ```
 
-Os artefatos reais ficam em `results/real_bmv2/` (`p4runtime_controller_*.json`,
+Os artefatos reais ficam em `resultados/` (`p4runtime_controller_*.json`,
 `packet_probe_*.json`, `agentless_p4runtime_controller_*.json` e
 `agentless_packet_probe_*.json`) e contêm hashes do P4Info, JSON e da evidência
 de leitura da tabela. A execução C3-v1 registrada em 2026-08-29 apresentou:
@@ -410,8 +394,8 @@ Esses números são amostras funcionais do BMv2 nesta máquina, não uma compara
 de desempenho entre variantes nem desempenho de ASIC. O runner comum não
 mistura esse relógio
 `host_monotonic_ns` com `reference_discrete_event_simulation`:
-`comparacao/stats.py` particiona ambos por `measurement_mode`. O BMv2 é um
-switch de referência para desenvolvimento e validação funcional; tempos de
+`run_comparacoes.py` exige um único `measurement_mode` por avaliação. O BMv2
+é um switch de referência para desenvolvimento e validação funcional; tempos de
 controle e forwarding físico devem ser reportados separadamente dos resultados
 simulados.
 

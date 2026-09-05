@@ -495,7 +495,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--output",
         type=Path,
-        default=ROOT / "results/real_bmv2/agentless_p4runtime_controller.json",
+        default=ROOT / "resultados/agentless_p4runtime_controller.json",
     )
     args = parser.parse_args(argv)
 

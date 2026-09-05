@@ -4,6 +4,7 @@ __pycache__/
 ml/models/*.json
 **/ml/models/*.json
 results/
+resultados/
 **/p4/build/
 inventory.json
 policy.json

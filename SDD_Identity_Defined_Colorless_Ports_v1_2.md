@@ -1068,7 +1068,7 @@ Por célula:
 - máximo;
 - desvio-padrão;
 - IQR;
-- IC 95% da mediana por bootstrap.
+- IC 95% da média por bootstrap.
 
 ## 11.2 Latência de mecanismos automáticos
 
@@ -1079,18 +1079,20 @@ Opções:
 ### Abordagem não paramétrica
 
 1. Friedman para comparação omnibus, α = 0,05;
-2. Wilcoxon signed-rank pareado para as comparações planejadas — limitadas às pares que respondem diretamente a H1–H2 (ex.: `C3-v1` vs. `C2-TLS-RESUME`; `C3-v1 slow path` vs. `C2-PEAP`/`C2-TLS-FULL`), evitando testar todos os pares possíveis sem justificativa de hipótese;
+2. Wilcoxon signed-rank pareado para as comparações de métrica temporal equivalente: C2/E2 vs. C3-v1/E6, C3-v0/E8 vs. C3-v1/E6, C3-v0/E8 vs. C3-agentless/E13 e C3-v1/E6 vs. C3-agentless/E13;
 3. correção de Holm sobre o conjunto de comparações planejadas acima (não sobre todas as combinações possíveis da matriz);
 4. tamanho de efeito: correlação rank-biserial pareada (matched-pairs rank-biserial correlation), reportada junto com IC 95% por bootstrap.
 
 O número de comparações planejadas deve ser fixado **antes** da matriz final e listado no relatório de piloto (seção 9.2), não decidido a posteriori a partir dos dados coletados.
 
-Para a extensão C3-agentless, as comparações planejadas são E13/E4,
-E13/E6 e E14/E7, sempre dentro do mesmo bloco. Elas respondem à disponibilidade
-e ao custo operacional de reattach/fast path; não podem ser interpretadas como
-teste de equivalência de segurança entre fingerprint e HMAC. E15–E17 devem ser
-apresentados por taxas de bloqueio e falsa aceitação, não por uma única medida
-de latência.
+As seis figuras de comparação são C1/E1 vs. C2/E2, C1/E1 vs. C3-v1/E6,
+C2/E2 vs. C3-v1/E6, C3-v0/E8 vs. C3-v1/E6, C3-v0/E8 vs.
+C3-agentless/E13 e C3-v1/E6 vs. C3-agentless/E13. As duas comparações com C1
+são descritivas, pois E1 mede recuperação manual e não latência automática.
+As quatro restantes usam os mesmos blocos. Elas não podem ser interpretadas
+como teste de equivalência de segurança entre fingerprint e HMAC. E15–E17
+continuam apresentados por taxas de bloqueio e falsa aceitação, não por uma
+única medida de latência.
 
 ### Abordagem de modelo
 
@@ -1161,24 +1163,27 @@ matriz final
 
 # 12. Gráficos e apresentação
 
-Gerar, no mínimo:
+Para cada uma das seis comparações planejadas, gerar uma figura de quatro
+painéis:
 
-1. ECDF de `T_segment_ok`;
-2. box/violin plot por mecanismo automático;
-3. P50/P95 por classe;
-4. série por bloco para detectar drift;
-5. taxa de sucesso;
-6. perdas durante handover;
-7. bytes/mensagens de controle;
-8. FAR/FRR nos ataques;
-9. C1: taxa de segmentação correta após mudança de porta;
-10. sensibilidade a `netem`, carga e cardinalidade.
+1. ECDF da métrica registrada;
+2. boxplot por mecanismo;
+3. barras de média, mediana/P50 e P95;
+4. série por bloco pareado.
+
+As tabelas associadas devem trazer n, mínimo, P25, média, mediana/P50, P75,
+P90, P95, P99, máximo, desvio-padrão, IQR, IC bootstrap, segmentação correta,
+bloqueio e falsa aceitação. Segurança E15–E17 permanece visível nas tabelas,
+mesmo quando não aparece em uma figura temporal.
 
 Para resultados com ordens de grandeza diferentes, escala log pode ser utilizada, desde que valores zero/falhas sejam tratados explicitamente.
 
 Dados sintéticos podem ser usados apenas como gabarito visual e nunca podem permanecer em figuras finais sem marcação.
 
-**Convenção de nomenclatura:** `make_figures.py` deve gravar cada figura como `results/figures/{RQ}_{experimento}_{tipo}.pdf` (ex.: `RQ1_E6vsE4_ecdf.pdf`, `RQ3_A3A11_far_frr.pdf`), permitindo rastrear cada figura de volta à pergunta de pesquisa e ao experimento de origem listados na seção 17, sem depender de legenda manual para identificação no momento de montar a dissertação.
+**Convenção de nomenclatura:** `run_comparacoes.py` grava cada figura como
+`resultados/comparacao_{par}.png` (por exemplo,
+`comparacao_c3_v1_vs_c3_agentless.png`) e a vincula em
+`resultados/manifesto_avaliacao.json` à matriz e aos experimentos de origem.
 
 ---
 
@@ -1191,6 +1196,7 @@ testbed-colorless/
 ├── config.yaml
 ├── versions.lock
 ├── run_matrix.py
+├── run_comparacoes.py
 │
 ├── common/
 │   ├── mobility.py
@@ -1239,12 +1245,16 @@ testbed-colorless/
 │   ├── statistics.py
 │   └── requirements.txt
 │
-└── results/
-    ├── raw/
-    ├── pcaps/
-    ├── processed/
-    ├── figures/
-    └── tables/
+└── resultados/
+    ├── dados_brutos.jsonl
+    ├── manifesto_coleta.json
+    ├── estatisticas_descritivas.csv
+    ├── comparacoes_pareadas.csv
+    ├── tabela_para_trabalho.csv
+    ├── tabela_para_trabalho.md
+    ├── formulas_estatisticas.md
+    ├── manifesto_avaliacao.json
+    └── comparacao_<par>.png
 ```
 
 ---
@@ -1411,7 +1421,8 @@ A análise deve reportar a taxa de falha separadamente e não substituir o valor
 # Apêndice B — Honestidade de dados
 
 1. Dados sintéticos só podem ser usados para validar scripts e aparência de gráficos.
-2. Figuras da dissertação são geradas exclusivamente de `results/raw`/`results/processed`.
+2. Figuras da dissertação são geradas exclusivamente de
+   `resultados/dados_brutos.jsonl` e do manifesto da mesma execução.
 3. Cada execução recebe `run_id` único.
 4. A seed, configuração e hashes dos principais arquivos de código devem acompanhar o resultado.
 5. Resultados anômalos não são apagados; são classificados e discutidos.

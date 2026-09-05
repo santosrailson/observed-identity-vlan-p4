@@ -270,7 +270,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--isolation-destination-mac", default="02:00:00:00:20:02")
     parser.add_argument("--assigned-vlan", type=int, default=10)
     parser.add_argument("--controller-result", type=Path)
-    parser.add_argument("--output", type=Path, default=Path("/workspace/results/real_bmv2/agentless_packet_probe.json"))
+    parser.add_argument("--output", type=Path, default=Path("/workspace/resultados/agentless_packet_probe.json"))
     parser.add_argument("--timeout-ms", type=float, default=250.0)
     parser.add_argument("--drop-timeout-ms", type=float, default=25.0)
     parser.add_argument("--repetitions", type=int, default=30)

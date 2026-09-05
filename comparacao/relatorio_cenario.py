@@ -34,7 +34,7 @@ from matplotlib.lines import Line2D
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUT_DIR = ROOT / "results" / "figures" / "relatorios"
+DEFAULT_OUTPUT_DIR = ROOT / "resultados"
 SCHEMA_VERSION = "1.2"
 
 REQUIRED_FIELDS = (

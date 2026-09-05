@@ -63,7 +63,7 @@ services:
       "--grpc-addr", "127.0.0.1:9559",
       "--p4info", "/workspace/cenario3_colorless_tese/p4/build/colorless_v1.p4info.txt",
       "--device-config", "/workspace/cenario3_colorless_tese/p4/build/colorless_v1.json",
-      "--output", "/workspace/results/real_bmv2/p4runtime_controller_${REAL_RUN_ID:-manual}.json"
+      "--output", "/workspace/resultados/p4runtime_controller_${REAL_RUN_ID:-manual}.json"
     ]
 
   packet-probe:
@@ -83,8 +83,8 @@ services:
     command: [
       "python3",
       "/workspace/cenario3_colorless_tese/scripts/packet_probe.py",
-      "--controller-result", "/workspace/results/real_bmv2/p4runtime_controller_${REAL_RUN_ID:-manual}.json",
-      "--output", "/workspace/results/real_bmv2/packet_probe_${REAL_RUN_ID:-manual}.json"
+      "--controller-result", "/workspace/resultados/p4runtime_controller_${REAL_RUN_ID:-manual}.json",
+      "--output", "/workspace/resultados/packet_probe_${REAL_RUN_ID:-manual}.json"
     ]
 
   # Perfil independente para C3-agentless. Ele não substitui o fluxo v1:
@@ -140,7 +140,7 @@ services:
       "--observation-file", "/workspace/cenario3_colorless_tese/examples/agentless_observation_pc01.json",
       "--p4info", "/workspace/cenario3_colorless_tese/p4/build/colorless_agentless.p4info.txt",
       "--device-config", "/workspace/cenario3_colorless_tese/p4/build/colorless_agentless.json",
-      "--output", "/workspace/results/real_bmv2/agentless_p4runtime_controller_${REAL_RUN_ID:-manual}.json"
+      "--output", "/workspace/resultados/agentless_p4runtime_controller_${REAL_RUN_ID:-manual}.json"
     ]
 
   agentless-packet-probe:
@@ -160,6 +160,6 @@ services:
     command: [
       "python3",
       "/workspace/cenario3_colorless_tese/scripts/agentless_packet_probe.py",
-      "--controller-result", "/workspace/results/real_bmv2/agentless_p4runtime_controller_${REAL_RUN_ID:-manual}.json",
-      "--output", "/workspace/results/real_bmv2/agentless_packet_probe_${REAL_RUN_ID:-manual}.json"
+      "--controller-result", "/workspace/resultados/agentless_p4runtime_controller_${REAL_RUN_ID:-manual}.json",
+      "--output", "/workspace/resultados/agentless_packet_probe_${REAL_RUN_ID:-manual}.json"
     ]
