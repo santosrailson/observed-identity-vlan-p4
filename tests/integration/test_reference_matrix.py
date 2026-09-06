@@ -37,8 +37,8 @@ class ReferenceMatrixIntegrationTests(unittest.TestCase):
             result, manifest, records = run_matrix(blocks=2, seed=17, output=output)
             self.assertEqual(result, output)
             self.assertTrue(manifest.exists())
-            self.assertEqual(len(records), 36)
-            self.assertEqual(len(output.read_text(encoding="utf-8").splitlines()), 36)
+            self.assertEqual(len(records), 38)
+            self.assertEqual(len(output.read_text(encoding="utf-8").splitlines()), 38)
 
             for record in records:
                 validate_record(record)
@@ -54,6 +54,15 @@ class ReferenceMatrixIntegrationTests(unittest.TestCase):
             self.assertTrue(all(row["false_acceptance"] for row in by_experiment["E9"]))
             self.assertTrue(all(row["false_acceptance"] for row in by_experiment["E10"]))
             self.assertTrue(all(row["blocked"] and not row["replay_accepted"] for row in by_experiment["E11"]))
+            self.assertTrue(
+                all(
+                    row["false_acceptance"]
+                    and row["failure_reason"] == "same_port_session_hijack_with_spoofed_mac_accepted"
+                    and row["same_ingress_different_mac_blocked"]
+                    and row["same_ingress_spoofed_mac_accepted"]
+                    for row in by_experiment["E18"]
+                )
+            )
             self.assertTrue(all(row["success"] for row in by_experiment["E6"]))
             self.assertTrue(all(row["success"] for row in by_experiment["E7"]))
             self.assertTrue(all(row["rate_limited"] > 0 for row in by_experiment["E12"]))
@@ -83,8 +92,8 @@ class ReferenceMatrixIntegrationTests(unittest.TestCase):
             )
 
             loaded_manifest = json.loads(manifest.read_text(encoding="utf-8"))
-            self.assertEqual(loaded_manifest["record_count"], 36)
-            self.assertEqual(loaded_manifest["cells_per_block"], 18)
+            self.assertEqual(loaded_manifest["record_count"], 38)
+            self.assertEqual(loaded_manifest["cells_per_block"], 19)
 
             second_output = Path(directory) / "matrix-second.jsonl"
             _, _, second_records = run_matrix(blocks=2, seed=17, output=second_output)
@@ -98,22 +107,89 @@ class ReferenceMatrixIntegrationTests(unittest.TestCase):
         devices = provision_devices(123)
         engine = SecureIdentityEngine(devices)
         device = devices["pc-01"]
-        challenge = engine.request(device.device_id, 3, 1_000, client_nonce=b"c" * 16)
+        attacker = devices["attacker-01"]
+        self.assertNotEqual(
+            SecureIdentityEngine.canonical_message(
+                device.device_id,
+                device.mac,
+                b"c" * 16,
+                b"s" * 16,
+                "0" * 32,
+            ),
+            SecureIdentityEngine.canonical_message(
+                device.device_id,
+                attacker.mac,
+                b"c" * 16,
+                b"s" * 16,
+                "0" * 32,
+            ),
+        )
+        challenge = engine.request(device.device_id, 3, 1_000, source_mac=device.mac, client_nonce=b"c" * 16)
         proof = engine.proof_for(challenge)
-        accepted = engine.prove(challenge["challenge_id"], proof, 2_000, device_id=device.device_id, port=3)
+        self.assertEqual(
+            engine.prove(
+                challenge["challenge_id"],
+                proof,
+                1_500,
+                device_id=device.device_id,
+                port=3,
+                source_mac=attacker.mac,
+            )["failure_reason"],
+            "source_mac_binding_mismatch",
+        )
+        accepted = engine.prove(
+            challenge["challenge_id"],
+            proof,
+            2_000,
+            device_id=device.device_id,
+            port=3,
+            source_mac=device.mac,
+        )
         self.assertTrue(accepted["accepted"])
-        self.assertFalse(engine.fast_path(4, device.device_id, accepted["session_id"], 3_000)["accepted"])
-        self.assertFalse(engine.prove(challenge["challenge_id"], proof, 4_000, device_id=device.device_id, port=3)["accepted"])
+        self.assertFalse(
+            engine.fast_path(4, device.device_id, accepted["session_id"], 3_000, source_mac=device.mac)["accepted"]
+        )
+        self.assertFalse(
+            engine.prove(
+                challenge["challenge_id"],
+                proof,
+                4_000,
+                device_id=device.device_id,
+                port=3,
+                source_mac=device.mac,
+            )["accepted"]
+        )
+        same_port_different_mac = engine.fast_path(
+            3,
+            device.device_id,
+            accepted["session_id"],
+            4_500,
+            source_mac=attacker.mac,
+        )
+        self.assertFalse(same_port_different_mac["accepted"])
+        self.assertEqual(same_port_different_mac["failure_reason"], "source_mac_session_mismatch")
+        self.assertTrue(
+            engine.fast_path(
+                3,
+                device.device_id,
+                accepted["session_id"],
+                4_750,
+                source_mac=device.mac,
+            )["accepted"]
+        )
         engine.link_down(3)
-        self.assertFalse(engine.fast_path(3, device.device_id, accepted["session_id"], 5_000)["accepted"])
+        self.assertFalse(
+            engine.fast_path(3, device.device_id, accepted["session_id"], 5_000, source_mac=device.mac)["accepted"]
+        )
 
-        expired = engine.request(device.device_id, 3, 6_000, client_nonce=b"x" * 16)
+        expired = engine.request(device.device_id, 3, 6_000, source_mac=device.mac, client_nonce=b"x" * 16)
         expired_result = engine.prove(
             expired["challenge_id"],
             engine.proof_for(expired),
             6_000 + engine.challenge_ttl_ns + 1,
             device_id=device.device_id,
             port=3,
+            source_mac=device.mac,
         )
         self.assertEqual(expired_result["failure_reason"], "challenge_expired")
 
@@ -252,15 +328,16 @@ class ReferenceMatrixIntegrationTests(unittest.TestCase):
             self.assertTrue(result["global"])
             self.assertTrue((tables / "comparacoes_pareadas.csv").exists())
 
-    def test_security_smoke_covers_sdd_a1_to_a10(self) -> None:
+    def test_security_smoke_covers_sdd_a1_to_a11(self) -> None:
         checks = run_security_smoke()
-        self.assertEqual([check.case for check in checks], [f"A{index}" for index in range(1, 11)])
+        self.assertEqual([check.case for check in checks], [f"A{index}" for index in range(1, 12)])
         self.assertTrue(all(check.passed for check in checks))
 
     def test_c3_v1_p4_contract_exposes_port_bound_session_table(self) -> None:
         source = (Path(__file__).resolve().parents[2] / "cenario3_colorless_tese/p4/colorless_v1.p4").read_text(encoding="utf-8")
         self.assertIn("table session_policy", source)
         self.assertIn("standard_metadata.ingress_port : exact", source)
+        self.assertIn("hdr.ethernet.src_addr : exact", source)
         self.assertIn("hdr.identity.device_id : exact", source)
         self.assertIn("hdr.identity.session_id : exact", source)
         self.assertNotIn("bit<256>", source)

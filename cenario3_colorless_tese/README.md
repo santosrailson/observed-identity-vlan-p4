@@ -5,14 +5,32 @@ segurança:
 
 - `C3-v0`: token HMAC/epoch reutilizável, preservado como ablação e demonstração
   de replay;
-- `C3-v1`: challenge-response HMAC com `Kd`, nonces, `session_id`, revogação por
-  link-down e enforcement em `(ingress_port, device_id, session_id)`;
+- `C3-v1`: challenge-response HMAC com `Kd`, MAC de origem, nonces,
+  `session_id`, revogação por link-down e enforcement em
+  `(ingress_port, source_mac, device_id, session_id)`;
 - `C3-agentless`: modo zero-touch para equipamentos sem agente, segredo ou
   armazenamento local. A controladora correlaciona sinais observados e instala
   uma lease P4 em `(ingress_port, source_mac)`, que atribui VLAN, comuta L2
   por VLAN e aplica access/trunk 802.1Q no próprio plano de dados.
 
 ![Arquitetura prática do C3: modo agentless e referência criptográfica](figuras/arquitetura.png)
+
+## C3-v1: contrato de sessão e escopo de acesso
+
+No C3-v1, o MAC de origem observado integra a prova HMAC e a chave da entrada
+P4Runtime. Isso impede que um emissor na mesma porta reutilize apenas
+`device_id` e `session_id` capturados usando o próprio MAC. O MAC é
+contexto de sessão, não uma nova credencial secreta nem prova autônoma de
+identidade.
+
+O mecanismo requer enlace de acesso direto, confiável e ponto a ponto entre o
+endpoint ou `identity-adapter` e a porta P4. Hub, switch não gerenciado ou
+qualquer segmento compartilhado atrás da porta ficam fora da topologia
+suportada. Se um invasor conseguir observar os identificadores e também
+falsificar o MAC legítimo no mesmo domínio Ethernet, o fast path não o
+distingue, pois não executa HMAC por pacote. E18 mostra os dois resultados:
+MAC divergente é bloqueado; MAC falsificado é uma falsa aceitação residual que
+exige proteção do enlace, como MACsec, para ser mitigada.
 
 ## C3-agentless: o que fica — e o que não fica — no dispositivo
 
@@ -235,6 +253,7 @@ BMv2; ele não é benchmark de hardware.
 | E15 | mesmo `fingerprint_tag` simultâneo em duas portas | leases removidas, ambas bloqueadas e conexão mais antiga reportada |
 | E16 | fingerprint desconhecido | quarentena recomendada (VLAN 999) ou `default drop` |
 | E17 | clone sequencial | falsa aceitação residual explicitamente registrada |
+| E18 | sequestro C3-v1 na mesma porta | MAC divergente bloqueado; MAC falsificado exposto como risco residual |
 
 ## Backend real p4c/simple_switch_grpc
 
@@ -243,7 +262,7 @@ O profile `real` executa C3-v1. O profile `agentless` é independente e executa
 `session_id` ou `Kd`.
 
 ```bash
-# C3-v1: sessão HMAC e chave (porta, device_id, session_id)
+# C3-v1: sessão HMAC e chave (porta, MAC, device_id, session_id)
 bash scripts/run_real_bmv2.sh
 
 # C3-agentless: classificação no servidor e chave (porta, MAC)

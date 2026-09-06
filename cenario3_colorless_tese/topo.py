@@ -25,7 +25,11 @@ TOPOLOGY = {
         {"name": "h3", "port": 3, "mac": "02:00:00:00:10:03", "class": "printer"},
         {"name": "h4", "port": 4, "mac": "02:00:00:00:10:04", "class": "unknown"},
     ],
-    "stages": ["controller: HMAC challenge-response + Kd", "P4Runtime: session_policy", "fast path: (ingress_port, device_id, session_id)"],
+    "stages": [
+        "controller: HMAC challenge-response + Kd + source MAC",
+        "P4Runtime: session_policy",
+        "fast path: (ingress_port, source_mac, device_id, session_id)",
+    ],
 }
 
 

@@ -14,7 +14,7 @@ dos diretórios e dos arquivos P4 são mantidos para preservar a reprodução.
 | C1 | VLAN estática por porta e falha de mobilidade quando a porta é incompatível |
 | C2 | PEAP, EAP-TLS full, EAP-TLS resumed, MAB e clone de MAC |
 | C3-v0 | Ablação do token HMAC/epoch, incluindo replay aceito |
-| C3-v1 | Challenge-response HMAC, sessão `(porta, device_id, session_id)`, fast path e replay bloqueado |
+| C3-v1 | Challenge-response HMAC, sessão `(porta, MAC de origem, device_id, session_id)`, fast path; o enlace de acesso suportado é confiável e ponto a ponto |
 | C3-agentless | Classificação central por MAC, DHCP, fabricante e tráfego; inventário SQLite privado, aprovação única, lease P4 `(porta, MAC)`, VLAN 802.1Q access/trunk, quarentena e contenção de duplicidade |
 
 ## As três arquiteturas na prática
@@ -62,9 +62,11 @@ P4 aplica uma lease efêmera por `(ingress_port, source_mac)`. Isso aumenta a
 compatibilidade com dispositivos fechados, mas é classificação de risco, não
 prova criptográfica de posse.
 
-`C3-v1` permanece a referência segura: o endpoint ou `identity-adapter` possui
-`Kd`, prova posse por HMAC e o P4 aplica a sessão por
-`(ingress_port, device_id, session_id)`.
+`C3-v1` é a referência criptográfica de posse: o endpoint ou
+`identity-adapter` possui `Kd`, e a prova HMAC inclui
+`device_id`, o MAC de origem observado, os dois nonces, `session_id` e
+o domínio. Depois da aprovação, o P4 aplica a sessão por
+`(ingress_port, source_mac, device_id, session_id)`.
 
 **VLAN completa no C3-agentless.** Após a classificação, `p1` (endpoint) e
 `p2` (destino local) são portas access; `p3` é um trunk 802.1Q sem VLAN nativa.
@@ -89,10 +91,21 @@ reprodução literal de outro sistema.
 - [9] Kfoury, E.; Crichigno, J.; Bou-Harb, E. [*An Exhaustive Survey on P4 Programmable Data Plane Switches*](https://arxiv.org/abs/2102.00643). *IEEE Access*, 2021.
 
 **Precisão da proposta C3-v1.** O `epoch` pertence somente à ablação C3-v0.
-No mecanismo principal, a prova é um HMAC de `device_id`, `client_nonce`,
-`server_nonce`, `session_id` e `domain`; o desafio é consumido depois do uso e
-a sessão instalada fica vinculada à porta de ingresso. O controlador valida a
-prova com a `Kd`; o P4 aplica, por pacote, apenas o match da sessão já aceita.
+No mecanismo principal, a prova é um HMAC de `device_id`, MAC de origem,
+`client_nonce`, `server_nonce`, `session_id` e `domain`; o desafio é
+consumido depois do uso e a sessão instalada fica vinculada à porta e ao MAC de
+ingresso. O controlador valida a prova com a `Kd`; o P4 aplica, por pacote,
+apenas o match da sessão já aceita.
+
+**Escopo obrigatório do enlace C3-v1.** A porta de acesso C3-v1 deve ser um
+enlace direto, confiável e ponto a ponto entre o endpoint/adaptador e o switch
+P4. Um hub, switch não gerenciado ou segmento com múltiplos emissores atrás da
+mesma porta não é uma topologia suportada. A vinculação ao MAC bloqueia a cópia
+de `device_id` e `session_id` enviada com MAC diferente, mas não distingue
+um invasor que também falsifique o MAC legítimo no mesmo domínio Ethernet: o
+fast path não recalcula HMAC por pacote. E18 registra ambos os subcasos; para
+resistir a esse segundo caso é necessário proteger o enlace, por exemplo com
+MACsec ou outra integridade L2 autenticada.
 
 **Duplicidade e histórico no C3-agentless.** Se duas observações resolvem para
 o mesmo `fingerprint_tag` enquanto ambas as portas estão ativas, ou se o mesmo
@@ -216,11 +229,12 @@ células são:
 | E15 | C3-agentless com o mesmo `fingerprint_tag` em duas portas | leases removidas, portas reportadas, conexão mais antiga e bloqueio |
 | E16 | C3-agentless com fingerprint desconhecido | quarentena recomendada (VLAN 999) ou `default drop` |
 | E17 | clone sequencial C3-agentless | falsa aceitação registrada como risco residual |
+| E18 | C3-v1, sequestro de sessão na mesma porta | MAC divergente bloqueado; MAC falsificado registrado como falsa aceitação residual |
 
 O caso C3-v1 é separado em duas camadas: o controlador verifica o HMAC com a
 `Kd` do dispositivo e consome o challenge; o P4 aplica a sessão por match
-exato em `(ingress_port, device_id, session_id)`. Não há `epoch` no HMAC de
-C3-v1. O arquivo
+exato em `(ingress_port, source_mac, device_id, session_id)`. Não há
+`epoch` no HMAC de C3-v1. O arquivo
 [`cenario3_colorless_tese/p4/colorless_v1.p4`](cenario3_colorless_tese/p4/colorless_v1.p4)
 documenta esse contrato de enforcement. O P4 não recebe a `Kd`.
 
@@ -310,7 +324,7 @@ python3 run_comparacoes.py --phase pilot --blocks 20 --seed 20260829
 | C3-v1 vs C3-agentless | `comparacao_c3_v1_vs_c3_agentless.png` |
 
 Todas ficam em `resultados/` e usam somente um `measurement_mode` por
-execução. E15, E16 e E17 continuam registrados nos dados brutos e tabelas de
+execução. E15, E16, E17 e E18 continuam registrados nos dados brutos e tabelas de
 segurança; eles não são escondidos por uma figura de latência.
 
 ## Provisionamento de `Kd`
@@ -340,8 +354,8 @@ três (access, access e trunk):
 
 ```bash
 # Compila C3-v1, sobe simple_switch_grpc e instala C3Ingress.session_policy via P4Runtime.
-# A sonda prova forwarding válido, descarte de sessão desconhecida e binding
-# da sessão à porta de ingresso.
+# A sonda prova forwarding válido, descarte de sessão desconhecida, binding de
+# porta e MAC, e expõe o risco residual de MAC falsificado no mesmo ingresso.
 bash cenario3_colorless_tese/scripts/run_real_bmv2.sh
 
 # Compila C3-agentless, instala papel de porta, lease, FDB e membership VLAN.
@@ -357,7 +371,10 @@ docker compose --profile real -f cenario3_colorless_tese/docker-compose.yml \
 Os artefatos reais ficam em `resultados/` (`p4runtime_controller_*.json`,
 `packet_probe_*.json`, `agentless_p4runtime_controller_*.json` e
 `agentless_packet_probe_*.json`) e contêm hashes do P4Info, JSON e da evidência
-de leitura da tabela. A execução C3-v1 registrada em 2026-08-29 apresentou:
+de leitura da tabela. A execução C3-v1 registrada em 2026-08-29 é uma
+evidência histórica anterior ao E18. A execução atual, em 2026-09-06, compilou
+o pipeline novo, instalou a entrada com MAC exato e executou 30 repetições da
+sonda no BMv2:
 
 | Evidência | Resultado |
 | --- | ---: |
@@ -365,8 +382,10 @@ de leitura da tabela. A execução C3-v1 registrada em 2026-08-29 apresentou:
 | Forwarding válido | 30 / 30 (100%) |
 | Falsa aceitação: sessão desconhecida | 0 / 30 |
 | Falsa aceitação: porta de ingresso errada | 0 / 30 |
-| Latência dataplane p50 / p95 | 0,959 / 1,581 ms |
-| Instalação P4Runtime p50 / p95 | 0,280 / 0,645 ms |
+| Sessão copiada na mesma porta com MAC diferente | 0 / 30 encaminhados |
+| Sessão copiada na mesma porta com MAC falsificado | 30 / 30 encaminhados — limitação residual exposta |
+| Latência dataplane p50 / p95 | 1,419 / 1,734 ms |
+| Instalação P4Runtime p50 / p95 | 0,292 / 0,418 ms |
 
 A execução C3-agentless de VLAN registrada em 2026-08-30 validou o contrato
 sem identidade no fio:
@@ -410,7 +429,7 @@ Os trechos abaixo mostram onde a decisão já validada pela controladora vira
 enforcement no switch. São recortes, não substituem os arquivos completos
 vinculados em cada subtítulo.
 
-### C3-v1 — sessão criptográfica vinculada à porta
+### C3-v1 — sessão criptográfica vinculada à porta e ao MAC
 
 O controlador verifica o challenge-response HMAC com a `Kd` **antes** de
 instalar esta entrada. O P4 não recebe a chave nem recalcula o HMAC: no caminho
@@ -429,6 +448,7 @@ action forward(bit<9> egress_port, bit<12> vlan_id) {
 table session_policy {
     key = {
         standard_metadata.ingress_port : exact;
+        hdr.ethernet.src_addr : exact;
         hdr.identity.device_id : exact;
         hdr.identity.session_id : exact;
     }
@@ -441,6 +461,7 @@ table session_policy {
 # Após _admit_session(...) aceitar o HMAC, o controlador materializa a sessão.
 entry = sh.TableEntry("C3Ingress.session_policy")(action="C3Ingress.forward")
 entry.match["standard_metadata.ingress_port"] = str(args.ingress_port)
+entry.match["hdr.ethernet.src_addr"] = source_mac_p4
 entry.match["hdr.identity.device_id"] = identity_device_id
 entry.match["hdr.identity.session_id"] = current_session
 entry.action["egress_port"] = str(args.egress_port)

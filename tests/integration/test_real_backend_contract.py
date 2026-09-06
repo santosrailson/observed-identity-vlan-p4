@@ -27,7 +27,11 @@ from cenario3_colorless_tese.scripts.agentless_packet_probe import (
     _tagged_frame as agentless_tagged_frame,
 )
 from cenario3_colorless_tese.scripts.packet_probe import _frame, _session_bytes
-from cenario3_colorless_tese.scripts.p4runtime_controller import _admit_session, _hex_value
+from cenario3_colorless_tese.scripts.p4runtime_controller import (
+    _admit_session,
+    _hex_value,
+    _mac_to_p4 as _c3_v1_mac_to_p4,
+)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,6 +42,7 @@ class RealBackendContractTests(unittest.TestCase):
         source = (ROOT / "cenario3_colorless_tese/p4/colorless_v1.p4").read_text(encoding="utf-8")
         self.assertIn("table session_policy", source)
         self.assertIn("standard_metadata.ingress_port : exact", source)
+        self.assertIn("hdr.ethernet.src_addr : exact", source)
         self.assertIn("hdr.identity.device_id : exact", source)
         self.assertIn("hdr.identity.session_id : exact", source)
         self.assertIn("default_action = drop();", source)
@@ -264,8 +269,15 @@ class RealBackendContractTests(unittest.TestCase):
             _session_bytes("0x01")
 
     def test_real_controller_admits_hmac_without_returning_kd(self) -> None:
-        admission = _admit_session("dev-pc-01", "0x" + "01" * 16, b"k" * 32)
+        admission = _admit_session(
+            "dev-pc-01",
+            "02:00:00:00:01:01",
+            "0x" + "01" * 16,
+            b"k" * 32,
+        )
         self.assertIn("t_crypto_verify_ns", admission)
+        self.assertEqual(admission["source_mac"], "02:00:00:00:01:01")
+        self.assertEqual(_c3_v1_mac_to_p4("02:00:00:00:01:01"), "0x020000000101")
         self.assertNotIn("kd", admission)
         self.assertNotIn("kd_hex", admission)
 

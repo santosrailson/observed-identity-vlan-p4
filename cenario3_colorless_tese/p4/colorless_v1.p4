@@ -5,7 +5,7 @@
  * A prova HMAC e a política ficam no controlador. O switch recebe somente
  * uma decisão já autenticada via P4Runtime e aplica match exato em:
  *
- *     (standard_metadata.ingress_port, device_id, session_id)
+ *     (standard_metadata.ingress_port, ethernet.src_addr, device_id, session_id)
  *
  * Não há segredo Kd no data plane. Este arquivo é a referência P4 do
  * ``common.simulators.SecureIdentityEngine``; o JSON BMv2 legado do cenário
@@ -105,6 +105,7 @@ control C3Ingress(
     table session_policy {
         key = {
             standard_metadata.ingress_port : exact;
+            hdr.ethernet.src_addr : exact;
             hdr.identity.device_id : exact;
             hdr.identity.session_id : exact;
         }

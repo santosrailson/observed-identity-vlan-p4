@@ -536,14 +536,15 @@ Fluxo proposto:
 
 ```text
 1. link-up em nova porta
-2. endpoint envia IDENTITY_REQUEST(device_id, client_nonce)
-3. switch envia a solicitação ao controlador
+2. endpoint envia IDENTITY_REQUEST(device_id, client_nonce) no quadro com source_mac observado
+3. switch envia a solicitação e o source_mac observado ao controlador
 4. controlador gera server_nonce e session_id
 5. controlador envia CHALLENGE
 6. endpoint calcula:
    proof = HMAC(
        Kd,
        device_id ||
+       source_mac ||
        client_nonce ||
        server_nonce ||
        session_id ||
@@ -551,16 +552,23 @@ Fluxo proposto:
    )
 7. controlador valida proof e política
 8. controlador instala sessão no P4Runtime:
-   {ingress_port, device_id, session_id} -> VLAN
+   {ingress_port, source_mac, device_id, session_id} -> VLAN
 9. tráfego de dados usa fast path
 10. link-down revoga a sessão vinculada à porta
 ```
 
 `epoch` **não** é entrada da prova em `C3-v1`: ele fica restrito a `C3-v0`.
 Em v1, a resistência a replay vem do par de nonces, do `session_id`, do
-consumo do challenge e do vínculo da sessão à porta de ingresso.
+consumo do challenge e do vínculo da sessão à porta e ao MAC de origem
+observado.
 
 O objetivo é que a **política continue independente da porta**, embora a sessão ativa seja vinculada à porta atual para evitar reutilização da capability em outro ponto físico.
+
+O `source_mac` usado nessa transcrição deve vir do cabeçalho Ethernet
+observado no enlace pelo switch/controlador, e não de um campo declarativo
+aceito sem verificação dentro do shim de identidade. O profile BMv2 recebe esse
+valor como parâmetro de laboratório; uma integração operacional deve obtê-lo de
+PacketIn, DHCP snooping ou mecanismo equivalente de observação do enlace.
 
 ### 5.4.1 Parâmetros criptográficos (especificação de trabalho)
 
@@ -573,6 +581,7 @@ Estes valores são o ponto de partida para o piloto e devem ser confirmados ou a
 | `server_nonce` | 128 bits, CSPRNG | gerado pelo controlador |
 | `session_id` | 128 bits, CSPRNG | não sequencial — impede enumeração |
 | `Kd` | 256 bits | por dispositivo, nunca reaproveitada entre `device_id` |
+| `source_mac` | 48 bits Ethernet observados | entra no HMAC como contexto de enlace e no match de sessão; não é segredo nem prova contra MAC spoofing |
 | `domain` | string fixa de laboratório (ex.: `"colorless-ports-testbed-v1"`) | separa este protocolo de qualquer outro uso de `Kd`, mitigando ataques de reuso entre contextos |
 | Janela de validade do `CHALLENGE` | 2 segundos | tempo máximo entre `CHALLENGE` e `proof` aceito; excedido → rejeitar e contar como falha de protocolo, não como ataque |
 | Cache anti-replay | últimos N `(session_id, server_nonce)` por `device_id`, TTL = janela de validade acima | implementado como tabela no controlador; **não** no data plane P4 (ver 5.4.2) |
@@ -585,9 +594,18 @@ Para que a alegação de "enforcement no data plane" seja precisa e testável:
 
 - **Verificação da `proof` (HMAC):** ocorre no **controlador**, não no switch. O switch não possui `Kd`. Isso é uma escolha deliberada de arquitetura, coerente com a separação de mecanismo/política já usada no restante do projeto — o P4 nunca manipula segredo criptográfico de longo prazo.
 - **Decisão de instalar sessão:** controlador, após validar `proof`.
-- **Enforcement por pacote (fast path):** exclusivamente no switch, via match exato em `{ingress_port, device_id, session_id}` — sem qualquer operação criptográfica por pacote.
+- **Enforcement por pacote (fast path):** exclusivamente no switch, via match exato em `{ingress_port, source_mac, device_id, session_id}` — sem qualquer operação criptográfica por pacote.
 
 Essa divisão deve ser citada explicitamente na dissertação para evitar a leitura equivocada de que o switch "autentica" — o switch **aplica** uma decisão já autenticada pelo controlador.
+
+O MAC reduz o sequestro de uma sessão copiada por um emissor com MAC diferente,
+mas não prova quem emitiu o quadro. Portanto, C3-v1 requer uma porta de acesso
+com enlace direto, confiável e ponto a ponto entre endpoint/adaptador e switch
+P4. Um hub, switch não gerenciado ou múltiplos emissores no mesmo domínio
+Ethernet atrás da porta ficam fora da topologia suportada. Um invasor que
+observe os campos e falsifique o MAC legítimo ainda é indistinguível no fast
+path; MACsec ou integridade L2 equivalente é a mitigação necessária para esse
+caso.
 
 ## 5.5 Fast path e slow path
 
@@ -612,7 +630,7 @@ T_secure_reattach
 Após a sessão ser instalada:
 
 ```text
-{ingress_port, device_id, session_id}
+{ingress_port, source_mac, device_id, session_id}
         ↓ exact match
 set_segment(VLAN)
 ```
@@ -943,6 +961,7 @@ Células mínimas:
 | E15 | C3-agentless identidade simultânea em duas portas | atacante reproduz sinais de pc |
 | E16 | C3-agentless fingerprint desconhecido | atacante |
 | E17 | C3-agentless clone sequencial após link-down | atacante reproduz sinais de pc |
+| E18 | C3-v1 sequestro de sessão na mesma porta | atacante copia device_id e session_id de pc |
 
 ## 9.4 Sensibilidade
 
@@ -997,6 +1016,13 @@ O atacante pode:
 - causar misses de tabela;
 - tentar consumir estado no controlador.
 
+Como o atacante pode observar tráfego e clonar MAC, o caso de um segmento
+compartilhado atrás da mesma porta P4 é explicitamente medido em E18. Essa não
+é uma topologia de acesso suportada por C3-v1: o mecanismo exige enlace direto,
+confiável e ponto a ponto. A vinculação de MAC impede a cópia dos
+identificadores com MAC divergente, mas não transforma MAC em prova
+criptográfica nem impede um emissor que falsifique o MAC legítimo.
+
 Fora do modelo principal:
 
 - extração bem-sucedida de `Kd` de um endpoint comprometido;
@@ -1019,6 +1045,7 @@ Esses casos devem ser discutidos como limitações.
 | A8 | duas portas simultâneas | detectar/anular sessão conforme política |
 | A9 | flood de identidades desconhecidas | manter disponibilidade |
 | A10 | revogação | bloquear dentro de janela medida |
+| A11 | cópia de sessão C3-v1 na mesma porta com MAC divergente | rejeitar; registrar em E18 o risco residual quando o MAC também é falsificado |
 | B1 | fingerprint abaixo do limiar / desconhecido | não instalar lease; recomendar quarentena ou aplicar `default drop` |
 | B2 | mesmo `fingerprint_tag` ou MAC resolvido em duas portas ativas | remover leases afetadas, relatar conflito, horários e conexão mais antiga; aguardar revisão |
 | B3 | clone sequencial após link-down | registrar falsa aceitação residual; não alegar resistência criptográfica |
@@ -1027,10 +1054,15 @@ Esses casos devem ser discutidos como limitações.
 
 A versão segura somente é aprovada para matriz final se:
 
-- A1, A2, A4, A5 e A6 forem rejeitados em smoke test;
+- A1, A2, A4, A5, A6 e A11 forem rejeitados em smoke test;
 - link-down remover/inutilizar a sessão antiga;
 - uma nova porta exigir reattach;
 - a política de rate-limit para misses estiver implementada.
+
+E18 não autoriza alegar resistência a um enlace L2 compartilhado: o subcaso
+com MAC falsificado deve ser reportado como falsa aceitação residual. A
+aprovação de C3-v1 pressupõe o enlace direto, confiável e ponto a ponto
+declarado em 5.4.2.
 
 ## 10.4 Critério de segurança de C3-agentless
 
@@ -1090,7 +1122,7 @@ C2/E2 vs. C3-v1/E6, C3-v0/E8 vs. C3-v1/E6, C3-v0/E8 vs.
 C3-agentless/E13 e C3-v1/E6 vs. C3-agentless/E13. As duas comparações com C1
 são descritivas, pois E1 mede recuperação manual e não latência automática.
 As quatro restantes usam os mesmos blocos. Elas não podem ser interpretadas
-como teste de equivalência de segurança entre fingerprint e HMAC. E15–E17
+como teste de equivalência de segurança entre fingerprint e HMAC. E15–E18
 continuam apresentados por taxas de bloqueio e falsa aceitação, não por uma
 única medida de latência.
 
@@ -1173,7 +1205,7 @@ painéis:
 
 As tabelas associadas devem trazer n, mínimo, P25, média, mediana/P50, P75,
 P90, P95, P99, máximo, desvio-padrão, IQR, IC bootstrap, segmentação correta,
-bloqueio e falsa aceitação. Segurança E15–E17 permanece visível nas tabelas,
+bloqueio e falsa aceitação. Segurança E15–E18 permanece visível nas tabelas,
 mesmo quando não aparece em uma figura temporal.
 
 Para resultados com ordens de grandeza diferentes, escala log pode ser utilizada, desde que valores zero/falhas sejam tratados explicitamente.
@@ -1264,13 +1296,14 @@ testbed-colorless/
 | Risco | Gravidade | Mitigação |
 |---|---:|---|
 | Replay do token v0 | Crítica | C3-v1 challenge-response + sessão vinculada à porta |
+| Sequestro de sessão C3-v1 em enlace L2 compartilhado | Alta | MAC vinculado ao HMAC e à sessão bloqueia MAC divergente; exigir acesso direto ponto a ponto; E18 registra MAC spoofing como risco residual; MACsec é evolução necessária |
 | C3-v1 ainda exige agente | Alta | declarar; implementar identity-adapter |
 | Fingerprint agentless confundido com prova de identidade | Crítica | separar C3-agentless de C3-v1; reportar B3 e nunca prometer prova criptográfica |
 | Clone simultâneo de sinais agentless | Alta | remover leases P4, bloquear ambas as portas, registrar conflito e exigir revisão |
 | Drift/ausência de DHCP ou perfil de tráfego | Média-alta | sinal opcional, limiar explícito, quarentena/default drop e piloto de sensibilidade |
 | Dados de fingerprint expõem telemetria de endpoint | Média | armazenar digest/evidência mínima, retenção limitada e acesso controlado ao inventário |
 | Extração de `Kd` | Alta | threat model; revogação; TPM como futuro |
-| MAC usado isoladamente como identidade | Alta | C3-v1 usa `device_id` independente; agentless exige múltiplos sinais e declara o risco residual |
+| MAC usado isoladamente como identidade | Alta | C3-v1 usa MAC somente como vínculo de sessão, exige enlace ponto a ponto e mantém `device_id` + Kd; agentless exige múltiplos sinais e declara o risco residual |
 | C2 software difere de NAC real | Alta | calibração em switch físico quando possível |
 | PEAP como único baseline | Alta | EAP-TLS full/resumed |
 | Timestamps em clocks distintos | Crítica | event recorder monotônico |
@@ -1285,7 +1318,7 @@ testbed-colorless/
 | Layout do shim prematuro | Média | congelar após PoC de segurança |
 | Link-up medido no instante errado | Alta | validar carrier/evento no host; debounce de 100 ms (6.1) |
 | Controlador do C3 falha/reinicia durante um bloco em coleta | Alta | bloco inteiro é invalidado e reexecutado, nunca parcialmente aproveitado; `run_matrix.py` deve detectar falha de heartbeat do controlador e marcar o bloco como `discarded`, não como falha de mecanismo |
-| `identity-adapter` como TCB é também superfície de ataque adicional e ponto único de falha por classe de dispositivo legado | Média-alta | declarar explicitamente no modelo de ameaça (10.1) que o adaptador está dentro da TCB; falha do adaptador é falha de disponibilidade do C3 para aquela classe, não vulnerabilidade — não deve ser confundida com A1–A10 |
+| `identity-adapter` como TCB é também superfície de ataque adicional e ponto único de falha por classe de dispositivo legado | Média-alta | declarar explicitamente no modelo de ameaça (10.1) que o adaptador está dentro da TCB; falha do adaptador é falha de disponibilidade do C3 para aquela classe, não vulnerabilidade — não deve ser confundida com A1–A11 |
 | Clocks do BMv2 e do host não calibrados ao decompor `T_install` | Média | procedimento de calibração explícito (6.2.1); preferir medição no controlador (round-trip do `Write` P4Runtime) como caminho principal |
 
 ---
@@ -1329,13 +1362,15 @@ testbed-colorless/
 24. O relatório marca clone sequencial agentless como falsa aceitação residual.
 25. C3-agentless aplica roles access/trunk, allow-list e membership de VLAN no P4; não existe VLAN nativa implícita.
 26. O smoke C3-agentless comprova apresentação sem tag em access, 802.1Q no trunk, isolamento do FDB/broadcast e descarte de injeção tagueada em access.
+27. C3-v1 vincula source_mac ao HMAC, à sessão do controlador e ao match P4Runtime.
+28. E18 bloqueia identificadores copiados com MAC divergente e relata MAC falsificado na mesma porta como risco residual.
 
 ## 15.5 Estatística
 
-27. Piloto concluído antes da escolha do `n`.
-28. Ordem dos cenários randomizada por bloco.
-29. Script reproduz tabelas e figuras sem edição manual.
-30. Resultados brutos não são sobrescritos.
+29. Piloto concluído antes da escolha do `n`.
+30. Ordem dos cenários randomizada por bloco.
+31. Script reproduz tabelas e figuras sem edição manual.
+32. Resultados brutos não são sobrescritos.
 
 ---
 
@@ -1351,7 +1386,7 @@ O cronograma é orientado por marcos, não por execução imediata da matriz fin
 | 4 | C2 EAP-TLS full/resume + MAB quando viável |
 | 5 | C3 P4Runtime + enrollment + C3-v0 |
 | 6 | C3-v1 challenge-response + revogação por link-down |
-| 7 | ataques A1–A10 + rate-limit |
+| 7 | ataques A1–A11 + E18 + rate-limit |
 | 8 | piloto bloqueado 15–20 blocos |
 | 9 | revisão de protocolo/instrumentação + dimensionamento de n |
 | 10–11 | matriz final |
@@ -1367,7 +1402,7 @@ Se o C2 ou C3 exigir correção após o piloto, a matriz final é adiada; result
 |---|---|
 | RQ1 / E2–E8, E13–E14 | capítulo de desempenho e disponibilidade |
 | RQ2 / E1–E8, E13 | mobilidade e preservação de política |
-| RQ3 / E9–E12, E15–E17 | análise de segurança e limitações |
+| RQ3 / E9–E12, E15–E18 | análise de segurança e limitações |
 | C1 | motivação e contraste com política por porta |
 | C2 PEAP/TLS/MAB | baseline padronizado e legado |
 | C3-v0 | ablação e demonstração de replay |

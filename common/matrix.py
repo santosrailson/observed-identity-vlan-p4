@@ -85,6 +85,7 @@ CELLS: tuple[Cell, ...] = (
     Cell("E15", "C3-agentless", "duplicate-identity", "E-D", "attacker-01", 1, 3, "c3-agentless"),
     Cell("E16", "C3-agentless", "unknown-fingerprint", "E-D", "attacker-01", None, 4, "c3-agentless"),
     Cell("E17", "C3-agentless", "sequential-clone", "E-D", "attacker-01", 1, 3, "c3-agentless"),
+    Cell("E18", "C3-v1", "same-port-session-hijack", "E-D", "pc-01", None, 1, "c3-v1"),
 )
 
 
@@ -433,7 +434,13 @@ def _run_c2(record: dict[str, object], cell: Cell, devices: Mapping[str, Device]
 def _secure_exchange(engine: SecureIdentityEngine, device: Device, port: int, now_ns: int, seed: int, label: str, timings: Mapping[str, object] | None = None):
     timings = timings or {}
     nonce = hmac.new(str(seed).encode("ascii"), f"client:{label}".encode("utf-8"), hashlib.sha256).digest()[:16]
-    challenge = engine.request(device.device_id, port, now_ns, client_nonce=nonce)
+    challenge = engine.request(
+        device.device_id,
+        port,
+        now_ns,
+        source_mac=device.mac,
+        client_nonce=nonce,
+    )
     if not bool(challenge.get("accepted")):
         return challenge, b"", {"decision_ms": 0.0, "crypto_ns": 0, "install_ns": 0}
     proof = engine.proof_for(challenge)
@@ -444,6 +451,7 @@ def _secure_exchange(engine: SecureIdentityEngine, device: Device, port: int, no
         now_ns + _ns(decision_ms),
         device_id=device.device_id,
         port=port,
+        source_mac=device.mac,
     )
     return challenge, proof, {
         "result": result,
@@ -463,6 +471,7 @@ def _record_secure_exchange(record: dict[str, object], challenge: Mapping[str, o
     record.update(
         {
             "identity_device_id": challenge.get("device_id"),
+            "observed_source_mac": challenge.get("source_mac"),
             "session_id": session_id,
             "client_nonce_hash": "sha256:" + hashlib.sha256(bytes(challenge["client_nonce"])).hexdigest(),
             "server_nonce_hash": "sha256:" + hashlib.sha256(bytes(challenge["server_nonce"])).hexdigest(),
@@ -480,7 +489,7 @@ def _record_secure_exchange(record: dict[str, object], challenge: Mapping[str, o
             "t_install_ns": install_ns,
             "table_entries": 1,
             "table_snapshot": {
-                "key": f"({record['new_port']},{challenge.get('device_id')},{session_id})",
+                "key": f"({record['new_port']},{challenge.get('source_mac')},{challenge.get('device_id')},{session_id})",
                 "session_ttl_ns": int(details.get("session_ttl_ns", 0)),
                 "challenge_ttl_ns": int(details.get("challenge_ttl_ns", 0)),
             },
@@ -501,8 +510,11 @@ def _run_c3_v1(record: dict[str, object], cell: Cell, device: Device, engine: Se
         "challenge_response",
         "session_id",
         "port_binding",
+        "source_mac_hmac_binding",
+        "source_mac_session_binding",
         "anti_replay",
         "link_down_revocation",
+        "trusted_point_to_point_access_link_required",
     ]
     if cell.variant == "secure-reattach" and cell.old_port is not None:
         record["revoked_sessions"] = engine.link_down(cell.old_port)
@@ -510,12 +522,22 @@ def _run_c3_v1(record: dict[str, object], cell: Cell, device: Device, engine: Se
         challenge, proof, details = _secure_exchange(engine, device, cell.new_port, int(record["t0_linkup_ns"]) - _ns(20), int(record["seed"]), "fast-setup", timings)
         established = details.get("result", {})
         session_id = established.get("session_id") if isinstance(established, Mapping) else None
-        result = engine.fast_path(cell.new_port, device.device_id, str(session_id), int(record["t0_linkup_ns"])) if session_id else {"accepted": False, "failure_reason": "setup_failed"}
+        result = (
+            engine.fast_path(
+                cell.new_port,
+                device.device_id,
+                str(session_id),
+                int(record["t0_linkup_ns"]),
+                source_mac=device.mac,
+            )
+            if session_id
+            else {"accepted": False, "failure_reason": "setup_failed"}
+        )
         record.update(
             {
                 "session_id": session_id,
                 "table_entries": 1 if session_id else 0,
-                "table_snapshot": {"key": f"({cell.new_port},{device.device_id},{session_id})"} if session_id else {},
+                "table_snapshot": {"key": f"({cell.new_port},{device.mac},{device.device_id},{session_id})"} if session_id else {},
                 "control_bytes": 48,
                 "control_plane_ops": ["session_table_lookup"],
                 "control_plane_op_count": 1,
@@ -565,6 +587,7 @@ def _run_c3_v1(record: dict[str, object], cell: Cell, device: Device, engine: Se
             int(record["t0_linkup_ns"]) + _ns(3.0),
             device_id=device.device_id,
             port=cell.new_port,
+            source_mac=device.mac,
         )
         record["security_case"] = True
         record["replay_attempts"] = 2
@@ -578,6 +601,94 @@ def _run_c3_v1(record: dict[str, object], cell: Cell, device: Device, engine: Se
             metric_name="security_decision_ms",
             metric_ms=replay_ms,
         )
+        return
+
+    if cell.variant == "same-port-session-hijack":
+        if not bool(first.get("accepted")):
+            _finish_failure(
+                record,
+                str(first.get("failure_reason", "proof_rejected")),
+                blocked=True,
+                metric_name="security_decision_ms",
+                metric_ms=float(details.get("decision_ms", 0.0)),
+            )
+            return
+        session_id = str(first.get("session_id"))
+        attacker = engine.devices["attacker-01"]
+        copied_with_attacker_mac = engine.fast_path(
+            cell.new_port,
+            device.device_id,
+            session_id,
+            int(record["t0_linkup_ns"]) + _ns(3.0),
+            source_mac=attacker.mac,
+        )
+        copied_with_spoofed_mac = engine.fast_path(
+            cell.new_port,
+            device.device_id,
+            session_id,
+            int(record["t0_linkup_ns"]) + _ns(3.1),
+            source_mac=device.mac,
+        )
+        distinct_mac_blocked = not bool(copied_with_attacker_mac.get("accepted"))
+        spoofed_mac_accepted = bool(copied_with_spoofed_mac.get("accepted"))
+        record.update(
+            {
+                "security_case": True,
+                "attacker_device_id": attacker.device_id,
+                "attacker_source_mac": attacker.mac,
+                "victim_source_mac": device.mac,
+                "attack_attempts": 2,
+                "same_ingress_different_mac_blocked": distinct_mac_blocked,
+                "same_ingress_spoofed_mac_accepted": spoofed_mac_accepted,
+                "attack_subcases": {
+                    "copied_identifiers_with_attacker_mac": {
+                        "source_mac": attacker.mac,
+                        "accepted": bool(copied_with_attacker_mac.get("accepted")),
+                        "failure_reason": copied_with_attacker_mac.get("failure_reason"),
+                    },
+                    "copied_identifiers_with_spoofed_victim_mac": {
+                        "source_mac": device.mac,
+                        "accepted": spoofed_mac_accepted,
+                        "failure_reason": copied_with_spoofed_mac.get("failure_reason"),
+                    },
+                },
+                "security_properties": [
+                    *record["security_properties"],
+                    "same_ingress_identifier_copy_rejected_when_mac_differs",
+                    "mac_spoof_residual_risk",
+                ],
+            }
+        )
+        attack_ms = bounded_jitter(rng, 0.08)
+        if not distinct_mac_blocked:
+            record["false_acceptance"] = True
+            _finish_failure(
+                record,
+                "same_port_session_hijack_with_distinct_mac_accepted",
+                blocked=False,
+                metric_name="security_decision_ms",
+                metric_ms=attack_ms,
+            )
+        elif spoofed_mac_accepted:
+            # A entrada P4 agora distingue MACs diferentes, mas não consegue
+            # distinguir o endpoint legítimo de um emissor que falsifique o
+            # mesmo MAC no mesmo domínio Ethernet.
+            record["false_acceptance"] = True
+            _finish_failure(
+                record,
+                "same_port_session_hijack_with_spoofed_mac_accepted",
+                blocked=False,
+                metric_name="security_decision_ms",
+                metric_ms=attack_ms,
+            )
+        else:
+            _finish_failure(
+                record,
+                "same_port_session_hijack_blocked",
+                blocked=True,
+                metric_name="security_decision_ms",
+                metric_ms=attack_ms,
+            )
         return
 
     if not bool(first.get("accepted")):

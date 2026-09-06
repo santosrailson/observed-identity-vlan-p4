@@ -40,6 +40,43 @@ class Device:
     kd: bytes
 
 
+def normalize_mac(value: str) -> str:
+    """Normaliza um MAC Ethernet antes de usá-lo como contexto de segurança."""
+
+    if not isinstance(value, str):
+        raise ValueError("MAC deve ser uma string")
+    compact = value.replace(":", "").replace("-", "").lower()
+    if len(compact) != 12 or any(char not in "0123456789abcdef" for char in compact):
+        raise ValueError(f"MAC inválido: {value}")
+    return ":".join(compact[index : index + 2] for index in range(0, 12, 2))
+
+
+def canonical_identity_message(
+    device_id: str,
+    source_mac: str,
+    client_nonce: bytes,
+    server_nonce: bytes,
+    session_id: str,
+) -> bytes:
+    """Monta a transcrição HMAC C3-v1 com o MAC observado no enlace.
+
+    O MAC é codificado nos seis bytes Ethernet, não como texto livre. Ele é
+    contexto de sessão e não substitui a prova de posse de Kd.
+    """
+
+    normalized_mac = normalize_mac(source_mac)
+    return b"|".join(
+        (
+            device_id.encode("utf-8"),
+            bytes.fromhex(normalized_mac.replace(":", "")),
+            bytes(client_nonce),
+            bytes(server_nonce),
+            session_id.encode("utf-8"),
+            DOMAIN,
+        )
+    )
+
+
 def provision_devices(seed: int) -> dict[str, Device]:
     """Provisiona um conjunto fixo de dispositivos com Kd reproduzível.
 
@@ -218,9 +255,10 @@ class SlidingWindowLimiter:
 class SecureIdentityEngine:
     """Referência C3-v1: challenge-response e sessão ligada à porta.
 
-    A chave lógica da sessão é exatamente ``(ingress_port, device_id,
-    session_id)``. O caminho rápido só aceita essa tupla e a sessão expirada
-    ou removida por link-down deixa de ser válida.
+    A chave lógica da sessão é exatamente (ingress_port, source_mac,
+    device_id, session_id). O source MAC canônico também integra a transcrição
+    HMAC. O caminho rápido só aceita essa tupla e a sessão expirada ou removida
+    por link-down deixa de ser válida.
     """
 
     def __init__(
@@ -237,7 +275,7 @@ class SecureIdentityEngine:
         self.session_ttl_ns = session_ttl_ns
         self.max_cached_challenges = max_cached_challenges
         self.challenges: dict[str, dict[str, object]] = {}
-        self.sessions: dict[tuple[int, str, str], dict[str, object]] = {}
+        self.sessions: dict[tuple[int, str, str, str], dict[str, object]] = {}
         self._counter = 0
         self._nonce_factory = nonce_factory
         self._limiter = SlidingWindowLimiter()
@@ -251,18 +289,17 @@ class SecureIdentityEngine:
     @staticmethod
     def canonical_message(
         device_id: str,
+        source_mac: str,
         client_nonce: bytes,
         server_nonce: bytes,
         session_id: str,
     ) -> bytes:
-        return b"|".join(
-            (
-                device_id.encode("utf-8"),
-                client_nonce,
-                server_nonce,
-                session_id.encode("utf-8"),
-                DOMAIN,
-            )
+        return canonical_identity_message(
+            device_id,
+            source_mac,
+            client_nonce,
+            server_nonce,
+            session_id,
         )
 
     def request(
@@ -271,6 +308,7 @@ class SecureIdentityEngine:
         port: int,
         now_ns: int,
         *,
+        source_mac: str,
         client_nonce: bytes | None = None,
     ) -> dict[str, object]:
         # Cache anti-replay bounded: desafios usados/expirados não ocupam o
@@ -284,6 +322,10 @@ class SecureIdentityEngine:
         device = self.devices.get(device_id)
         if device is None:
             return {"accepted": False, "failure_reason": "unknown_device"}
+        try:
+            normalized_source_mac = normalize_mac(source_mac)
+        except ValueError:
+            return {"accepted": False, "failure_reason": "invalid_source_mac"}
         client = bytes(client_nonce) if client_nonce is not None else self._nonce("client")
         server = self._nonce("server")
         challenge_id = f"ch-{self._counter:04d}-{device_id}-{port}"
@@ -293,6 +335,7 @@ class SecureIdentityEngine:
             "challenge_id": challenge_id,
             "device_id": device_id,
             "port": port,
+            "source_mac": normalized_source_mac,
             "client_nonce": client,
             "server_nonce": server,
             "session_id": session_id,
@@ -307,6 +350,7 @@ class SecureIdentityEngine:
         device = self.devices[str(challenge["device_id"])]
         message = self.canonical_message(
             str(challenge["device_id"]),
+            str(challenge["source_mac"]),
             bytes(challenge["client_nonce"]),
             bytes(challenge["server_nonce"]),
             str(challenge["session_id"]),
@@ -321,6 +365,7 @@ class SecureIdentityEngine:
         *,
         device_id: str | None = None,
         port: int | None = None,
+        source_mac: str | None = None,
     ) -> dict[str, object]:
         challenge = self.challenges.get(challenge_id)
         if challenge is None:
@@ -333,6 +378,14 @@ class SecureIdentityEngine:
             return {"accepted": False, "failure_reason": "device_binding_mismatch"}
         if port is not None and port != challenge["port"]:
             return {"accepted": False, "failure_reason": "port_binding_mismatch"}
+        if source_mac is None:
+            return {"accepted": False, "failure_reason": "source_mac_required"}
+        try:
+            normalized_source_mac = normalize_mac(source_mac)
+        except ValueError:
+            return {"accepted": False, "failure_reason": "invalid_source_mac"}
+        if normalized_source_mac != challenge["source_mac"]:
+            return {"accepted": False, "failure_reason": "source_mac_binding_mismatch"}
         expected = self.proof_for(challenge)
         challenge["used"] = True
         if not hmac.compare_digest(bytes(proof), expected):
@@ -340,14 +393,20 @@ class SecureIdentityEngine:
 
         device_key = str(challenge["device_id"])
         for key in list(self.sessions):
-            if key[1] == device_key:
+            if key[2] == device_key:
                 del self.sessions[key]
-        key = (int(challenge["port"]), device_key, str(challenge["session_id"]))
+        key = (
+            int(challenge["port"]),
+            normalized_source_mac,
+            device_key,
+            str(challenge["session_id"]),
+        )
         self.sessions[key] = {
             "created_ns": now_ns,
             "expires_ns": now_ns + self.session_ttl_ns,
             "device_id": device_key,
             "port": int(challenge["port"]),
+            "source_mac": normalized_source_mac,
             "session_id": str(challenge["session_id"]),
         }
         return {
@@ -355,18 +414,48 @@ class SecureIdentityEngine:
             "session_id": str(challenge["session_id"]),
             "port": int(challenge["port"]),
             "device_id": device_key,
+            "source_mac": normalized_source_mac,
             "failure_reason": None,
         }
 
-    def fast_path(self, port: int, device_id: str, session_id: str, now_ns: int) -> dict[str, object]:
-        key = (port, device_id, session_id)
+    def fast_path(
+        self,
+        port: int,
+        device_id: str,
+        session_id: str,
+        now_ns: int,
+        *,
+        source_mac: str | None = None,
+    ) -> dict[str, object]:
+        if source_mac is None:
+            return {"accepted": False, "failure_reason": "source_mac_required"}
+        try:
+            normalized_source_mac = normalize_mac(source_mac)
+        except ValueError:
+            return {"accepted": False, "failure_reason": "invalid_source_mac"}
+        key = (port, normalized_source_mac, device_id, session_id)
         session = self.sessions.get(key)
         if session is None:
-            return {"accepted": False, "failure_reason": "session_not_found"}
+            matching_session = any(
+                candidate[0] == port
+                and candidate[2] == device_id
+                and candidate[3] == session_id
+                for candidate in self.sessions
+            )
+            return {
+                "accepted": False,
+                "failure_reason": (
+                    "source_mac_session_mismatch" if matching_session else "session_not_found"
+                ),
+            }
         if now_ns > int(session["expires_ns"]):
             del self.sessions[key]
             return {"accepted": False, "failure_reason": "session_expired"}
-        return {"accepted": True, "failure_reason": None}
+        return {
+            "accepted": True,
+            "source_mac": normalized_source_mac,
+            "failure_reason": None,
+        }
 
     def link_down(self, port: int) -> int:
         removed = 0

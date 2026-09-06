@@ -34,7 +34,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from common.schema import sha256_file  # noqa: E402
-from common.simulators import DOMAIN  # noqa: E402
+from common.simulators import canonical_identity_message, normalize_mac  # noqa: E402
 
 
 TABLE_NAME = "C3Ingress.session_policy"
@@ -66,6 +66,12 @@ def _hex_value(value: str, width_bits: int) -> str:
     if len(normalized) > (width_bits + 3) // 4:
         raise ValueError(f"{value} excede bitwidth {width_bits}")
     return "0x" + normalized.zfill((width_bits + 3) // 4)
+
+
+def _mac_to_p4(value: str) -> str:
+    """Converte um MAC canônico para o literal exato aceito pelo P4Runtime."""
+
+    return "0x" + normalize_mac(value).replace(":", "")
 
 
 def _percentile(values: list[int], quantile: float) -> float | None:
@@ -109,19 +115,23 @@ def _load_kd(secret_file: Path | None, logical_device_id: str) -> tuple[bytes, s
     return key, "provisioned_secret_file"
 
 
-def _admit_session(logical_device_id: str, session_id: str, key: bytes) -> dict[str, object]:
+def _admit_session(
+    logical_device_id: str,
+    source_mac: str,
+    session_id: str,
+    key: bytes,
+) -> dict[str, object]:
     """Executa challenge-response local antes de qualquer Write no switch."""
 
     client_nonce = secrets.token_bytes(16)
     server_nonce = secrets.token_bytes(16)
-    message = b"|".join(
-        (
-            logical_device_id.encode("utf-8"),
-            client_nonce,
-            server_nonce,
-            session_id.removeprefix("0x").encode("ascii"),
-            DOMAIN,
-        )
+    normalized_source_mac = normalize_mac(source_mac)
+    message = canonical_identity_message(
+        logical_device_id,
+        normalized_source_mac,
+        client_nonce,
+        server_nonce,
+        session_id.removeprefix("0x"),
     )
     proof = hmac.new(key, message, hashlib.sha256).digest()
     started_ns = time.monotonic_ns()
@@ -134,6 +144,7 @@ def _admit_session(logical_device_id: str, session_id: str, key: bytes) -> dict[
         "client_nonce_hash": hashlib.sha256(client_nonce).hexdigest(),
         "server_nonce_hash": hashlib.sha256(server_nonce).hexdigest(),
         "proof_hash": hashlib.sha256(proof).hexdigest(),
+        "source_mac": normalized_source_mac,
         "t_crypto_verify_ns": duration_ns,
     }
 
@@ -151,6 +162,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--device-id", type=int, default=0, help="device-id P4Runtime do switch")
     parser.add_argument("--ingress-port", type=int, default=1)
     parser.add_argument("--logical-device-id", default="dev-pc-01")
+    parser.add_argument(
+        "--source-mac",
+        default="02:00:00:00:01:01",
+        help="MAC observado no quadro de ingresso e vinculado ao HMAC e à sessão P4",
+    )
     parser.add_argument("--identity-device-id", default="0x00000001")
     parser.add_argument(
         "--session-id",
@@ -188,8 +204,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[erro] secret-file ausente: {args.secret_file}", file=sys.stderr)
         return 2
     try:
+        source_mac = normalize_mac(args.source_mac)
+        source_mac_p4 = _mac_to_p4(source_mac)
         kd, kd_source = _load_kd(args.secret_file, args.logical_device_id)
-        admission = _admit_session(args.logical_device_id, session_id, kd)
+        admission = _admit_session(args.logical_device_id, source_mac, session_id, kd)
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"[erro] challenge-response falhou: {exc}", file=sys.stderr)
         return 1
@@ -242,6 +260,7 @@ def main(argv: list[str] | None = None) -> int:
             used_session_ids.add(current_session)
             entry = sh.TableEntry(TABLE_NAME)(action=ACTION_NAME)
             entry.match["standard_metadata.ingress_port"] = str(args.ingress_port)
+            entry.match["hdr.ethernet.src_addr"] = source_mac_p4
             entry.match["hdr.identity.device_id"] = identity_device_id
             entry.match["hdr.identity.session_id"] = current_session
             entry.action["egress_port"] = str(args.egress_port)
@@ -289,9 +308,11 @@ def main(argv: list[str] | None = None) -> int:
         "action": ACTION_NAME,
         "record_type": "backend_smoke",
         "protocol_status": "real_bmv2_functional_smoke",
+        "access_link_scope": "trusted_point_to_point_required",
         "p4runtime_operations": ["SetForwardingPipelineConfig", "Write INSERT", "Read table"],
         "match": {
             "standard_metadata.ingress_port": args.ingress_port,
+            "hdr.ethernet.src_addr": source_mac_p4,
             "hdr.identity.device_id": identity_device_id,
             "hdr.identity.session_id": session_id,
         },

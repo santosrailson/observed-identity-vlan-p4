@@ -541,13 +541,13 @@ def architecture_real_backend(destination: Path) -> None:
     _arrow(ax, (0.710, 0.609), (0.754, 0.609), "tráfego", color=PALETTE["red"], label_xy=(0.732, 0.666))
     _card(
         ax, 0.205, 0.245, 0.590, 0.150, "Contrato P4 C3-v1",
-        "C3Ingress.session_policy\n(ingress_port, device_id, session_id) → forward · default drop",
+        "C3Ingress.session_policy\n(ingress_port, source_mac, device_id, session_id) → forward · default drop",
         accent=PALETTE["red"], icon="KEY", footer="Kd permanece fora do data plane",
     )
     _arrow(ax, (0.614, 0.405), (0.614, 0.395), "upsert", color=PALETTE["blue"], control=True, label_xy=(0.666, 0.404))
     ax.text(
         0.060, 0.445,
-        "A entrada exata liga a sessão à porta de ingresso;\na sonda verifica encaminhamento e descarte.",
+        "A entrada exata liga sessão, porta e MAC;\na sonda prova o bloqueio de MAC divergente e o limite de MAC falsificado.",
         color=PALETTE["muted"], fontsize=8.4, linespacing=1.35,
     )
     _footer(
@@ -563,7 +563,7 @@ def boxplots(rows: List[dict], destination: Path) -> None:
     groups = {
         "C2 · autenticação": ("E2", "E3", "E4", "E5"),
         "C3 · reattach": ("E6", "E7", "E8", "E13", "E14", "E12"),
-        "segurança": ("E9", "E10", "E11", "E15", "E16", "E17"),
+        "segurança": ("E9", "E10", "E11", "E15", "E16", "E17", "E18"),
     }
     by_experiment: Dict[str, List[float]] = defaultdict(list)
     for row in rows:
@@ -588,7 +588,7 @@ def boxplots(rows: List[dict], destination: Path) -> None:
 
 
 def blocking_rate(rows: List[dict], destination: Path) -> None:
-    experiments = ("E1", "E9", "E10", "E11", "E15", "E16", "E17")
+    experiments = ("E1", "E9", "E10", "E11", "E15", "E16", "E17", "E18")
     grouped: Dict[str, List[dict]] = defaultdict(list)
     for row in rows:
         if row.get("experiment") in experiments:
@@ -598,7 +598,7 @@ def blocking_rate(rows: List[dict], destination: Path) -> None:
     bars = ax.bar(
         list(experiments),
         rates,
-        color=[PALETTE["orange"], PALETTE["orange"], PALETTE["red"], PALETTE["green"], PALETTE["green"], PALETTE["green"], PALETTE["red"]],
+        color=[PALETTE["orange"], PALETTE["orange"], PALETTE["red"], PALETTE["green"], PALETTE["green"], PALETTE["green"], PALETTE["red"], PALETTE["red"]],
     )
     ax.set_ylim(0, 1.08); ax.set_ylabel("taxa de bloqueio")
     ax.set_title("Corretude e segurança — bloqueio observado")
@@ -713,13 +713,21 @@ def c1_correctness(rows: List[dict], destination: Path) -> None:
 
 
 def far_frr(rows: List[dict], destination: Path) -> None:
-    experiments = ("E9", "E10", "E11", "E15", "E16", "E17")
+    experiments = ("E9", "E10", "E11", "E15", "E16", "E17", "E18")
     far = [sum(bool(row.get("false_acceptance")) for row in rows if row["experiment"] == experiment) / max(1, sum(row["experiment"] == experiment for row in rows)) for experiment in experiments]
     blocked = [sum(bool(row.get("blocked")) for row in rows if row["experiment"] == experiment) / max(1, sum(row["experiment"] == experiment for row in rows)) for experiment in experiments]
     fig, ax = plt.subplots(figsize=(8.0, 4.8)); positions = list(range(len(experiments))); width = 0.36
     ax.bar([pos - width / 2 for pos in positions], far, width, label="falsa aceitação", color=PALETTE["red"])
     ax.bar([pos + width / 2 for pos in positions], blocked, width, label="bloqueado", color=PALETTE["green"])
     ax.set_xticks(positions, experiments); ax.set_ylim(0, 1.08); ax.set_ylabel("taxa"); ax.set_title("Segurança — falsa aceitação e bloqueio"); ax.grid(axis="y", alpha=0.25); ax.legend()
+    fig.text(
+        0.5,
+        0.01,
+        "E18: MAC divergente é bloqueado; MAC falsificado no mesmo enlace permanece risco residual.",
+        ha="center",
+        fontsize=8,
+        color=PALETTE["muted"],
+    )
     fig.savefig(destination, bbox_inches="tight"); plt.close(fig)
 
 

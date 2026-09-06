@@ -32,10 +32,11 @@ class ScenarioReportIntegrationTests(unittest.TestCase):
 
             with artifacts.csv.open(encoding="utf-8", newline="") as source:
                 rows = list(csv.DictReader(source))
-            self.assertEqual(len(rows), 6)
+            self.assertEqual(len(rows), 7)
             outcomes = {row["experiment"]: row["outcome_observed"] for row in rows}
             self.assertIn("replay aceito", outcomes["E10"])
             self.assertIn("replay bloqueado", outcomes["E11"])
+            self.assertIn("MAC falsificado", outcomes["E18"])
             self.assertEqual({row["n_blocks"] for row in rows}, {"2"})
 
     def test_agentless_collection_exposes_collision_and_residual_clone_risk(self) -> None:
