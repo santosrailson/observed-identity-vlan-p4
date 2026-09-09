@@ -105,14 +105,11 @@ def software_versions() -> dict[str, str]:
     """Versões declaradas, incluindo dependências externas não executadas."""
     return {
         "python": sys.version.split()[0],
-        "runner": "common-reference-testbed-1.2",
+        "runner": "c3-agentless-reference-testbed-1.0",
         "measurement": "simulated_monotonic_ns",
         "bmv2": "not-run-reference",
         "p4c": "not-run-reference",
         "p4runtime": "adapter-optional",
-        "freeradius": "not-run-reference",
-        "hostapd": "not-run-reference",
-        "wpa_supplicant": "not-run-reference",
     }
 
 

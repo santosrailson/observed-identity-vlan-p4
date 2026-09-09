@@ -1,1 +1,1 @@
-"""Testes de integração do testbed comum."""
+"""Testes do projeto C3-agentless."""

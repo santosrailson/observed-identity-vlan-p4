@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Iterable, Mapping
 
 from .agentless_store import SQLiteIdentityStore
-from .simulators import Device
+from .agentless_catalog import LabDevice
 
 
 QUARANTINE_VLAN = 999
@@ -184,7 +184,7 @@ class FingerprintMatch:
 
 
 def profiles_from_devices(
-    devices: Iterable[Device],
+    devices: Iterable[LabDevice],
     *,
     server_tag_key: bytes = LAB_FINGERPRINT_TAG_KEY,
 ) -> dict[str, FingerprintProfile]:

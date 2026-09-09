@@ -17,18 +17,18 @@ fi
 
 status=1
 cleanup() {
-  docker compose -f "${COMPOSE_FILE}" --profile agentless down --remove-orphans >/dev/null 2>&1 || true
+  docker compose -f "${COMPOSE_FILE}" down --remove-orphans >/dev/null 2>&1 || true
 }
 trap cleanup EXIT INT TERM
 
 set +e
-docker compose -f "${COMPOSE_FILE}" --profile agentless up \
+docker compose -f "${COMPOSE_FILE}" up \
   --build --detach --remove-orphans
 start_status=$?
 if [ "${start_status}" -eq 0 ]; then
-  docker compose -f "${COMPOSE_FILE}" --profile agentless wait agentless-packet-probe
+  docker compose -f "${COMPOSE_FILE}" wait packet-probe
   wait_status=$?
-  probe_id="$(docker compose -f "${COMPOSE_FILE}" --profile agentless ps -aq agentless-packet-probe)"
+  probe_id="$(docker compose -f "${COMPOSE_FILE}" ps -aq packet-probe)"
   if [ "${wait_status}" -eq 0 ] && [ -n "${probe_id}" ]; then
     status="$(docker inspect --format '{{.State.ExitCode}}' "${probe_id}")"
   else

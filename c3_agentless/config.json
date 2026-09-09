@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.2",
+  "measurement_mode": "reference_discrete_event_simulation",
+  "timestamp_domain": "simulated_monotonic_ns",
+  "link_event_debounce_ms": 100,
+  "agentless": {
+    "lease_ttl_s": 300,
+    "movement_history_window_s": 86400,
+    "confidence_threshold": 0.8,
+    "required_secondary_signals": 2,
+    "reference_timing_ms": {
+      "classification": 1.05,
+      "p4runtime_install": 2.4,
+      "fast_decision": 0.1,
+      "fast_forward": 0.38,
+      "forward": 1.25
+    }
+  },
+  "statistics": {
+    "pilot_blocks": 5,
+    "main_blocks": 30,
+    "bootstrap_resamples": 4000,
+    "interval": "percentile_bootstrap_95",
+    "scope": "descriptive; E13/E14 are reported separately from security decisions E15-E17"
+  }
+}

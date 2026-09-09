@@ -1,7 +1,7 @@
 """Detecção e compilação reprodutível de pipelines P4 para BMv2.
 
 Este módulo é deliberadamente pequeno: a camada de domínio continua em
-``common.simulators`` e este arquivo só implementa o adapter de infraestrutura
+``common.agentless`` e este arquivo só implementa o adapter de infraestrutura
 que produz o JSON BMv2 e o P4Info consumidos pelo P4Runtime.
 """
 

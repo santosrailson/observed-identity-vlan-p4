@@ -1,1 +1,1 @@
-"""Testes que atravessam schema, políticas, matriz e estatística."""
+"""Testes de integração do C3-agentless."""

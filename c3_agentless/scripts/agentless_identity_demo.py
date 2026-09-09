@@ -34,7 +34,7 @@ from common.agentless import (  # noqa: E402
     observation_for,
     profiles_from_devices,
 )
-from common.simulators import provision_devices  # noqa: E402
+from common.agentless_catalog import provision_lab_devices  # noqa: E402
 
 
 SignalDemo = dict[str, object]
@@ -42,7 +42,7 @@ NOW_NS = 10_000_000_000
 
 
 def _setup(seed: int, history_log: Path | None = None) -> tuple[AgentlessIdentityEngine, object, object]:
-    devices = provision_devices(seed)
+    devices = provision_lab_devices(seed)
     engine = AgentlessIdentityEngine(profiles_from_devices(devices.values()), audit_log_path=history_log)
     profile = engine.profile(lab_fingerprint_tag("pc-01"))
     return engine, profile, devices["attacker-01"]

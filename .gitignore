@@ -1,10 +1,12 @@
 __pycache__/
 *.pyc
 *.pyo
+.DS_Store
 ml/models/*.json
 **/ml/models/*.json
 results/
 resultados/
+trabalhos_futuros/**/artefatos_gerados/
 **/p4/build/
 inventory.json
 policy.json

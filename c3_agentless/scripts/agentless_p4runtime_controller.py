@@ -45,7 +45,7 @@ from common.agentless import (
 )
 from common.agentless_store import AgentlessStoreError, SQLiteIdentityStore
 from common.schema import sha256_file
-from common.simulators import provision_devices
+from common.agentless_catalog import provision_lab_devices
 
 
 IDENTITY_TABLE = "C3AgentlessIngress.observed_identity_policy"
@@ -406,7 +406,7 @@ def _classify(
     store = SQLiteIdentityStore(inventory_db) if inventory_db is not None else None
     profiles = None
     if store is None or bootstrap_lab_inventory:
-        inventory = provision_devices(inventory_seed)
+        inventory = provision_lab_devices(inventory_seed)
         profiles = profiles_from_devices(inventory.values())
     engine = AgentlessIdentityEngine(
         profiles,
@@ -485,12 +485,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--p4info",
         type=Path,
-        default=PROJECT_DIR / "p4/build/colorless_agentless.p4info.txt",
+        default=PROJECT_DIR / "p4/build/c3_agentless.p4info.txt",
     )
     parser.add_argument(
         "--device-config",
         type=Path,
-        default=PROJECT_DIR / "p4/build/colorless_agentless.json",
+        default=PROJECT_DIR / "p4/build/c3_agentless.json",
     )
     parser.add_argument(
         "--output",

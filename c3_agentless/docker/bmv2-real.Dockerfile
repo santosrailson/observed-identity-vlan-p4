@@ -7,4 +7,4 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends iproute2 python3-minimal ca-certificates bash \
     && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /workspace/cenario3_colorless_tese
+WORKDIR /workspace/c3_agentless

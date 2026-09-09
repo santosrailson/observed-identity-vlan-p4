@@ -1,3 +1,10 @@
+# Material arquivado — C3-v0/C3-v1 e comparação histórica
+
+> Este conteúdo foi preservado para consulta e possíveis trabalhos futuros.
+> A implementação ativa, os testes oficiais e a dissertação usam somente o
+> [`C3-agentless`](../../../../README.md). Os caminhos internos abaixo refletem
+> a estrutura anterior e não integram o runner da raiz.
+
 # Cenário 3 — Segmentação de VLANs por Identidade Criptográfica em Plano de Dados P4
 
 O C3 agora reúne três variantes comparáveis, sem confundir seus níveis de
