@@ -15,7 +15,7 @@ existe somente no servidor da controladora. Portanto, esta proposta é uma
 **classificação de confiança com contenção**, não uma prova criptográfica de
 posse de identidade.
 
-![Arquitetura do C3-agentless](figuras/arquitetura_c3_agentless.svg)
+![Arquitetura do C3-agentless](figuras/arquitetura_agentless.png)
 
 ## O que o switch P4 aplica
 
