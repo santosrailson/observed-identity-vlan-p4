@@ -478,16 +478,16 @@ def architecture_colorless(destination: Path) -> None:
     # que README e fonte mantenham o mesmo contrato visual.
     fig, ax = _canvas(
         "Arquitetura comparativa · cenário 3",
-        "Segmentação de VLANs por identidade no plano de dados P4",
-        "C3-agentless classifica no servidor sem configurar o endpoint; C3-v1 preserva a referência com prova criptográfica",
+        "Segmentação de VLANs por identidade observada em P4",
+        "A classificação ocorre no servidor sem configurar o endpoint; C3-v1 preserva a referência com prova criptográfica",
     )
     _panel(ax, 0.045, 0.165, 0.910, 0.625, "Topologia orientada à identidade", "decisão centralizada; P4 aplica leases e segmentação 802.1Q")
-    _criterion(ax, 0.070, 0.700, "C3-AGENTLESS", "sinais observados → fingerprint_tag HMAC + inventário SQLite", color=PALETTE["teal"])
+    _criterion(ax, 0.070, 0.700, "IDENTIDADE OBSERVADA", "sinais observados → fingerprint_tag HMAC + inventário SQLite", color=PALETTE["teal"])
     _panel(ax, 0.065, 0.505, 0.870, 0.180, "Plano de controle", "SQLite: perfis aprovados, histórico seletivo, contenção e P4Runtime")
     _panel(ax, 0.065, 0.215, 0.870, 0.240, "Plano de dados")
 
     _real_node(ax, 0.085, 0.525, 0.200, 0.125, "Sinais observados", "MAC + DHCP\nOUI/fabricante + tráfego", accent=PALETTE["orange"], kind="monitor", footer="sem agente no endpoint")
-    _real_node(ax, 0.365, 0.520, 0.245, 0.130, "Controlador / SQLite", "classifica confiança\nperfil + tag HMAC só no servidor", accent=PALETTE["teal"], kind="controller", footer="C3-agentless · aprovação única")
+    _real_node(ax, 0.365, 0.520, 0.245, 0.130, "Controlador / SQLite", "classifica confiança\nperfil + tag HMAC só no servidor", accent=PALETTE["teal"], kind="controller", footer="aprovação única")
     _real_node(ax, 0.710, 0.525, 0.205, 0.125, "Controle C3-v1", "nonce + HMAC\nKd no cliente/adaptador", accent=PALETTE["blue"], kind="lock", footer="referência criptográfica")
     _arrow(ax, (0.285, 0.587), (0.365, 0.587), "telemetria", color=PALETTE["orange"], label_xy=(0.325, 0.637))
     _arrow(ax, (0.710, 0.555), (0.610, 0.555), "modo v1", color=PALETTE["blue"], control=True, label_xy=(0.660, 0.522), rad=0.06)

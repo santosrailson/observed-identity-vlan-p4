@@ -1,6 +1,6 @@
 {
   "project": "C3-agentless",
-  "input": "/Users/railsonsantos/Documents/GitHub/SDN-P4/resultados/dados_brutos.jsonl",
+  "input": "resultados/dados_brutos.jsonl",
   "input_sha256": "sha256:8545a16b0f4736ef6220d794145b491b8fd9b0211160bb4a31cc20e3ad36728f",
   "record_count": 150,
   "experiments": [
@@ -11,12 +11,12 @@
     "E17"
   ],
   "artifacts": [
-    "/Users/railsonsantos/Documents/GitHub/SDN-P4/resultados/estatisticas_descritivas.csv",
-    "/Users/railsonsantos/Documents/GitHub/SDN-P4/resultados/tabela_dissertacao.csv",
-    "/Users/railsonsantos/Documents/GitHub/SDN-P4/resultados/tabela_dissertacao.md",
-    "/Users/railsonsantos/Documents/GitHub/SDN-P4/resultados/formulas_estatisticas.md",
-    "/Users/railsonsantos/Documents/GitHub/SDN-P4/resultados/latencia_operacional.png",
-    "/Users/railsonsantos/Documents/GitHub/SDN-P4/resultados/seguranca_contencao.png",
-    "/Users/railsonsantos/Documents/GitHub/SDN-P4/resultados/tabela_resultados.png"
+    "resultados/estatisticas_descritivas.csv",
+    "resultados/tabela_dissertacao.csv",
+    "resultados/tabela_dissertacao.md",
+    "resultados/formulas_estatisticas.md",
+    "resultados/latencia_operacional.png",
+    "resultados/seguranca_contencao.png",
+    "resultados/tabela_resultados.png"
   ]
 }

@@ -1,4 +1,4 @@
-# Fórmulas estatísticas — C3-agentless
+# Fórmulas estatísticas — Segmentação de VLANs por identidade observada em P4
 
 Para uma amostra temporal \(x_1, \ldots, x_n\):
 

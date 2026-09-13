@@ -84,7 +84,7 @@ class SQLiteIdentityStore:
     transação que muda o inventário ou uma trilha de auditoria.
     """
 
-    SCHEMA_VERSION = "1"
+    SCHEMA_VERSION = "2"
     _ID_SUFFIX = re.compile(r"-(\d+)$")
     _FORBIDDEN_AUDIT_KEYS = {
         "server_key",
@@ -149,6 +149,20 @@ class SQLiteIdentityStore:
 
     CREATE INDEX IF NOT EXISTS identity_conflicts_status_idx
         ON identity_conflicts(status, detected_at_utc);
+
+    CREATE TABLE IF NOT EXISTS pending_identity_observations (
+        pending_observation_id TEXT PRIMARY KEY,
+        status TEXT NOT NULL CHECK (status IN ('pending_operator_approval', 'approved', 'dismissed')),
+        ingress_port INTEGER NOT NULL CHECK (ingress_port BETWEEN 1 AND 510),
+        source_mac TEXT NOT NULL,
+        first_observed_at_utc TEXT NOT NULL,
+        last_observed_at_utc TEXT NOT NULL,
+        resolved_at_utc TEXT,
+        payload_json TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS pending_identity_observations_status_idx
+        ON pending_identity_observations(status, last_observed_at_utc);
     """
 
     def __init__(self, database_path: Path | str, *, timeout_s: float = 5.0) -> None:
@@ -244,14 +258,22 @@ class SQLiteIdentityStore:
             row = connection.execute(
                 "SELECT value FROM controller_metadata WHERE key = 'schema_version'"
             ).fetchone()
-            if row is not None and str(row["value"]) != self.SCHEMA_VERSION:
-                raise AgentlessStoreError(
-                    f"schema SQLite incompatível: {row['value']} (esperado {self.SCHEMA_VERSION})"
+            if row is None:
+                connection.execute(
+                    "INSERT INTO controller_metadata(key, value) VALUES('schema_version', ?)",
+                    (self.SCHEMA_VERSION,),
                 )
-            connection.execute(
-                "INSERT OR IGNORE INTO controller_metadata(key, value) VALUES('schema_version', ?)",
-                (self.SCHEMA_VERSION,),
-            )
+            else:
+                current_version = str(row["value"])
+                if current_version not in {"1", self.SCHEMA_VERSION}:
+                    raise AgentlessStoreError(
+                        f"schema SQLite incompatível: {current_version} (esperado {self.SCHEMA_VERSION})"
+                    )
+                if current_version != self.SCHEMA_VERSION:
+                    connection.execute(
+                        "UPDATE controller_metadata SET value = ? WHERE key = 'schema_version'",
+                        (self.SCHEMA_VERSION,),
+                    )
         except sqlite3.Error as exc:
             raise AgentlessStoreError(f"falha ao inicializar o inventário SQLite: {exc}") from exc
         finally:
@@ -406,6 +428,197 @@ class SQLiteIdentityStore:
             cursor = connection.execute(
                 "UPDATE fingerprint_profiles SET status = ?, updated_at_utc = ? WHERE fingerprint_tag = ?",
                 (normalized_status, _utc_now(), tag),
+            )
+            return cursor.rowcount == 1
+
+        return self._write(operation)
+
+    @staticmethod
+    def _pending_payload(
+        *,
+        pending_observation_id: str,
+        ingress_port: int,
+        source_mac: str,
+        dhcp_fingerprint: str,
+        manufacturer: str,
+        traffic_profile: str,
+        fingerprint_digest: str,
+        reason: str,
+        confidence: float,
+        observed_at_utc: str,
+    ) -> dict[str, object]:
+        """Monta uma observação pendente sem aceitar campos secretos."""
+
+        if not 1 <= int(ingress_port) <= 510:
+            raise ValueError("porta pendente deve estar entre 1 e 510")
+        compact_mac = str(source_mac).replace(":", "").replace("-", "").casefold()
+        if len(compact_mac) != 12 or any(char not in "0123456789abcdef" for char in compact_mac):
+            raise ValueError("MAC pendente inválido")
+        values = {
+            "dhcp_fingerprint": str(dhcp_fingerprint).strip(),
+            "manufacturer": str(manufacturer).strip(),
+            "traffic_profile": str(traffic_profile).strip(),
+            "fingerprint_digest": str(fingerprint_digest).strip(),
+            "reason": str(reason).strip(),
+            "observed_at_utc": str(observed_at_utc).strip(),
+        }
+        if not all(values.values()):
+            raise ValueError("observação pendente incompleta")
+        return {
+            "pending_observation_id": str(pending_observation_id),
+            "status": "pending_operator_approval",
+            "ingress_port": int(ingress_port),
+            "source_mac": ":".join(compact_mac[index : index + 2] for index in range(0, 12, 2)),
+            "dhcp_fingerprint": values["dhcp_fingerprint"],
+            "manufacturer": values["manufacturer"],
+            "traffic_profile": values["traffic_profile"],
+            "fingerprint_digest": values["fingerprint_digest"],
+            "reason": values["reason"],
+            "confidence": round(float(confidence), 4),
+            "first_observed_at_utc": values["observed_at_utc"],
+            "last_observed_at_utc": values["observed_at_utc"],
+            "repeat_count": 1,
+        }
+
+    def record_pending_observation(
+        self,
+        *,
+        ingress_port: int,
+        source_mac: str,
+        dhcp_fingerprint: str,
+        manufacturer: str,
+        traffic_profile: str,
+        fingerprint_digest: str,
+        reason: str,
+        confidence: float,
+        observed_at_utc: str | None = None,
+    ) -> dict[str, object]:
+        """Persiste uma descoberta não aprovada para decisão posterior.
+
+        Repetições do mesmo MAC na mesma porta são coalescidas. A observação
+        continua em quarentena/default drop até uma aprovação explícita; ela
+        não cria profile nem lease por conta própria.
+        """
+
+        payload = self._pending_payload(
+            pending_observation_id=f"pending-{uuid.uuid4().hex}",
+            ingress_port=ingress_port,
+            source_mac=source_mac,
+            dhcp_fingerprint=dhcp_fingerprint,
+            manufacturer=manufacturer,
+            traffic_profile=traffic_profile,
+            fingerprint_digest=fingerprint_digest,
+            reason=reason,
+            confidence=confidence,
+            observed_at_utc=observed_at_utc or _utc_now(),
+        )
+        self._assert_audit_safe(payload)
+
+        def operation(connection: sqlite3.Connection) -> dict[str, object]:
+            existing = connection.execute(
+                """
+                SELECT pending_observation_id, payload_json
+                FROM pending_identity_observations
+                WHERE status = 'pending_operator_approval'
+                  AND ingress_port = ? AND source_mac = ?
+                ORDER BY last_observed_at_utc DESC, pending_observation_id
+                LIMIT 1
+                """,
+                (payload["ingress_port"], payload["source_mac"]),
+            ).fetchone()
+            if existing is not None:
+                current = self._json_object(str(existing["payload_json"]), kind="observação pendente")
+                current["last_observed_at_utc"] = payload["last_observed_at_utc"]
+                current["repeat_count"] = int(current.get("repeat_count", 1)) + 1
+                current["reason"] = payload["reason"]
+                current["confidence"] = payload["confidence"]
+                current["fingerprint_digest"] = payload["fingerprint_digest"]
+                connection.execute(
+                    """
+                    UPDATE pending_identity_observations
+                    SET last_observed_at_utc = ?, payload_json = ?
+                    WHERE pending_observation_id = ?
+                    """,
+                    (
+                        current["last_observed_at_utc"],
+                        json.dumps(current, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                        str(existing["pending_observation_id"]),
+                    ),
+                )
+                return current
+            connection.execute(
+                """
+                INSERT INTO pending_identity_observations(
+                    pending_observation_id, status, ingress_port, source_mac,
+                    first_observed_at_utc, last_observed_at_utc, resolved_at_utc, payload_json
+                ) VALUES (?, 'pending_operator_approval', ?, ?, ?, ?, NULL, ?)
+                """,
+                (
+                    payload["pending_observation_id"],
+                    payload["ingress_port"],
+                    payload["source_mac"],
+                    payload["first_observed_at_utc"],
+                    payload["last_observed_at_utc"],
+                    json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                ),
+            )
+            return payload
+
+        return self._write(operation)
+
+    def get_pending_observation(self, pending_observation_id: str) -> dict[str, object] | None:
+        """Busca uma descoberta ainda aguardando o operador."""
+
+        candidate = str(pending_observation_id).strip()
+        if not candidate.startswith("pending-"):
+            raise ValueError("ID de observação pendente inválido")
+
+        def operation(connection: sqlite3.Connection) -> sqlite3.Row | None:
+            return connection.execute(
+                """
+                SELECT payload_json FROM pending_identity_observations
+                WHERE pending_observation_id = ? AND status = 'pending_operator_approval'
+                """,
+                (candidate,),
+            ).fetchone()
+
+        row = self._read(operation)
+        return self._json_object(str(row["payload_json"]), kind="observação pendente") if row is not None else None
+
+    def list_pending_observations(self) -> list[dict[str, object]]:
+        """Lista somente dispositivos ainda em quarentena aguardando aprovação."""
+
+        def operation(connection: sqlite3.Connection) -> list[sqlite3.Row]:
+            return list(
+                connection.execute(
+                    """
+                    SELECT payload_json FROM pending_identity_observations
+                    WHERE status = 'pending_operator_approval'
+                    ORDER BY first_observed_at_utc, pending_observation_id
+                    """
+                )
+            )
+
+        return [self._json_object(str(row["payload_json"]), kind="observação pendente") for row in self._read(operation)]
+
+    def resolve_pending_observation(self, pending_observation_id: str, *, status: str) -> bool:
+        """Fecha a descoberta após aprovação ou descarte administrativo."""
+
+        candidate = str(pending_observation_id).strip()
+        normalized_status = str(status).strip().casefold()
+        if not candidate.startswith("pending-"):
+            raise ValueError("ID de observação pendente inválido")
+        if normalized_status not in {"approved", "dismissed"}:
+            raise ValueError("status pendente deve ser approved ou dismissed")
+
+        def operation(connection: sqlite3.Connection) -> bool:
+            cursor = connection.execute(
+                """
+                UPDATE pending_identity_observations
+                SET status = ?, resolved_at_utc = ?
+                WHERE pending_observation_id = ? AND status = 'pending_operator_approval'
+                """,
+                (normalized_status, _utc_now(), candidate),
             )
             return cursor.rowcount == 1
 

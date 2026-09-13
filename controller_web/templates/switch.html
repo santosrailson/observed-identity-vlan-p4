@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#071a2b">
+    <title>Simulador físico · Segmentação de VLANs por Identidade Observada em P4</title>
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/static/app.css">
+    <link rel="stylesheet" href="/static/switch.css">
+  </head>
+  <body class="switch-page" data-auth-required="{{ 'true' if auth_required else 'false' }}" data-csrf-token="{{ csrf_token }}">
+    <a class="skip-link" href="#switch-content">Pular para o simulador</a>
+
+    <header class="sim-topbar">
+      <a class="sim-brand" href="/" aria-label="Voltar ao painel da controladora">
+        <span class="sim-brand-mark" aria-hidden="true">P4</span>
+        <span><small>LABORATÓRIO INTERATIVO</small><strong>Switch de acesso virtual</strong></span>
+      </a>
+      <div class="sim-topbar-actions">
+        <nav class="sim-workspace-nav" aria-label="Navegação do laboratório">
+          <a href="/"><span aria-hidden="true">◎</span><strong>Controladora</strong><small>gestão</small></a>
+          <i aria-hidden="true">↔</i>
+          <a class="is-active" href="/switch-simulator"><span aria-hidden="true">▣</span><strong>Switch físico</strong><small>portas</small></a>
+        </nav>
+        <span class="sim-live-indicator"><i aria-hidden="true"></i><span id="sim-sync-label">Sincronizado</span><small id="sim-sync-time">agora</small></span>
+        <a class="button button--secondary sim-controller-link" href="/?view=events">Ver eventos</a>
+        {% if auth_required %}
+        <button class="logout-button" type="button" id="sim-logout-button">Sair</button>
+        {% endif %}
+      </div>
+    </header>
+
+    <main id="switch-content" class="sim-content" tabindex="-1">
+      <div class="toast-region" id="sim-toast-region" aria-live="polite" aria-atomic="true"></div>
+
+      <section class="sim-hero" aria-labelledby="sim-heading">
+        <div>
+          <p class="eyebrow">OPERAÇÃO FÍSICA SIMULADA</p>
+          <h1 id="sim-heading">Conecte dispositivos como se estivesse diante do switch</h1>
+          <p>Clique em uma porta livre para conectar um ativo aprovado ou um dispositivo novo. Em uma porta ocupada, mova o cabo para outra porta ou desconecte-o. Cada ação é enviada à mesma controladora do painel principal.</p>
+        </div>
+        <aside class="sim-hero-note">
+          <span class="sim-note-icon" aria-hidden="true">↔</span>
+          <p><strong>Sem atalho no navegador.</strong> A interface não cria regras P4 diretamente: ela solicita a decisão ao backend, que aplica quarentena, lease, mobilidade ou contenção de clone.</p>
+        </aside>
+      </section>
+
+      <section class="sim-metrics" aria-label="Resumo das portas do switch">
+        <article><span>Portas livres</span><strong id="sim-free-count">—</strong><small>prontas para conexão</small></article>
+        <article class="sim-metric--lease"><span>Leases ativas</span><strong id="sim-lease-count">—</strong><small>encaminhamento autorizado</small></article>
+        <article class="sim-metric--pending"><span>Quarentena</span><strong id="sim-pending-count">—</strong><small>aguardando aprovação</small></article>
+        <article class="sim-metric--blocked"><span>Bloqueios</span><strong id="sim-blocked-count">—</strong><small>possível clone simultâneo</small></article>
+      </section>
+
+      <section class="sim-layout" aria-label="Switch virtual e orientação de uso">
+        <article class="sim-switch-card">
+          <div class="sim-card-heading">
+            <div>
+              <p class="eyebrow">EQUIPAMENTO DE BORDA</p>
+              <h2 id="switch-name">SW-P4-EDGE-01</h2>
+              <p class="sim-switch-model" id="switch-model">Switch P4 virtual de acesso</p>
+            </div>
+            <div class="sim-chip-row"><span class="sim-chip">P4</span><span class="sim-chip">802.1Q</span><span class="sim-chip sim-chip--online">ONLINE</span></div>
+          </div>
+
+          <div class="switch-chassis" aria-label="Painel frontal do switch virtual de 24 portas">
+            <div class="front-panel-scroll">
+              <div class="front-panel">
+                <section class="front-status" aria-label="Status do equipamento">
+                  <span class="front-brand">IDENTITY<br>VLAN <b>P4</b></span>
+                  <span class="front-model">EDGE-24G</span>
+                  <div class="front-leds"><span><i></i>PWR</span><span><i></i>SYS</span><span><i></i>CTL</span></div>
+                  <span class="front-serial">LAB-EDGE-024</span>
+                </section>
+                <section class="copper-bank" aria-label="Vinte e quatro portas Ethernet access">
+                  <div class="copper-bank-heading"><span>24 × 1G RJ45 ACCESS</span><small>CLIQUE EM UMA PORTA PARA OPERAR</small></div>
+                  <div class="access-port-grid" id="access-port-grid" aria-live="polite">
+                    <p class="switch-loading">Carregando as portas físicas…</p>
+                  </div>
+                </section>
+                <section class="trunk-region" aria-label="Uplinks trunk">
+                  <div><span>2 × SFP+</span><small>TRUNK 802.1Q</small></div>
+                  <div class="trunk-list" id="trunk-list"></div>
+                </section>
+              </div>
+            </div>
+          </div>
+          <p class="switch-caption">Portas <strong>1–24</strong> são access para endpoints. Portas <strong>25–26</strong> representam uplinks SFP+ trunk reservados para o firewall e para a rede gerenciável subsequente.</p>
+        </article>
+
+        <aside class="sim-side-panel">
+          <article class="sim-guide-card">
+            <p class="eyebrow">LEITURA RÁPIDA</p>
+            <h2>O que cada estado representa</h2>
+            <dl>
+              <div><dt><span class="guide-dot guide-dot--free"></span>Livre</dt><dd>Nenhum endpoint foi observado nessa porta.</dd></div>
+              <div><dt><span class="guide-dot guide-dot--lease"></span>Lease ativa</dt><dd>O dispositivo foi reconhecido; no simulador, a autorização dura enquanto o enlace estiver ativo.</dd></div>
+              <div><dt><span class="guide-dot guide-dot--pending"></span>Quarentena</dt><dd>O dispositivo é novo e aguarda sua aprovação na controladora.</dd></div>
+            </dl>
+          </article>
+          <article class="sim-guide-card sim-guide-card--emphasis">
+            <p class="eyebrow">MOBILIDADE SEGURA</p>
+            <h2>Movimente pelo próprio painel</h2>
+            <p>O simulador gera primeiro o <code>link-down</code> e depois a observação na nova porta. Se o mesmo ativo surgir em duas portas ao mesmo tempo, a controladora o bloqueia como possível clone.</p>
+          </article>
+          <article class="sim-selection-card" id="sim-selection-card">
+            <p class="eyebrow">SELEÇÃO</p>
+            <h2>Nenhuma porta selecionada</h2>
+            <p>Clique em uma porta do painel frontal para iniciar uma operação.</p>
+            <div class="sim-selection-links"><a href="/?view=inventory">Abrir inventário</a><a href="/?view=events">Ver eventos</a></div>
+          </article>
+        </aside>
+      </section>
+    </main>
+
+    <dialog class="modal" id="sim-connect-dialog" aria-labelledby="sim-connect-title">
+      <form class="modal-card" id="sim-connect-form" method="dialog">
+        <div class="modal-heading"><div><p class="eyebrow">NOVA CONEXÃO FÍSICA</p><h2 id="sim-connect-title">Conectar à porta</h2></div><button class="close-button" type="button" data-close-sim-dialog aria-label="Fechar">×</button></div>
+        <p class="modal-copy">Escolha um ativo já aprovado ou preencha sinais de um novo dispositivo. Dispositivos novos permanecem em quarentena até a aprovação no painel da controladora.</p>
+        <label class="sim-profile-select-label">Ativo aprovado conhecido (opcional)
+          <select id="sim-profile-select" aria-describedby="sim-profile-help"><option value="">Novo dispositivo / preencher manualmente</option></select>
+        </label>
+        <p class="form-help" id="sim-profile-help">Selecionar um ativo preenche seus sinais observados; um ativo já conectado serve apenas para demonstrar a contenção de clone.</p>
+        <button class="random-fill-button" type="button" id="sim-random-fill">Gerar dispositivo aleatório</button>
+        <div class="form-grid">
+          <label>MAC observado<input required name="source_mac" id="sim-source-mac" placeholder="02:00:00:00:50:11" maxlength="32"></label>
+          <label>Fabricante / OUI<input required name="manufacturer" id="sim-manufacturer" placeholder="lab-temperature-sensor" maxlength="160"></label>
+          <label class="form-span-2">Fingerprint DHCP<input required name="dhcp_fingerprint" id="sim-dhcp-fingerprint" placeholder="1,3,6,15,28,42,121" maxlength="500"></label>
+          <label class="form-span-2">Perfil de tráfego<input required name="traffic_profile" id="sim-traffic-profile" placeholder="periodic-sensor" maxlength="160"></label>
+        </div>
+        <div class="modal-actions"><button class="button button--secondary" type="button" data-close-sim-dialog>Cancelar</button><button class="button button--primary" type="submit">Conectar dispositivo</button></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal modal--small" id="sim-port-dialog" aria-labelledby="sim-port-title">
+      <form class="modal-card" id="sim-move-form" method="dialog">
+        <div class="modal-heading"><div><p class="eyebrow">PORTA OCUPADA</p><h2 id="sim-port-title">Operar conexão</h2></div><button class="close-button" type="button" data-close-sim-dialog aria-label="Fechar">×</button></div>
+        <div class="sim-port-detail" id="sim-port-detail"></div>
+        <label>Mover para uma porta livre<select id="sim-move-target" required></select></label>
+        <p class="form-help" id="sim-move-help">A movimentação sinaliza desconexão na porta atual antes de observar o ativo no destino.</p>
+        <div class="modal-actions sim-port-actions"><button class="button button--danger" type="button" id="sim-disconnect-button">Desconectar</button><button class="button button--primary" type="submit" id="sim-move-button">Mover dispositivo</button></div>
+      </form>
+    </dialog>
+
+    <script src="/static/switch.js" defer></script>
+  </body>
+</html>

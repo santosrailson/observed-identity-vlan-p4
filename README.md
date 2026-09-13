@@ -1,4 +1,4 @@
-# C3-agentless — Segmentação de VLANs por Identidade Observada em Plano de Dados P4
+# Segmentação de VLANs por Identidade Observada em P4
 
 Este repositório implementa um mecanismo de segmentação de rede **zero-touch**
 para dispositivos finais. A controladora correlaciona sinais já observáveis —
@@ -15,7 +15,7 @@ existe somente no servidor da controladora. Portanto, esta proposta é uma
 **classificação de confiança com contenção**, não uma prova criptográfica de
 posse de identidade.
 
-![Arquitetura do C3-agentless](figuras/arquitetura_agentless.png)
+![Arquitetura da Segmentação de VLANs por Identidade Observada em P4](figuras/arquitetura_agentless.png)
 
 ## O que o switch P4 aplica
 
@@ -74,7 +74,7 @@ virtual; não representam benchmark de ASIC ou hardware de produção.
 
 ![Taxas de operação aceita, bloqueio, quarentena e risco residual](figuras/estatisticas/seguranca_contencao.png)
 
-![Tabela de resultados pronta para a dissertação](figuras/estatisticas/tabela_resultados.png)
+![Tabela de resultados estatísticos](figuras/estatisticas/tabela_resultados.png)
 
 | Experimento | n | Média ± DP (ms) | Mediana (ms) | P95 (ms) | Resultado |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -85,8 +85,8 @@ virtual; não representam benchmark de ASIC ou hardware de produção.
 | E17 · Clone sequencial | 30 | 1,054 ± 0,037 | 1,068 | 1,101 | falsa aceitação residual: 100% |
 
 Os CSVs equivalentes, o manifesto e as fórmulas estão em
-[`figuras/estatisticas/`](figuras/estatisticas/). Assim, uma tabela no texto da
-dissertação pode ser criada sem transcrever valores da imagem.
+[`figuras/estatisticas/`](figuras/estatisticas/). Assim, uma tabela em relatório
+técnico pode ser criada sem transcrever valores da imagem.
 
 ## Execução
 
@@ -98,7 +98,7 @@ python3 -m pip install -r requirements.txt
 # Demonstração rápida: cinco blocos, JSONL, CSV, fórmulas e três figuras
 python3 run_experiments.py --quick --phase pilot
 
-# Coleta principal para a dissertação: 30 blocos e atualização das figuras do README
+# Coleta principal de validação: 30 blocos e atualização das figuras do README
 python3 run_experiments.py --blocks 30 --phase main --seed 20260909 --publish-readme
 
 # Apenas um experimento, útil na depuração
@@ -107,7 +107,7 @@ python3 run_experiments.py --quick --experiment E15
 # Demonstração sem BMv2: reentrada, fast path, duplicidade, quarentena e clone
 python3 c3_agentless/scripts/agentless_identity_demo.py --case all
 
-# Suíte automatizada exclusiva do C3-agentless
+# Suíte automatizada exclusiva da Segmentação de VLANs por Identidade Observada em P4
 python3 run_tests.py
 ```
 
@@ -143,6 +143,81 @@ Depois de aprovado, o dispositivo pode mudar de porta sem novo pedido humano:
 a nova observação é correlacionada ao perfil aprovado e uma nova lease é
 instalada. A controladora persiste somente mudanças de porta, colisões e suas
 resoluções; conexões normais não entram no histórico.
+
+## Painel web da controladora
+
+O projeto também inclui uma interface web responsiva para o operador. Ela é
+um plano de gestão separado: o navegador fala somente com a API local, e nunca
+com SQLite, a chave do servidor ou P4Runtime diretamente.
+
+```text
+Operador no navegador → API FastAPI → inventário SQLite + motor de identidade
+                                      → intenção de regra → adaptador P4Runtime → switch P4
+```
+
+O painel permite:
+
+- visualizar ativos aprovados, leases efêmeras, VLANs, eventos e bloqueios;
+- aprovar, suspender, revogar ou reaprovar ativos no inventário;
+- registrar uma observação de conexão ou um `link-down` para demonstrar
+  mobilidade e revogação de lease;
+- manter um dispositivo ainda desconhecido visível em quarentena (VLAN 999 /
+  `default drop`), com porta, MAC e sinais observados, até o operador escolher
+  a classe e a VLAN para aprová-lo;
+- revisar e encerrar um bloqueio por duplicidade, sempre exigindo nova
+  observação antes de liberar tráfego;
+- consultar a conectividade P4Runtime e as tabelas que compõem o enforcement.
+
+Também há um **Switch virtual** em `/switch-simulator`, conectado à mesma API
+e ao mesmo estado da controladora. Ele representa 24 portas access e dois
+uplinks SFP+ trunk para tornar a demonstração física: uma porta livre permite
+conectar um perfil aprovado, preencher sinais manualmente ou gerar um novo
+dispositivo; uma porta ocupada permite mover ou desconectar o cabo. A ação de
+mover gera `link-down` na origem e nova observação no destino. Tentar conectar
+a mesma identidade simultaneamente em duas portas exibe o bloqueio de clone no
+switch virtual e no histórico da controladora.
+
+Para preservar a semântica física da demonstração, uma conexão criada pelo
+**Switch virtual** fica vinculada ao enlace enquanto a controladora estiver em
+execução: a autorização não some após cinco minutos sem interação. Ela é
+removida somente por `link-down`/desconexão, mudança de porta, revogação
+administrativa ou bloqueio de uma identidade simultânea. O TTL de cinco minutos
+continua sendo a proteção temporal das observações normais feitas fora do
+simulador.
+
+Instale as dependências e inicie uma demonstração com inventário didático:
+
+```bash
+python3 -m pip install -r requirements.txt
+python3 -m controller_web --demo
+# abra http://127.0.0.1:8080
+```
+
+Em `--demo`, a aprovação de um dispositivo pendente usa exclusivamente a chave
+didática do laboratório para que o fluxo seja demonstrável. Para operar com
+ativos reais, deixe a chave somente no ambiente do processo e inicie o painel
+sem `--demo`:
+
+```bash
+export C3_AGENTLESS_SERVER_KEY="<base64-de-ao-menos-32-bytes>"
+python3 -m controller_web --database state/agentless_controller.sqlite3
+```
+
+Por padrão o processo só escuta em `127.0.0.1`, sem senha, para uso local de
+laboratório. Ao expor a interface por um proxy reverso, defina uma senha e um
+segredo de sessão no ambiente, use HTTPS e declare o host confiável:
+
+```bash
+export C3_WEB_ADMIN_PASSWORD="<senha-longa-do-operador>"
+export C3_WEB_SESSION_SECRET="<segredo-aleatorio-com-ao-menos-32-caracteres>"
+python3 -m controller_web \
+  --host 0.0.0.0 --trusted-host controlador.exemplo.local --https
+```
+
+`--https` marca a sessão como `Secure`; o TLS deve ser terminado pelo proxy
+reverso ou servidor web. A interface usa cookie HTTP-only, expiração de sessão,
+CSRF, limite de tentativas de login, CSP e headers contra framing. Ela não
+substitui SSO/OIDC, TLS e gestão de segredos em uma implantação corporativa.
 
 ## Limites declarados
 

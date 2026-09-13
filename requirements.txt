@@ -1,1 +1,4 @@
 matplotlib>=3.9
+# Painel web local da controladora: API, sessão e interface responsiva.
+fastapi>=0.115,<1
+uvicorn>=0.30,<1

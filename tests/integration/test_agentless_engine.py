@@ -23,6 +23,17 @@ class AgentlessEngineIntegrationTests(unittest.TestCase):
         self.assertEqual(self.engine.active_ports(self.profile.fingerprint_tag), [3])
         self.assertEqual(self.engine.history_report()[0]["event_type"], "port_change")
 
+    def test_link_bound_lease_stays_active_until_link_down(self) -> None:
+        """O simulador não perde um cabo virtual por ausência de tráfego."""
+
+        first = self.engine.observe(self.observation, port=1, now_ns=1_000, link_bound=True)
+        self.assertTrue(first["accepted"])
+        self.assertTrue(self.engine.fast_path(1, self.observation.source_mac, 400_000_000_000)["accepted"])
+        self.assertEqual(self.engine.lease_report(now_ns=400_000_000_000)[0]["link_bound"], True)
+
+        self.assertEqual(self.engine.link_down(1, now_ns=400_000_000_001), 1)
+        self.assertFalse(self.engine.fast_path(1, self.observation.source_mac, 400_000_000_002)["accepted"])
+
     def test_duplicate_fingerprint_locks_both_ports_and_records_oldest_connection(self) -> None:
         self.assertTrue(self.engine.observe(self.observation, port=1, now_ns=1_000)["accepted"])
         duplicate = self.engine.observe(self.observation, port=3, now_ns=2_000)

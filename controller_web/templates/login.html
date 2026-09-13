@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#071a2b">
+    <title>Acesso do operador · Controladora P4</title>
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/static/app.css">
+  </head>
+  <body class="login-page">
+    <main class="login-layout">
+      <section class="login-context">
+        <div class="brand brand--light">
+          <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+          <div><p class="brand-eyebrow">CONTROLADORA P4</p><strong>Identity VLAN</strong></div>
+        </div>
+        <div>
+          <p class="eyebrow eyebrow--light">ACESSO ADMINISTRATIVO</p>
+          <h1>Segmentação de VLANs por Identidade Observada em P4</h1>
+          <p>O painel centraliza inventário, mobilidade, contenção de duplicidade e a intenção de enforcement no plano de dados.</p>
+        </div>
+        <ul class="login-features"><li>Inventário SQLite privado</li><li>Endpoint sem agente ou segredo</li><li>Default drop e VLAN isolada</li></ul>
+      </section>
+      <section class="login-card-wrap">
+        <form class="login-card" id="login-form">
+          <p class="eyebrow">SESSÃO DE OPERADOR</p>
+          <h2>Entrar no painel</h2>
+          <p>Use a credencial configurada no ambiente da controladora.</p>
+          <label>Senha do operador<input id="login-password" name="password" type="password" required autocomplete="current-password" autofocus></label>
+          <p class="form-error" id="login-error" role="alert" hidden></p>
+          <button class="button button--primary button--full" type="submit">Entrar com segurança</button>
+          <p class="login-footnote">A sessão usa cookie HTTP-only, validade limitada e proteção contra CSRF.</p>
+        </form>
+      </section>
+    </main>
+    <script src="/static/login.js" defer></script>
+  </body>
+</html>

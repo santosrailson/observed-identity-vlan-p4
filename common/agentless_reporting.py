@@ -28,6 +28,7 @@ import matplotlib.pyplot as plt
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SCENARIO = "C3-agentless"
+PROJECT_TITLE = "Segmentação de VLANs por identidade observada em P4"
 ORDER = ("E13", "E14", "E15", "E16", "E17")
 LABELS = {
     "E13": "E13 · Reentrada",
@@ -210,7 +211,7 @@ def _format_rate(value: float) -> str:
 
 def _write_dissertation_markdown(path: Path, summaries: Sequence[Mapping[str, object]]) -> None:
     lines = [
-        "# Tabela de resultados — C3-agentless",
+        f"# Tabela de resultados — {PROJECT_TITLE}",
         "",
         "Os tempos são resultados do modelo de referência com relógio monotônico virtual; não representam benchmark de ASIC ou hardware de produção.",
         "",
@@ -236,7 +237,7 @@ def _write_dissertation_markdown(path: Path, summaries: Sequence[Mapping[str, ob
 
 def _write_formulas(path: Path) -> None:
     path.write_text(
-        """# Fórmulas estatísticas — C3-agentless
+        "# Fórmulas estatísticas — " + PROJECT_TITLE + """
 
 Para uma amostra temporal \(x_1, \ldots, x_n\):
 
@@ -273,7 +274,7 @@ def _plot_latency(path: Path, records: Sequence[Mapping[str, object]], summaries
     data = _operational_values(records)
     ordered = [experiment for experiment in ("E13", "E14") if experiment in data]
     figure, axes = plt.subplots(2, 2, figsize=(13.5, 8.8))
-    figure.subplots_adjust(left=0.065, right=0.985, top=0.90, bottom=0.13, hspace=0.34, wspace=0.08)
+    figure.subplots_adjust(left=0.065, right=0.985, top=0.86, bottom=0.13, hspace=0.34, wspace=0.08)
     figure.patch.set_facecolor("white")
     colors = {"E13": PALETTE["teal"], "E14": PALETTE["blue"]}
 
@@ -324,7 +325,12 @@ def _plot_latency(path: Path, records: Sequence[Mapping[str, object]], summaries
     line_axis.legend(frameon=False)
     _style_axis(line_axis)
 
-    figure.suptitle("C3-agentless — estatísticas de disponibilidade", color=PALETTE["ink"], fontsize=16, fontweight="bold")
+    figure.suptitle(
+        f"{PROJECT_TITLE}\nEstatísticas de disponibilidade",
+        color=PALETTE["ink"],
+        fontsize=15,
+        fontweight="bold",
+    )
     figure.text(0.5, 0.025, "E13 e E14 são apresentados separadamente: reentrada inclui classificação e instalação; fast path mede a lease P4 já ativa.", ha="center", color=PALETTE["muted"], fontsize=9)
     figure.savefig(path, dpi=200, bbox_inches="tight")
     plt.close(figure)
@@ -348,7 +354,8 @@ def _plot_security(path: Path, summaries: Sequence[Mapping[str, object]]) -> Non
     axis.set_yticks(positions, labels)
     axis.set_xlim(0, 100)
     axis.set_xlabel("Taxa por experimento (%)")
-    axis.set_title("C3-agentless — resultado de segurança e contenção", color=PALETTE["ink"], fontweight="bold", pad=12)
+    figure.suptitle(PROJECT_TITLE, color=PALETTE["ink"], fontsize=15, fontweight="bold")
+    axis.set_title("Resultado de segurança e contenção", color=PALETTE["ink"], fontweight="bold", pad=12)
     axis.legend(ncol=3, loc="upper center", bbox_to_anchor=(0.5, 1.15), frameon=False)
     axis.grid(axis="x", color=PALETTE["line"], linewidth=0.8)
     axis.set_axisbelow(True)
@@ -403,7 +410,12 @@ def _plot_table(path: Path, summaries: Sequence[Mapping[str, object]]) -> None:
             cell.set_facecolor("#F8FAFC" if row_index % 2 else "#EAF3F4")
             if experiment == "E17":
                 cell.set_facecolor("#FDE8E7")
-    figure.suptitle("C3-agentless — tabela pronta para a dissertação", color=PALETTE["ink"], fontsize=15, fontweight="bold")
+    figure.suptitle(
+        f"{PROJECT_TITLE}\nTabela de resultados estatísticos",
+        color=PALETTE["ink"],
+        fontsize=13,
+        fontweight="bold",
+    )
     figure.text(0.5, 0.04, "Fonte: coleta de referência reproduzível; use os CSVs para valores numéricos e tabelas no texto acadêmico.", ha="center", color=PALETTE["muted"], fontsize=8.7)
     figure.savefig(path, dpi=220, bbox_inches="tight")
     plt.close(figure)

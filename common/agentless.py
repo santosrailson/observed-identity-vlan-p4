@@ -449,6 +449,12 @@ class AgentlessIdentityEngine:
     def _expire(self, now_ns: int) -> int:
         expired = 0
         for key, lease in list(self.leases.items()):
+            # Uma fonte de evento de enlace confiável pode optar por manter a
+            # autorização enquanto o carrier estiver ativo. Isso é usado pelo
+            # switch virtual: o cabo continua conectado mesmo quando não há
+            # tráfego didático suficiente para renovar um TTL convencional.
+            if bool(lease.get("link_bound", False)):
+                continue
             if now_ns > int(lease["expires_ns"]):
                 del self.leases[key]
                 expired += 1
@@ -471,6 +477,22 @@ class AgentlessIdentityEngine:
         if now_ns is not None:
             self._expire(now_ns)
         return [int(lease["port"]) for lease in self._active_leases(fingerprint_tag)]
+
+    def lease_report(self, *, now_ns: int | None = None) -> list[dict[str, object]]:
+        """Expõe leases efêmeras para um adaptador administrativo confiável.
+
+        A consulta não devolve UUID privado nem segredo da controladora. Ela é
+        útil para um painel de operações observar exatamente o estado que deve
+        existir no switch P4, sem permitir que o navegador consulte ou altere
+        a tabela P4 diretamente.
+        """
+
+        if now_ns is not None:
+            self._expire(now_ns)
+        return sorted(
+            (self._copy(lease) for lease in self.leases.values()),
+            key=lambda lease: (int(lease["port"]), str(lease["source_mac"])),
+        )
 
     def _active_conflict(self, fingerprint_tag: str | None, source_mac: str) -> dict[str, object] | None:
         conflict_ids: list[str] = []
@@ -685,8 +707,21 @@ class AgentlessIdentityEngine:
         )
         return [event]
 
-    def observe(self, observation: FingerprintObservation, port: int, now_ns: int) -> dict[str, object]:
-        """Classifica uma observação e cria ou recusa uma lease de acesso."""
+    def observe(
+        self,
+        observation: FingerprintObservation,
+        port: int,
+        now_ns: int,
+        *,
+        link_bound: bool = False,
+    ) -> dict[str, object]:
+        """Classifica uma observação e cria ou recusa uma lease de acesso.
+
+        ``link_bound`` é reservado para uma fonte confiável de estado físico
+        da porta. Nessa modalidade, a regra permanece ativa até um ``link_down``
+        explícito ou até uma contenção de identidade; o TTL continua sendo
+        aplicado às observações normais.
+        """
 
         if port <= 0:
             raise ValueError("porta deve ser positiva")
@@ -749,6 +784,7 @@ class AgentlessIdentityEngine:
         if existing_same_key is not None and existing_same_key["fingerprint_tag"] == fingerprint_tag:
             connected_at_ns = int(existing_same_key["connected_at_ns"])
             connected_at_utc = str(existing_same_key["connected_at_utc"])
+        retain_while_link_up = bool(link_bound) or bool(existing_same_key and existing_same_key.get("link_bound", False))
         lease = {
             "fingerprint_tag": fingerprint_tag,
             "port": port,
@@ -757,6 +793,7 @@ class AgentlessIdentityEngine:
             "connected_at_ns": connected_at_ns,
             "connected_at_utc": connected_at_utc,
             "expires_ns": now_ns + self.lease_ttl_ns,
+            "link_bound": retain_while_link_up,
             "fingerprint_digest": observed.digest(),
         }
         self.leases[key] = lease
@@ -856,6 +893,42 @@ class AgentlessIdentityEngine:
             del self.leases[key]
             removed += 1
         return removed
+
+    def revoke_profile(self, fingerprint_tag: str, *, reason: str) -> dict[str, object]:
+        """Remove as leases de um ativo suspenso ou revogado pelo operador.
+
+        O status administrativo fica no inventário SQLite; este método trata
+        apenas a parcela efêmera do controlador e retorna deletes declarativos
+        para o adaptador P4Runtime. Não registra uma conexão normal no
+        histórico seletivo de mobilidade/colisão.
+        """
+
+        tag = str(fingerprint_tag).strip()
+        if not tag.startswith("ft:"):
+            raise ValueError("fingerprint_tag inválido")
+        normalized_reason = str(reason).strip() or "inventory_status_changed"
+        self._expire(time.monotonic_ns())
+        removed_leases: list[dict[str, object]] = []
+        for key, lease in list(self.leases.items()):
+            if str(lease["fingerprint_tag"]) != tag:
+                continue
+            removed_leases.append(self._copy(lease))
+            del self.leases[key]
+        self._pending_departures.pop(tag, None)
+        return {
+            "fingerprint_tag": tag,
+            "removed_leases": len(removed_leases),
+            "p4_operations": [
+                {
+                    "operation": "delete",
+                    "ingress_port": int(lease["port"]),
+                    "source_mac": str(lease["source_mac"]),
+                    "fingerprint_tag_server_side": tag,
+                    "reason": normalized_reason,
+                }
+                for lease in removed_leases
+            ],
+        }
 
     def resolve_conflict(self, fingerprint_tag_or_conflict_id: str) -> dict[str, object]:
         """Encerra o lock após revisão; uma nova observação ainda é exigida."""
