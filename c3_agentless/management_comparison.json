@@ -1,0 +1,76 @@
+{
+  "schema_version": "management-comparison-v1",
+  "measurement_mode": "reference_management_workflow_model",
+  "timestamp_domain": "simulated_monotonic_ns",
+  "comparison_contract": {
+    "c3_name": "C3 — identidade observada e lease P4",
+    "c2_name": "C2 — Juniper Colorless com 802.1X/RADIUS",
+    "management_objective": "Segmentar a VLAN pela identidade já aprovada e permitir reentrada em outra porta access sem intervenção humana durante o evento.",
+    "initial_preparation": "G01 mede reentrada de um ativo previamente preparado: no C3, perfil observado aprovado no inventário; no C2, supplicant, credencial e política RADIUS previamente provisionados. O esforço inicial não é contado como intervenção durante a reentrada.",
+    "invariants": [
+      "Mesmo S1 P4, mesmas portas p1/p2 access e p3 trunk 802.1Q",
+      "Mesma VLAN de destino e mesma troca p1 para p2",
+      "Nenhuma ação humana durante G01 para uma identidade previamente preparada",
+      "Tempos são parâmetros de workflow, não benchmark de Junos, RADIUS ou hardware"
+    ]
+  },
+  "topology": {
+    "name": "same_access_topology",
+    "description": "O comparativo preserva S1 P4 com p1 e p2 access, p3 trunk 802.1Q, a VLAN de destino e a troca entre portas access. O baseline Juniper é um modelo semântico de uma porta colorless com 802.1X/RADIUS, não uma imagem Junos ou medição de hardware.",
+    "source_access_port": 1,
+    "target_access_port": 2,
+    "trunk_port": 3
+  },
+  "juniper_reference": {
+    "architecture": "C2",
+    "name": "Juniper Dynamic VLAN Assignment for Colorless Ports",
+    "authentication": "802.1X with RADIUS",
+    "dynamic_vlan_attributes": [
+      "Tunnel-Type=VLAN",
+      "Tunnel-Medium-Type=IEEE-802",
+      "Tunnel-Private-Group-ID=<vlan>"
+    ],
+    "accounting": [
+      "Accounting-Start",
+      "Accounting-Stop"
+    ],
+    "session_change": "RADIUS Disconnect/CoA",
+    "single_session_policy": "deny_new",
+    "single_session_policy_scope": "Política do servidor RADIUS/NAC modelada para G02; não é assumida como comportamento padrão de todos os deployments Junos."
+  },
+  "c3_agentless": {
+    "architecture": "C3",
+    "identity_evidence": "observed_network_signals",
+    "endpoint_credential_required": false,
+    "management_history_scope": "port_changes_and_identity_collisions_only",
+    "sequential_clone_limit": "Um clone que reproduza todos os sinais após link-down pode ser inferido como mobilidade legítima."
+  },
+  "reference_timing_ms": {
+    "c3_agentless": {
+      "observation_ingest": 0.15,
+      "classification": 1.05,
+      "p4runtime_install": 2.4,
+      "p4runtime_delete": 0.25,
+      "forward_confirmation": 1.25,
+      "conflict_containment": 0.35,
+      "inventory_revocation": 0.7
+    },
+    "juniper_colorless_8021x_radius": {
+      "eapol_start": 0.7,
+      "eap_identity_exchange": 1.5,
+      "radius_access": 4.2,
+      "radius_reject": 0.9,
+      "dynamic_vlan_apply": 1.2,
+      "accounting_start": 0.5,
+      "radius_disconnect": 1.0,
+      "credential_revocation": 0.7
+    }
+  },
+  "statistics": {
+    "pilot_blocks": 5,
+    "main_blocks": 30,
+    "bootstrap_resamples": 4000,
+    "interval": "percentile_bootstrap_95",
+    "scope": "Descritivo. Os tempos representam o fluxo lógico parametrizado e não benchmark de Junos, RADIUS, BMv2, P4Runtime ou hardware."
+  }
+}

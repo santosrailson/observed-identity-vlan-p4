@@ -46,72 +46,160 @@ programa roles access/trunk, allow-list, FDB e grupo multicast por VLAN. Veja
 o plano em
 [`agentless_p4runtime_controller.py`](c3_agentless/scripts/agentless_p4runtime_controller.py).
 
-## Experimentos e métricas
+## Comparação confirmada: gestão C3 × C2 (Juniper Colorless 802.1X/RADIUS)
 
-Os testes são concentrados em uma única matriz reproduzível. Cada bloco
-randomiza E13–E17, preserva seed, hashes do P4 e do código de controle e grava
-JSONL, CSV, fórmulas e figuras em `resultados/`.
+A topologia P4 existente é mantida: o mesmo endpoint sai de uma porta access
+e reaparece em outra; a VLAN de destino, trunk e isolamento permanecem os
+mesmos. O que muda é o fluxo de gestão que decide a autorização.
 
-| Experimento | Objetivo | Resultado esperado |
+```text
+endpoint ── p1/p2 access ── S1 P4 ── p3 trunk 802.1Q
+                              │
+                              ├── C3: sinais observados → inventário → P4Runtime → lease (porta, MAC)
+                              └── C2: supplicant → 802.1X → RADIUS → VLAN dinâmica
+```
+
+C2 é o nome usado neste repositório para a referência semântica do recurso
+Juniper de
+[Dynamic VLAN Assignment for Colorless Ports](https://www.juniper.net/documentation/us/en/software/junos/user-access/topics/concept/dynamic-vlan-assignment-colorless-ports.html):
+a porta fica sem tráfego de dados antes da autenticação 802.1X e o RADIUS pode
+retornar os atributos `Tunnel-Type`, `Tunnel-Medium-Type` e
+`Tunnel-Private-Group-ID` para atribuir a VLAN. O fluxo inclui os registros de
+[802.1X/RADIUS Accounting](https://www.juniper.net/documentation/us/en/software/junos/user-access/topics/topic-map/802-1x-and-mac-radius-accounting.html)
+e a mudança de sessão por Disconnect/CoA descrita pela documentação de
+[802.1X em switches Juniper](https://www.juniper.net/documentation/us/en/software/junos/user-access/topics/topic-map/802-1x-authentication-switching-devices.html).
+
+Não há Junos, switch Juniper, servidor RADIUS nem ASIC em execução nesta
+coleta. O baseline é um modelo de workflow versionado em
+[`common/juniper_colorless.py`](common/juniper_colorless.py), enquanto a
+coluna C3 executa o motor de identidade deste repositório. Assim, os tempos
+parametrizados descrevem etapas de gestão; não podem ser lidos como benchmark
+de fabricante ou de hardware.
+
+| Dimensão | C3 · identidade observada (P4) | C2 · Juniper Colorless (802.1X/RADIUS) |
 | --- | --- | --- |
-| E13 | Reentrada de ativo já aprovado em outra porta | nova classificação, lease reinstalada e VLAN correta |
-| E14 | Fast path após lease ativa | lookup P4 por `(porta, MAC)` |
-| E15 | Mesmo `fingerprint_tag` em duas portas | remoção das leases, bloqueio das duas portas e histórico |
-| E16 | Fingerprint desconhecido | quarentena recomendada na VLAN 999 ou `default drop` |
-| E17 | Clone sequencial após `link-down` | falsa aceitação residual declarada, nunca omitida |
+| Evidência para admitir | sinais de rede correlacionados, sem prova de posse | supplicant + credencial validada por 802.1X/RADIUS |
+| Reentrada legítima | correlação da observação e nova lease P4 | nova sessão 802.1X e VLAN dinâmica pelo RADIUS |
+| Pré-requisito no endpoint | nenhum agente, supplicant ou credencial C3 | supplicant e ciclo de vida de credencial |
+| Auditoria | mudanças de porta e colisões relevantes | Accounting-Start/Stop e eventos AAA do fluxo modelado |
+| Revogação | mudança autorizada no inventário remove a lease P4 | revogação do principal AAA + Disconnect/CoA |
+| Limite de clonagem | clone sequencial que reproduz todos os sinais pode parecer mobilidade | clone L2 sem credencial válida é bloqueado; roubo de credencial não é coberto pelo experimento |
 
-Os artefatos incluem média, mediana, desvio-padrão, mínimo, máximo, P5, P25,
-P50, P75, P90, P95, P99, IQR, IC bootstrap de 95%, ECDF, boxplot, barras e
-série temporal por bloco. As fórmulas ficam em `resultados/formulas_estatisticas.md`.
+### Matriz de testes de gestão
 
-### Evidência estatística de referência
+Cada bloco randomiza G01–G04 e as duas abordagens; JSONL, seed, hashes de
+fonte e manifesto ficam em `resultados/gestao/`.
 
-As figuras abaixo são geradas pela coleta principal com 30 blocos e seed
-versionada. Os valores são do modelo de referência com relógio monotônico
-virtual; não representam benchmark de ASIC ou hardware de produção.
+| Caso | Pergunta de gestão | Resultado que o teste torna observável |
+| --- | --- | --- |
+| G01 | Como um ativo legítimo reentra em outra porta? | C3 e C2 autorizam sem ação humana durante o evento, depois da preparação inicial; compara pré-requisitos, mensagens e auditoria |
+| G02 | Como uma identidade aparece em duas portas ao mesmo tempo? | C3 remove ambas as leases em fail-closed; C2/RADIUS recusa a sessão nova sob a política `deny_new` escolhida para o laboratório |
+| G03 | O que acontece se os sinais L2 forem clonados após `link-down`? | C3 declara a falsa aceitação residual; 802.1X/RADIUS bloqueia o clone **sem** credencial válida |
+| G04 | Como revogar uma autorização já ativa? | inventário C3 remove a lease P4; AAA + Disconnect/CoA encerra a sessão RADIUS |
 
-![ECDF, boxplot, média, mediana, P95 e série por bloco](figuras/estatisticas/latencia_operacional.png)
+A política `deny_new` de G02 é uma escolha explícita do servidor RADIUS/NAC
+do experimento; ela não é apresentada como comportamento padrão universal de
+Junos ou de todo deployment RADIUS.
 
-![Taxas de operação aceita, bloqueio, quarentena e risco residual](figuras/estatisticas/seguranca_contencao.png)
+### Resultados de referência (30 blocos, seed `20260917`)
 
-![Tabela de resultados estatísticos](figuras/estatisticas/tabela_resultados.png)
+| Caso | Abordagem | P50 (ms) | P95 (ms) | Ações humanas no evento | Pré-requisitos no endpoint | Mensagens de controle | Resultado |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| G01 · reentrada | C3 | 4,864 | 4,924 | 0 | 0 | 2 | autorização 100% |
+| G01 · reentrada | C2 | 8,128 | 8,207 | 0 | 2 | 7 | autorização 100% |
+| G02 · clone simultâneo | C3 | 1,806 | 1,825 | 0 | 0 | 2 | bloqueio fail-closed 100% |
+| G02 · clone simultâneo | C2 | 3,089 | 3,146 | 0 | 2 | 5 | sessão nova bloqueada 100% |
+| G03 · clone sequencial sem credencial | C3 | 3,611 | 3,679 | 0 | 0 | 2 | falsa aceitação residual 100% |
+| G03 · clone sequencial sem credencial | C2 | 3,107 | 3,164 | 0 | 2 | 5 | bloqueio 100% |
+| G04 · revogação | C3 | 0,950 | 0,967 | 1 | 0 | 1 | revogação 100% |
+| G04 · revogação | C2 | 1,706 | 1,723 | 1 | 2 | 3 | revogação 100% |
 
-| Experimento | n | Média ± DP (ms) | Mediana (ms) | P95 (ms) | Resultado |
-| --- | ---: | ---: | ---: | ---: | --- |
-| E13 · Reentrada | 30 | 4,716 ± 0,060 | 4,709 | 4,805 | sucesso: 100% |
-| E14 · Fast path | 30 | 0,382 ± 0,014 | 0,381 | 0,402 | sucesso: 100% |
-| E15 · Duplicidade simultânea | 30 | 1,042 ± 0,035 | 1,039 | 1,101 | bloqueio: 100% |
-| E16 · Fingerprint desconhecido | 30 | 1,045 ± 0,036 | 1,041 | 1,094 | quarentena/bloqueio: 100% |
-| E17 · Clone sequencial | 30 | 1,054 ± 0,037 | 1,068 | 1,101 | falsa aceitação residual: 100% |
+### Conclusão para o objetivo de gestão
 
-Os CSVs equivalentes, o manifesto e as fórmulas estão em
-[`figuras/estatisticas/`](figuras/estatisticas/). Assim, uma tabela em relatório
-técnico pode ser criada sem transcrever valores da imagem.
+A comparação confirma o requisito central do projeto, com uma condição
+explícita: depois da **primeira preparação aprovada**, C3 segmenta o ativo
+legítimo na VLAN correta quando ele reaparece em p2, sem reconfiguração manual
+da porta e sem intervenção humana durante G01. A primeira preparação no C3 é o
+cadastro e a aprovação do perfil observado no inventário; ela não é escondida
+pela métrica.
+
+C2 também evita configuração manual por porta após sua própria preparação:
+802.1X autentica o supplicant e o RADIUS atribui a VLAN dinâmica. Portanto, a
+comparação não afirma que C2 exige configuração manual em cada reentrada. A
+vantagem de gestão específica do C3 é retirar do endpoint o supplicant, a
+credencial e seu ciclo de vida. No workflow declarado, isso reduz G01 de sete
+para duas mensagens de controle e de dois para zero pré-requisitos no endpoint,
+mantendo zero ação humana durante a reentrada nos dois fluxos.
+
+- **Quando C3 é mais vantajoso:** parque heterogêneo ou legado, em que instalar,
+  renovar e atender falhas de supplicant/certificado é o principal custo. Uma
+  vez aprovado o perfil, a controladora traduz a observação em lease P4 e
+  mantém a VLAN independente da porta access.
+
+- **Quando C2 é mais vantajoso:** ambientes que precisam vincular a admissão a
+  uma credencial autenticada e já operam AAA/PKI/NAC. No experimento, C2 bloqueia
+  o clone L2 que não tem credencial válida e mantém Accounting/Disconnect/CoA
+  para o ciclo de sessão.
+
+- **Limite decisivo do C3:** ele não prova posse de identidade. Um clone
+  sequencial capaz de reproduzir todos os sinais após `link-down` pode ser
+  confundido com mobilidade legítima; G03 mostra essa falsa aceitação residual.
+  Por isso, C3 não elimina a necessidade de aprovação inicial, revisão de
+  colisões e, em contextos de alta garantia, de uma camada complementar como
+  802.1X/MDM.
+
+O ganho demonstrado pela proposta é, assim, de **gestão** — não uma alegação
+genérica de superioridade em segurança. G03 permanece nos gráficos justamente
+para tornar o contrapeso verificável.
+
+![C3 versus C2: ECDF, boxplot, percentis e artefatos de gestão da reentrada](figuras/gestao/reentrada_comparativa.png)
+
+![C3 versus C2: ciclo de vida, mensagens, pré-requisitos e ações humanas](figuras/gestao/gestao_operacional.png)
+
+![C3 versus C2: clonagem, contenção e revogação com escopo explícito](figuras/gestao/clonagem_e_contencao.png)
+
+![C3 versus C2: tabela consolidada de gestão](figuras/gestao/tabela_gestao.png)
+
+Os CSVs, manifesto, metodologia e tabela Markdown publicados no repositório
+estão em [`figuras/gestao/`](figuras/gestao/). A metodologia registra por que
+percentis e IC bootstrap são descritivos e por que não há p-valor ou teste de
+superioridade entre fabricantes nesse modelo.
+
+### Validação interna do C3
+
+E13–E17 continuam disponíveis para validar somente o mecanismo C3: reentrada,
+fast path, duplicidade, desconhecido/quarentena e clone sequencial. Eles não
+são usados como substituto da comparação com Juniper; em particular, a
+reentrada passa a ser interpretada por G01, que preserva a mesma topologia e
+inclui o fluxo 802.1X/RADIUS.
 
 ## Execução
 
-Pré-requisito para as figuras estatísticas: Python 3.10+ e Matplotlib.
+Pré-requisito para gerar as figuras: Python 3.10+ e Matplotlib.
 
 ```bash
 python3 -m pip install -r requirements.txt
 
-# Demonstração rápida: cinco blocos, JSONL, CSV, fórmulas e três figuras
+# Comparação rápida: cinco blocos para G01–G04 nas duas abordagens
+python3 run_management_experiments.py --quick --phase pilot
+
+# Coleta principal: 30 blocos e publicação de CSVs, método e figuras no README
+python3 run_management_experiments.py --blocks 30 --phase main --seed 20260917 --publish-readme
+
+# Isolar um caso durante a depuração
+python3 run_management_experiments.py --quick --experiment G03
+
+# Matriz interna do C3 (E13–E17), mantida para validação do mecanismo
 python3 run_experiments.py --quick --phase pilot
 
-# Coleta principal de validação: 30 blocos e atualização das figuras do README
-python3 run_experiments.py --blocks 30 --phase main --seed 20260909 --publish-readme
-
-# Apenas um experimento, útil na depuração
-python3 run_experiments.py --quick --experiment E15
-
-# Demonstração sem BMv2: reentrada, fast path, duplicidade, quarentena e clone
+# Demonstração sem BMv2 do mecanismo C3
 python3 c3_agentless/scripts/agentless_identity_demo.py --case all
 
-# Suíte automatizada exclusiva da Segmentação de VLANs por Identidade Observada em P4
+# Suíte automatizada
 python3 run_tests.py
 ```
 
-Para verificar a implementação real com `p4c`, `simple_switch_grpc`,
+Para verificar a implementação P4 real com `p4c`, `simple_switch_grpc`,
 P4Runtime e Ethernet, use Docker:
 
 ```bash
@@ -223,9 +311,16 @@ substitui SSO/OIDC, TLS e gestão de segredos em uma implantação corporativa.
 
 - MAC, DHCP, OUI e tráfego podem ser reproduzidos; não são credenciais secretas.
 - Um clone sequencial que reproduza todos os sinais depois do `link-down` pode
-  parecer mobilidade legítima. E17 mede e declara esse risco residual.
+  parecer mobilidade legítima. G03 mede e declara esse risco residual na
+  comparação; E17 o mantém coberto na validação interna do C3.
 - Dois ativos simultâneos com o mesmo tag ou MAC são bloqueados, e o histórico
   informa portas, horários e a conexão mais antiga para investigação.
+- G03 não testa roubo de senha, certificado ou chave privada: o bloqueio do
+  baseline 802.1X/RADIUS vale somente para o clone que não possui uma
+  credencial válida. Um teste de credencial comprometida exige AAA/PKI real,
+  revogação e políticas de reautenticação declaradas.
+- Os tempos e as contagens da coluna Juniper são um modelo semântico de gestão,
+  não uma medição de Junos, RADIUS, switch comercial ou ASIC.
 - O P4 controla apenas as portas que o atravessam. Para switches convencionais
   posteriores, a controladora precisa de integração adicional (NETCONF,
   RESTCONF, API do fabricante, 802.1X/NAC etc.).

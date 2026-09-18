@@ -1,0 +1,28 @@
+{
+  "schema_version": "management-comparison-v1",
+  "project": "management-comparison",
+  "input": "resultados/gestao/dados_brutos.jsonl",
+  "input_sha256": "sha256:03764630e06762a1ce638da0403f612af1ba86d8cf256a4388572c65f0d4147e",
+  "record_count": 240,
+  "experiments": [
+    "G01",
+    "G02",
+    "G03",
+    "G04"
+  ],
+  "variants": [
+    "c3_agentless",
+    "juniper_colorless_8021x_radius"
+  ],
+  "measurement_scope": "reference management workflow model; not Junos/RADIUS/BMv2/P4Runtime/ASIC benchmark",
+  "artifacts": [
+    "resultados/gestao/gestao_estatisticas_descritivas.csv",
+    "resultados/gestao/gestao_tabela_dissertacao.csv",
+    "resultados/gestao/comparacao_gestao.md",
+    "resultados/gestao/metodologia_gestao.md",
+    "resultados/gestao/reentrada_comparativa.png",
+    "resultados/gestao/gestao_operacional.png",
+    "resultados/gestao/clonagem_e_contencao.png",
+    "resultados/gestao/tabela_gestao.png"
+  ]
+}

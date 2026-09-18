@@ -19,6 +19,8 @@ sinais observados → controladora/SQLite → P4Runtime → lease (porta, MAC) �
 | `scripts/agentless_identity_demo.py` | demonstra E13–E17 sem BMv2 |
 | `scripts/agentless_packet_probe.py` | sonda Ethernet real do access/trunk |
 | `experiments.py` | matriz estatística e geração de artefatos |
+| `management_comparison.json` | contrato do workflow comparativo C3 × C2 (Juniper Colorless 802.1X/RADIUS) |
+| `../run_management_experiments.py` | gera G01–G04, CSVs e gráficos de gestão sem substituir esta topologia |
 
 ## Topologia de demonstração
 
@@ -32,10 +34,19 @@ Portas access descartam quadros VLAN vindos do endpoint. O controlador define
 a VLAN somente depois de classificar a observação; portas trunk exigem tag e
 allow-list explícita. Não há VLAN nativa implícita.
 
+A comparação de gestão preserva esse mesmo S1 P4, o enlace access e a troca
+entre portas. C2 é o nome dado ao baseline Juniper Colorless com
+802.1X/RADIUS: um modelo semântico, não uma segunda topologia nem uma execução
+de Junos. Ele existe para comparar a reentrada do C3 com reautenticação, VLAN
+dinâmica e Accounting do fluxo colorless. Em G01, ambos os fluxos já foram
+preparados; a diferença de gestão é que C3 não exige supplicant nem credencial
+no endpoint após a aprovação inicial do perfil observado.
+
 ## Comandos
 
 ```bash
 # A partir da raiz do repositório
+python3 run_management_experiments.py --quick --phase pilot
 python3 run_experiments.py --quick --phase pilot
 python3 run_tests.py
 
@@ -49,5 +60,5 @@ bash c3_agentless/scripts/run_real_agentless_bmv2.sh
 python3 -m controller_web --demo
 ```
 
-Leia o [README da raiz](../README.md) para estatísticas, limites de segurança
-e fluxo de cadastro.
+Leia o [README da raiz](../README.md) para a comparação de gestão, estatísticas,
+limites de clonagem e fluxo de cadastro.

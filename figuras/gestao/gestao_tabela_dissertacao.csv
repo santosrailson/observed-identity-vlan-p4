@@ -1,0 +1,9 @@
+experiment,variant_label,n,mean_ms,stddev_ms,median_ms,p95_ms,objective_achieved_rate,access_authorized_rate,access_blocked_rate,false_acceptance_rate,operator_actions_during_event_mean,endpoint_prerequisites_mean,control_plane_messages_mean,persistent_audit_records_mean,outcome
+G01,C3 · identidade observada (P4),30,4.854074,0.053626,4.863983,4.924139,1.0,1.0,0.0,0.0,0.0,0.0,2.0,1.0,authorized_reentry
+G01,C2 · Juniper Colorless (802.1X/RADIUS),30,8.116215,0.062307,8.127533,8.206771,1.0,1.0,0.0,0.0,0.0,2.0,7.0,2.0,authorized_reentry
+G02,C3 · identidade observada (P4),30,1.801661,0.019514,1.806472,1.825109,1.0,0.0,1.0,0.0,0.0,0.0,2.0,1.0,blocked_fail_closed
+G02,C2 · Juniper Colorless (802.1X/RADIUS),30,3.09553,0.033082,3.089079,3.146354,1.0,0.0,1.0,0.0,0.0,2.0,5.0,1.0,blocked_new_session
+G03,C3 · identidade observada (P4),30,3.606853,0.044151,3.611076,3.679284,0.0,1.0,0.0,1.0,0.0,0.0,2.0,1.0,residual_false_acceptance
+G03,C2 · Juniper Colorless (802.1X/RADIUS),30,3.104459,0.039903,3.106546,3.164014,1.0,0.0,1.0,0.0,0.0,2.0,5.0,2.0,blocked_without_valid_credential
+G04,C3 · identidade observada (P4),30,0.94942,0.010661,0.949705,0.96704,1.0,0.0,1.0,0.0,1.0,0.0,1.0,1.0,revoked
+G04,C2 · Juniper Colorless (802.1X/RADIUS),30,1.702489,0.017715,1.705567,1.723203,1.0,0.0,1.0,0.0,1.0,2.0,3.0,2.0,revoked

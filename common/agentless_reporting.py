@@ -12,13 +12,23 @@ import csv
 import hashlib
 import json
 import math
+import os
 import random
 import shutil
+import tempfile
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import mean, median, stdev
 from typing import Iterable, Mapping, Sequence
+
+# Em ambientes macOS com home protegido, evita que Matplotlib tente gravar em
+# ~/.matplotlib ou no cache global de fontes. Valores fornecidos pelo operador
+# continuam tendo precedência.
+_PLOT_CACHE = Path(tempfile.gettempdir()) / "c3-agentless-matplotlib"
+_PLOT_CACHE.mkdir(parents=True, exist_ok=True)
+os.environ.setdefault("MPLCONFIGDIR", str(_PLOT_CACHE / "matplotlib"))
+os.environ.setdefault("XDG_CACHE_HOME", str(_PLOT_CACHE / "cache"))
 
 import matplotlib
 
