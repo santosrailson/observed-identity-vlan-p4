@@ -1,0 +1,52 @@
+{
+  "teste": "funcional",
+  "repeticoes": 30,
+  "codigo_sha256": "7c00f2f0da2f359f5cadab9cb2ef5d0ae7c43b8d9c0a07c0b9642afbc5489ae2",
+  "entradas_no_switch": {
+    "ObservedIdentityEgress.egress_vlan_membership": 4,
+    "ObservedIdentityIngress.broadcast_flood": 3,
+    "ObservedIdentityIngress.ingress_port_role": 4,
+    "ObservedIdentityIngress.l2_forward": 4,
+    "ObservedIdentityIngress.observed_identity_policy": 1,
+    "ObservedIdentityIngress.vlan_allow": 2,
+    "multicast_groups": 4
+  },
+  "entregas": {
+    "access para access, saída p4h2": 30,
+    "access para trunk, saída p4h3": 30,
+    "trunk para access, saída p4h2": 30,
+    "broadcast, saída p4h2": 30,
+    "broadcast, saída p4h3": 30
+  },
+  "vazamentos": {
+    "MAC desconhecido": 0,
+    "MAC autorizado em outra porta": 0,
+    "quadro marcado em access": 0,
+    "destino em outra VLAN": 0,
+    "VLAN não permitida no trunk": 0
+  },
+  "latencia_ms": {
+    "access para access": {
+      "n": 30,
+      "min": 1.007,
+      "p50": 1.318,
+      "p95": 1.56,
+      "max": 1.945
+    },
+    "access para trunk": {
+      "n": 30,
+      "min": 1.126,
+      "p50": 1.35,
+      "p95": 1.475,
+      "max": 1.602
+    },
+    "trunk para access": {
+      "n": 30,
+      "min": 1.101,
+      "p50": 1.317,
+      "p95": 1.506,
+      "max": 2.416
+    }
+  },
+  "aprovado": true
+}

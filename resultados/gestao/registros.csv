@@ -1,0 +1,241 @@
+bloco,ordem,caso,cenario,resultado,acesso_novo,acesso_original,falsa_aceitacao,pre_requisitos,mensagens,acoes_humanas,auditoria,lista_de_mensagens
+1,1,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+1,2,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+1,3,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+1,4,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+1,5,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+1,6,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+1,7,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+1,8,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+2,1,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+2,2,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+2,3,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+2,4,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+2,5,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+2,6,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+2,7,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+2,8,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+3,1,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+3,2,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+3,3,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+3,4,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+3,5,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+3,6,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+3,7,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+3,8,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+4,1,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+4,2,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+4,3,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+4,4,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+4,5,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+4,6,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+4,7,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+4,8,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+5,1,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+5,2,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+5,3,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+5,4,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+5,5,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+5,6,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+5,7,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+5,8,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+6,1,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+6,2,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+6,3,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+6,4,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+6,5,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+6,6,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+6,7,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+6,8,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+7,1,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+7,2,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+7,3,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+7,4,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+7,5,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+7,6,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+7,7,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+7,8,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+8,1,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+8,2,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+8,3,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+8,4,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+8,5,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+8,6,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+8,7,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+8,8,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+9,1,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+9,2,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+9,3,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+9,4,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+9,5,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+9,6,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+9,7,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+9,8,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+10,1,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+10,2,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+10,3,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+10,4,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+10,5,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+10,6,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+10,7,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+10,8,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+11,1,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+11,2,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+11,3,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+11,4,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+11,5,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+11,6,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+11,7,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+11,8,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+12,1,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+12,2,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+12,3,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+12,4,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+12,5,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+12,6,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+12,7,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+12,8,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+13,1,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+13,2,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+13,3,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+13,4,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+13,5,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+13,6,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+13,7,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+13,8,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+14,1,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+14,2,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+14,3,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+14,4,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+14,5,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+14,6,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+14,7,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+14,8,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+15,1,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+15,2,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+15,3,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+15,4,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+15,5,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+15,6,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+15,7,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+15,8,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+16,1,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+16,2,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+16,3,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+16,4,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+16,5,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+16,6,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+16,7,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+16,8,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+17,1,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+17,2,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+17,3,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+17,4,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+17,5,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+17,6,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+17,7,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+17,8,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+18,1,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+18,2,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+18,3,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+18,4,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+18,5,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+18,6,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+18,7,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+18,8,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+19,1,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+19,2,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+19,3,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+19,4,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+19,5,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+19,6,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+19,7,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+19,8,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+20,1,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+20,2,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+20,3,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+20,4,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+20,5,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+20,6,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+20,7,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+20,8,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+21,1,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+21,2,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+21,3,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+21,4,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+21,5,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+21,6,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+21,7,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+21,8,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+22,1,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+22,2,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+22,3,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+22,4,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+22,5,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+22,6,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+22,7,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+22,8,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+23,1,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+23,2,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+23,3,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+23,4,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+23,5,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+23,6,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+23,7,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+23,8,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+24,1,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+24,2,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+24,3,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+24,4,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+24,5,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+24,6,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+24,7,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+24,8,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+25,1,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+25,2,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+25,3,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+25,4,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+25,5,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+25,6,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+25,7,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+25,8,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+26,1,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+26,2,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+26,3,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+26,4,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+26,5,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+26,6,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+26,7,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+26,8,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+27,1,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+27,2,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+27,3,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+27,4,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+27,5,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+27,6,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+27,7,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+27,8,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+28,1,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+28,2,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+28,3,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+28,4,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+28,5,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+28,6,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+28,7,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+28,8,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+29,1,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+29,2,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+29,3,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+29,4,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+29,5,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+29,6,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+29,7,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+29,8,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+30,1,G03,Identidade observada,Falsa aceitação,1,0,1,0,2,0,1,Observação dos sinais; P4Runtime Write
+30,2,G01,Identidade observada,Autorização,1,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write
+30,3,G01,802.1X/RADIUS,Autorização,1,0,0,2,7,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Accept; dynamic VLAN apply; Accounting-Start
+30,4,G02,802.1X/RADIUS,Recusa da sessão nova,0,1,0,2,5,0,1,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+30,5,G04,802.1X/RADIUS,Revogação,0,0,0,2,3,1,2,RADIUS principal revoke; RADIUS Disconnect; Accounting-Stop
+30,6,G04,Identidade observada,Revogação,0,0,0,0,1,1,1,P4Runtime Write (remoção)
+30,7,G03,802.1X/RADIUS,Recusa sem credencial válida,0,0,0,2,5,0,2,EAPOL-Start; EAP-Request/Identity; EAP-Response/Identity; RADIUS Access-Request; RADIUS Access-Reject
+30,8,G02,Identidade observada,Bloqueio da identidade,0,0,0,0,2,0,1,Observação dos sinais; P4Runtime Write

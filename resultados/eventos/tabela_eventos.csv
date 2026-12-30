@@ -1,0 +1,6 @@
+caso,nome,decisao,portas_autorizadas,historico,falsas_aceitacoes,blocos
+E13,Reentrada em outra porta,autoriza,4,port_change,0,30
+E14,Caminho rápido com lease ativa,autoriza,1,,0,30
+E15,Duplicidade simultânea,drop,,identity_collision,0,30
+E16,Identidade desconhecida,quarantine,,,0,30
+E17,Clone sequencial,autoriza,4,port_change,30,30

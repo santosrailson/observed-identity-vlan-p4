@@ -1,0 +1,1949 @@
+{
+ "teste": "ciclo de vida",
+ "repeticoes": 30,
+ "semente": 20261230,
+ "codigo_sha256": "7c00f2f0da2f359f5cadab9cb2ef5d0ae7c43b8d9c0a07c0b9642afbc5489ae2",
+ "intervalo_entre_sondas_ms": 1.0,
+ "casos": {
+  "C00": {
+   "nome": "controle sem evento de enlace",
+   "n": 30,
+   "conforme_previsto": 30,
+   "sondas_aceitas_na_porta_antiga": 7348,
+   "sondas_enviadas_pela_porta_antiga": 7348
+  },
+  "C01": {
+   "nome": "mudança de porta",
+   "n": 30,
+   "conforme_previsto": 30,
+   "retirada_ms": {
+    "n": 30,
+    "min": 1.857,
+    "p50": 2.115,
+    "p95": 2.927,
+    "max": 3.02
+   },
+   "readmissao_ms": {
+    "n": 30,
+    "min": 5.817,
+    "p50": 6.713,
+    "p95": 7.396,
+    "max": 7.686
+   },
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 9203,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0
+  },
+  "C02": {
+   "nome": "expiração",
+   "n": 30,
+   "conforme_previsto": 30,
+   "retirada_ms": {
+    "n": 30,
+    "min": 1.418,
+    "p50": 2.431,
+    "p95": 3.002,
+    "max": 3.475
+   },
+   "recusa_ms": {
+    "n": 30,
+    "min": 1.217,
+    "p50": 2.199,
+    "p95": 2.801,
+    "max": 3.068
+   }
+  },
+  "C03": {
+   "nome": "revogação",
+   "n": 30,
+   "conforme_previsto": 30,
+   "retirada_ms": {
+    "n": 30,
+    "min": 1.936,
+    "p50": 2.22,
+    "p95": 2.486,
+    "max": 2.884
+   },
+   "recusa_ms": {
+    "n": 30,
+    "min": 1.827,
+    "p50": 1.981,
+    "p95": 2.104,
+    "max": 3.013
+   }
+  },
+  "C04": {
+   "nome": "clone simultâneo",
+   "n": 30,
+   "conforme_previsto": 30,
+   "retirada_ms": {
+    "n": 30,
+    "min": 2.218,
+    "p50": 2.771,
+    "p95": 3.033,
+    "max": 9.372
+   },
+   "recusa_ms": {
+    "n": 30,
+    "min": 0.0,
+    "p50": 2.448,
+    "p95": 2.659,
+    "max": 2.684
+   },
+   "sondas_aceitas_do_clone": 0
+  },
+  "C05": {
+   "nome": "clone sequencial e retorno do legítimo",
+   "n": 30,
+   "conforme_previsto": 30,
+   "admissao_do_clone_ms": {
+    "n": 30,
+    "min": 4.755,
+    "p50": 5.493,
+    "p95": 6.735,
+    "max": 7.325
+   },
+   "recusa_do_clone_apos_retorno_ms": {
+    "n": 30,
+    "min": 1.637,
+    "p50": 2.148,
+    "p95": 2.716,
+    "max": 4.064
+   },
+   "sondas_aceitas_do_legitimo_no_retorno": 0
+  }
+ },
+ "aprovado": true,
+ "registros": [
+  {
+   "bloco": 1,
+   "caso": "C03",
+   "retirada_ms": 2.237118,
+   "recusa_ms": 2.01603,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 1,
+   "caso": "C04",
+   "retirada_ms": 2.793916,
+   "recusa_ms": 2.506125,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 1,
+   "caso": "C01",
+   "retirada_ms": 2.117811,
+   "readmissao_ms": 5.816587,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 306,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 1,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 1,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 6.282321,
+   "recusa_do_clone_apos_retorno_ms": 1.813131,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 1,
+   "caso": "C02",
+   "retirada_ms": 2.736166,
+   "recusa_ms": 2.522682,
+   "passou": true
+  },
+  {
+   "bloco": 2,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 2,
+   "caso": "C01",
+   "retirada_ms": 1.998143,
+   "readmissao_ms": 7.149786,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 306,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 2,
+   "caso": "C02",
+   "retirada_ms": 2.926966,
+   "recusa_ms": 2.84312,
+   "passou": true
+  },
+  {
+   "bloco": 2,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 6.836362,
+   "recusa_do_clone_apos_retorno_ms": 1.781439,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 2,
+   "caso": "C03",
+   "retirada_ms": 2.498849,
+   "recusa_ms": 2.048237,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 2,
+   "caso": "C04",
+   "retirada_ms": 2.768554,
+   "recusa_ms": 0.40701,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 3,
+   "caso": "C02",
+   "retirada_ms": 2.820928,
+   "recusa_ms": 2.423746,
+   "passou": true
+  },
+  {
+   "bloco": 3,
+   "caso": "C01",
+   "retirada_ms": 2.321555,
+   "readmissao_ms": 5.990355,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 306,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 3,
+   "caso": "C04",
+   "retirada_ms": 2.781582,
+   "recusa_ms": 2.010462,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 3,
+   "caso": "C03",
+   "retirada_ms": 2.216868,
+   "recusa_ms": 2.028644,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 3,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.058352,
+   "recusa_do_clone_apos_retorno_ms": 1.736615,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 3,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 244,
+   "sondas_enviadas_pela_porta_antiga": 244,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 4,
+   "caso": "C01",
+   "retirada_ms": 2.002239,
+   "readmissao_ms": 6.344531,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 4,
+   "caso": "C02",
+   "retirada_ms": 2.4901,
+   "recusa_ms": 2.351791,
+   "passou": true
+  },
+  {
+   "bloco": 4,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.55309,
+   "recusa_do_clone_apos_retorno_ms": 2.136593,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 4,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 244,
+   "sondas_enviadas_pela_porta_antiga": 244,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 4,
+   "caso": "C04",
+   "retirada_ms": 2.57307,
+   "recusa_ms": 2.561802,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 4,
+   "caso": "C03",
+   "retirada_ms": 2.110843,
+   "recusa_ms": 1.965214,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 5,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 5,
+   "caso": "C03",
+   "retirada_ms": 2.112161,
+   "recusa_ms": 2.078047,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 5,
+   "caso": "C01",
+   "retirada_ms": 2.937893,
+   "readmissao_ms": 6.370729,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 5,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.415894,
+   "recusa_do_clone_apos_retorno_ms": 2.297421,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 5,
+   "caso": "C02",
+   "retirada_ms": 2.357851,
+   "recusa_ms": 1.603048,
+   "passou": true
+  },
+  {
+   "bloco": 5,
+   "caso": "C04",
+   "retirada_ms": 2.773284,
+   "recusa_ms": 2.414031,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 6,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.663168,
+   "recusa_do_clone_apos_retorno_ms": 1.91396,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 6,
+   "caso": "C02",
+   "retirada_ms": 2.594819,
+   "recusa_ms": 2.265059,
+   "passou": true
+  },
+  {
+   "bloco": 6,
+   "caso": "C04",
+   "retirada_ms": 3.12768,
+   "recusa_ms": 2.424213,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 6,
+   "caso": "C03",
+   "retirada_ms": 2.326182,
+   "recusa_ms": 1.937365,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 6,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 6,
+   "caso": "C01",
+   "retirada_ms": 2.11566,
+   "readmissao_ms": 6.815405,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 7,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 7,
+   "caso": "C01",
+   "retirada_ms": 2.114263,
+   "readmissao_ms": 6.874526,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 7,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.274562,
+   "recusa_do_clone_apos_retorno_ms": 2.403851,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 7,
+   "caso": "C02",
+   "retirada_ms": 2.292553,
+   "recusa_ms": 2.50159,
+   "passou": true
+  },
+  {
+   "bloco": 7,
+   "caso": "C03",
+   "retirada_ms": 2.173431,
+   "recusa_ms": 1.971474,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 7,
+   "caso": "C04",
+   "retirada_ms": 2.75108,
+   "recusa_ms": 2.676358,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 8,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 246,
+   "sondas_enviadas_pela_porta_antiga": 246,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 8,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 4.908964,
+   "recusa_do_clone_apos_retorno_ms": 2.090558,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 8,
+   "caso": "C01",
+   "retirada_ms": 2.802959,
+   "readmissao_ms": 6.817811,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 306,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 8,
+   "caso": "C04",
+   "retirada_ms": 2.916414,
+   "recusa_ms": 2.683534,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 8,
+   "caso": "C03",
+   "retirada_ms": 2.223571,
+   "recusa_ms": 2.049867,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 8,
+   "caso": "C02",
+   "retirada_ms": 2.31262,
+   "recusa_ms": 1.2621,
+   "passou": true
+  },
+  {
+   "bloco": 9,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 9,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 4.842069,
+   "recusa_do_clone_apos_retorno_ms": 2.108675,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 9,
+   "caso": "C04",
+   "retirada_ms": 2.557669,
+   "recusa_ms": 2.171449,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 9,
+   "caso": "C03",
+   "retirada_ms": 2.884291,
+   "recusa_ms": 3.013313,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 9,
+   "caso": "C02",
+   "retirada_ms": 2.867585,
+   "recusa_ms": 1.855817,
+   "passou": true
+  },
+  {
+   "bloco": 9,
+   "caso": "C01",
+   "retirada_ms": 1.856709,
+   "readmissao_ms": 6.713231,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 10,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.195034,
+   "recusa_do_clone_apos_retorno_ms": 2.170575,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 10,
+   "caso": "C01",
+   "retirada_ms": 2.099696,
+   "readmissao_ms": 6.38532,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 10,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 10,
+   "caso": "C04",
+   "retirada_ms": 2.797456,
+   "recusa_ms": 2.413932,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 10,
+   "caso": "C02",
+   "retirada_ms": 2.659476,
+   "recusa_ms": 1.768107,
+   "passou": true
+  },
+  {
+   "bloco": 10,
+   "caso": "C03",
+   "retirada_ms": 1.935629,
+   "recusa_ms": 1.999066,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 11,
+   "caso": "C03",
+   "retirada_ms": 2.118317,
+   "recusa_ms": 1.969607,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 11,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.589792,
+   "recusa_do_clone_apos_retorno_ms": 2.30672,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 11,
+   "caso": "C02",
+   "retirada_ms": 2.697576,
+   "recusa_ms": 2.348163,
+   "passou": true
+  },
+  {
+   "bloco": 11,
+   "caso": "C01",
+   "retirada_ms": 2.153378,
+   "readmissao_ms": 6.560829,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 11,
+   "caso": "C04",
+   "retirada_ms": 2.713066,
+   "recusa_ms": 2.568245,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 11,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 12,
+   "caso": "C02",
+   "retirada_ms": 3.064229,
+   "recusa_ms": 2.748752,
+   "passou": true
+  },
+  {
+   "bloco": 12,
+   "caso": "C04",
+   "retirada_ms": 2.815557,
+   "recusa_ms": 2.466556,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 12,
+   "caso": "C01",
+   "retirada_ms": 1.940498,
+   "readmissao_ms": 6.996346,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 12,
+   "caso": "C03",
+   "retirada_ms": 2.371783,
+   "recusa_ms": 2.042425,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 12,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 12,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.557019,
+   "recusa_do_clone_apos_retorno_ms": 2.3409,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 13,
+   "caso": "C04",
+   "retirada_ms": 2.867497,
+   "recusa_ms": 2.630751,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 13,
+   "caso": "C02",
+   "retirada_ms": 2.124878,
+   "recusa_ms": 1.869569,
+   "passou": true
+  },
+  {
+   "bloco": 13,
+   "caso": "C03",
+   "retirada_ms": 2.242338,
+   "recusa_ms": 2.047619,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 13,
+   "caso": "C01",
+   "retirada_ms": 1.902677,
+   "readmissao_ms": 6.804912,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 13,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 13,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.161997,
+   "recusa_do_clone_apos_retorno_ms": 2.159088,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 14,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 14,
+   "caso": "C04",
+   "retirada_ms": 2.851564,
+   "recusa_ms": 2.512761,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 14,
+   "caso": "C03",
+   "retirada_ms": 2.300456,
+   "recusa_ms": 1.90799,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 14,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.514643,
+   "recusa_do_clone_apos_retorno_ms": 2.100671,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 14,
+   "caso": "C01",
+   "retirada_ms": 1.974577,
+   "readmissao_ms": 7.405587,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 14,
+   "caso": "C02",
+   "retirada_ms": 2.885617,
+   "recusa_ms": 3.067543,
+   "passou": true
+  },
+  {
+   "bloco": 15,
+   "caso": "C04",
+   "retirada_ms": 2.882482,
+   "recusa_ms": 2.48627,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 15,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 15,
+   "caso": "C01",
+   "retirada_ms": 2.085298,
+   "readmissao_ms": 6.235901,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 15,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.472286,
+   "recusa_do_clone_apos_retorno_ms": 2.576627,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 15,
+   "caso": "C02",
+   "retirada_ms": 2.479195,
+   "recusa_ms": 1.682875,
+   "passou": true
+  },
+  {
+   "bloco": 15,
+   "caso": "C03",
+   "retirada_ms": 2.154053,
+   "recusa_ms": 1.971797,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 16,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 6.429461,
+   "recusa_do_clone_apos_retorno_ms": 1.77779,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 16,
+   "caso": "C02",
+   "retirada_ms": 2.520781,
+   "recusa_ms": 2.499817,
+   "passou": true
+  },
+  {
+   "bloco": 16,
+   "caso": "C01",
+   "retirada_ms": 2.355394,
+   "readmissao_ms": 6.71294,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 16,
+   "caso": "C03",
+   "retirada_ms": 2.239401,
+   "recusa_ms": 1.964737,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 16,
+   "caso": "C04",
+   "retirada_ms": 9.371762,
+   "recusa_ms": 0.0,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 16,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 17,
+   "caso": "C03",
+   "retirada_ms": 2.103977,
+   "recusa_ms": 1.971317,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 17,
+   "caso": "C04",
+   "retirada_ms": 2.755498,
+   "recusa_ms": 2.42501,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 17,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 17,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.345543,
+   "recusa_do_clone_apos_retorno_ms": 2.356807,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 17,
+   "caso": "C01",
+   "retirada_ms": 2.912992,
+   "readmissao_ms": 7.685717,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 17,
+   "caso": "C02",
+   "retirada_ms": 1.742955,
+   "recusa_ms": 1.34938,
+   "passou": true
+  },
+  {
+   "bloco": 18,
+   "caso": "C01",
+   "retirada_ms": 2.013035,
+   "readmissao_ms": 7.20799,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 308,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 18,
+   "caso": "C03",
+   "retirada_ms": 2.027543,
+   "recusa_ms": 1.981358,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 18,
+   "caso": "C04",
+   "retirada_ms": 2.631958,
+   "recusa_ms": 2.389984,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 18,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 18,
+   "caso": "C02",
+   "retirada_ms": 1.724582,
+   "recusa_ms": 1.478016,
+   "passou": true
+  },
+  {
+   "bloco": 18,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 7.324606,
+   "recusa_do_clone_apos_retorno_ms": 2.544891,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 19,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 19,
+   "caso": "C01",
+   "retirada_ms": 2.108897,
+   "readmissao_ms": 6.287657,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 306,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 19,
+   "caso": "C03",
+   "retirada_ms": 2.205147,
+   "recusa_ms": 1.956016,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 19,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 6.610627,
+   "recusa_do_clone_apos_retorno_ms": 1.63691,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 19,
+   "caso": "C02",
+   "retirada_ms": 2.383434,
+   "recusa_ms": 2.261625,
+   "passou": true
+  },
+  {
+   "bloco": 19,
+   "caso": "C04",
+   "retirada_ms": 2.773483,
+   "recusa_ms": 2.50106,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 20,
+   "caso": "C03",
+   "retirada_ms": 2.295657,
+   "recusa_ms": 1.945853,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 20,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.447133,
+   "recusa_do_clone_apos_retorno_ms": 2.830156,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 20,
+   "caso": "C01",
+   "retirada_ms": 2.190365,
+   "readmissao_ms": 7.383787,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 20,
+   "caso": "C04",
+   "retirada_ms": 2.723469,
+   "recusa_ms": 2.486432,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 20,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 244,
+   "sondas_enviadas_pela_porta_antiga": 244,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 20,
+   "caso": "C02",
+   "retirada_ms": 1.418025,
+   "recusa_ms": 1.216725,
+   "passou": true
+  },
+  {
+   "bloco": 21,
+   "caso": "C01",
+   "retirada_ms": 2.1581,
+   "readmissao_ms": 6.67584,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 306,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 21,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 21,
+   "caso": "C03",
+   "retirada_ms": 2.135525,
+   "recusa_ms": 1.99533,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 21,
+   "caso": "C02",
+   "retirada_ms": 2.333657,
+   "recusa_ms": 2.13692,
+   "passou": true
+  },
+  {
+   "bloco": 21,
+   "caso": "C04",
+   "retirada_ms": 2.607291,
+   "recusa_ms": 2.443392,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 21,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.888577,
+   "recusa_do_clone_apos_retorno_ms": 2.452208,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 22,
+   "caso": "C03",
+   "retirada_ms": 2.20842,
+   "recusa_ms": 1.82683,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 22,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 22,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.128419,
+   "recusa_do_clone_apos_retorno_ms": 2.257696,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 22,
+   "caso": "C04",
+   "retirada_ms": 2.712172,
+   "recusa_ms": 2.482737,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 22,
+   "caso": "C02",
+   "retirada_ms": 2.381567,
+   "recusa_ms": 2.355902,
+   "passou": true
+  },
+  {
+   "bloco": 22,
+   "caso": "C01",
+   "retirada_ms": 2.420424,
+   "readmissao_ms": 6.405915,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 23,
+   "caso": "C01",
+   "retirada_ms": 2.016484,
+   "readmissao_ms": 6.740464,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 306,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 23,
+   "caso": "C04",
+   "retirada_ms": 2.439783,
+   "recusa_ms": 2.453331,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 23,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 23,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.199986,
+   "recusa_do_clone_apos_retorno_ms": 4.064139,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 23,
+   "caso": "C02",
+   "retirada_ms": 2.327988,
+   "recusa_ms": 1.437059,
+   "passou": true
+  },
+  {
+   "bloco": 23,
+   "caso": "C03",
+   "retirada_ms": 2.28378,
+   "recusa_ms": 2.02708,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 24,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 4.755021,
+   "recusa_do_clone_apos_retorno_ms": 2.164532,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 24,
+   "caso": "C01",
+   "retirada_ms": 2.809035,
+   "readmissao_ms": 6.003243,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 24,
+   "caso": "C04",
+   "retirada_ms": 2.218381,
+   "recusa_ms": 2.37538,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 24,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 24,
+   "caso": "C03",
+   "retirada_ms": 2.25257,
+   "recusa_ms": 1.981338,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 24,
+   "caso": "C02",
+   "retirada_ms": 1.946937,
+   "recusa_ms": 1.465663,
+   "passou": true
+  },
+  {
+   "bloco": 25,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 25,
+   "caso": "C01",
+   "retirada_ms": 2.322315,
+   "readmissao_ms": 6.89992,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 25,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.991018,
+   "recusa_do_clone_apos_retorno_ms": 2.200328,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 25,
+   "caso": "C03",
+   "retirada_ms": 2.448641,
+   "recusa_ms": 1.85871,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 25,
+   "caso": "C04",
+   "retirada_ms": 2.748696,
+   "recusa_ms": 2.367895,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 25,
+   "caso": "C02",
+   "retirada_ms": 2.28506,
+   "recusa_ms": 1.595489,
+   "passou": true
+  },
+  {
+   "bloco": 26,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.721588,
+   "recusa_do_clone_apos_retorno_ms": 2.074059,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 26,
+   "caso": "C04",
+   "retirada_ms": 2.847237,
+   "recusa_ms": 2.477832,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 26,
+   "caso": "C01",
+   "retirada_ms": 2.108039,
+   "readmissao_ms": 7.319241,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 26,
+   "caso": "C02",
+   "retirada_ms": 3.474549,
+   "recusa_ms": 2.691171,
+   "passou": true
+  },
+  {
+   "bloco": 26,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 26,
+   "caso": "C03",
+   "retirada_ms": 2.183702,
+   "recusa_ms": 1.887188,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 27,
+   "caso": "C03",
+   "retirada_ms": 2.19817,
+   "recusa_ms": 2.121078,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 27,
+   "caso": "C04",
+   "retirada_ms": 2.91112,
+   "recusa_ms": 2.63717,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 27,
+   "caso": "C02",
+   "retirada_ms": 2.050978,
+   "recusa_ms": 1.725958,
+   "passou": true
+  },
+  {
+   "bloco": 27,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 6.527372,
+   "recusa_do_clone_apos_retorno_ms": 2.028348,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 27,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 246,
+   "sondas_enviadas_pela_porta_antiga": 246,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 27,
+   "caso": "C01",
+   "retirada_ms": 3.020191,
+   "readmissao_ms": 6.601503,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 28,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 244,
+   "sondas_enviadas_pela_porta_antiga": 244,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 28,
+   "caso": "C01",
+   "retirada_ms": 2.088407,
+   "readmissao_ms": 6.55902,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 28,
+   "caso": "C02",
+   "retirada_ms": 2.174222,
+   "recusa_ms": 1.370301,
+   "passou": true
+  },
+  {
+   "bloco": 28,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.515013,
+   "recusa_do_clone_apos_retorno_ms": 1.825236,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 28,
+   "caso": "C03",
+   "retirada_ms": 2.146777,
+   "recusa_ms": 2.059464,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 28,
+   "caso": "C04",
+   "retirada_ms": 2.592054,
+   "recusa_ms": 2.24064,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 29,
+   "caso": "C01",
+   "retirada_ms": 2.555297,
+   "readmissao_ms": 6.338639,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 306,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 29,
+   "caso": "C04",
+   "retirada_ms": 2.68103,
+   "recusa_ms": 2.43828,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 29,
+   "caso": "C03",
+   "retirada_ms": 2.469503,
+   "recusa_ms": 2.083214,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 29,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 29,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.182455,
+   "recusa_do_clone_apos_retorno_ms": 1.858514,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 29,
+   "caso": "C02",
+   "retirada_ms": 2.61225,
+   "recusa_ms": 2.26821,
+   "passou": true
+  },
+  {
+   "bloco": 30,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.088533,
+   "recusa_do_clone_apos_retorno_ms": 2.085162,
+   "legitimo_aceito_no_retorno": false,
+   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "historico_do_retorno": [
+    "identity_collision"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 30,
+   "caso": "C04",
+   "retirada_ms": 2.816724,
+   "recusa_ms": 2.381309,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 30,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 30,
+   "caso": "C03",
+   "retirada_ms": 2.394436,
+   "recusa_ms": 1.947674,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 30,
+   "caso": "C02",
+   "retirada_ms": 2.689412,
+   "recusa_ms": 2.585005,
+   "passou": true
+  },
+  {
+   "bloco": 30,
+   "caso": "C01",
+   "retirada_ms": 1.99696,
+   "readmissao_ms": 7.128362,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  }
+ ]
+}

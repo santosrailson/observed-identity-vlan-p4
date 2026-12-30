@@ -1,0 +1,1020 @@
+"""Motor de identidade observada, executado somente na controladora.
+
+O dispositivo não envia credencial. A controladora
+correlaciona sinais observáveis e associa a decisão a um ``fingerprint_tag``
+opaco, estável e criado no inventário. O tag é um HMAC de um identificador de
+registro que fica somente no servidor; ele não é um HMAC calculado a partir dos
+sinais observáveis. Portanto, o tag não muda quando um dispositivo muda de
+porta e não revela o identificador de cadastro.
+
+O plano de dados recebe somente uma lease efêmera por
+``(ingress_port, source_mac)``. O histórico persistido também é restrito: ele
+contém apenas mudanças de porta, colisões simultâneas de identidade/MAC e suas
+resoluções. Não há log de tráfego normal nem inventário completo exposto pelo
+relatório.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import socket
+import time
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable, Mapping
+
+from .inventario import SQLiteIdentityStore
+from .laboratorio import LabDevice
+
+
+QUARANTINE_VLAN = 999
+FINGERPRINT_TAG_VERSION = "v1"
+# Chave determinística e exclusivamente didática. Uma implantação deve receber
+# a chave de um gerenciador de segredos durante o enrollment, nunca reutilizar
+# esta constante de laboratório.
+LAB_FINGERPRINT_TAG_KEY = b"observed-identity-vlan-p4/lab-fingerprint-tag/v1"
+
+
+def _normalized_text(value: str) -> str:
+    return " ".join(str(value).strip().casefold().split())
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def normalize_mac(value: str) -> str:
+    """Normaliza um MAC sem aceitar valores ambíguos no inventário."""
+
+    compact = str(value).replace(":", "").replace("-", "").lower()
+    if len(compact) != 12 or any(char not in "0123456789abcdef" for char in compact):
+        raise ValueError(f"MAC inválido: {value}")
+    return ":".join(compact[index : index + 2] for index in range(0, 12, 2))
+
+
+def fingerprint_tag_for_record(
+    record_id: str,
+    *,
+    server_key: bytes = LAB_FINGERPRINT_TAG_KEY,
+    version: str = FINGERPRINT_TAG_VERSION,
+) -> str:
+    """Cria o pseudônimo estável de um registro privado de inventário.
+
+    ``record_id`` nunca é enviado ao endpoint, ao P4 ou ao histórico de
+    eventos. Em produção ele deve ser um UUID/CSPRNG do cadastro e ``server_key``
+    deve vir de um cofre de segredos. O HMAC garante um tag opaco e com colisão
+    computacionalmente desprezível para registros distintos; não transforma os
+    sinais observáveis em prova criptográfica de posse.
+    """
+
+    normalized_record = str(record_id).strip()
+    if not normalized_record:
+        raise ValueError("record_id não pode ser vazio")
+    if not isinstance(server_key, bytes) or not server_key:
+        raise ValueError("server_key deve ser bytes não vazio")
+    normalized_version = str(version).strip()
+    if not normalized_version:
+        raise ValueError("versão do fingerprint_tag não pode ser vazia")
+    material = f"observed-identity/fingerprint-tag/{normalized_version}\x00{normalized_record}".encode("utf-8")
+    digest = hmac.new(server_key, material, hashlib.sha256).hexdigest()
+    return f"ft:{normalized_version}:{digest}"
+
+
+def lab_record_uuid(device_label: str) -> str:
+    """UUID privado determinístico usado somente pelo inventário didático."""
+
+    return uuid.uuid5(uuid.NAMESPACE_URL, f"observed-identity-vlan-p4/lab/{device_label}").hex
+
+
+def lab_fingerprint_tag(
+    device_label: str,
+    *,
+    server_key: bytes = LAB_FINGERPRINT_TAG_KEY,
+) -> str:
+    """Resolve o tag didático por UUID de registro, sem expor o rótulo.
+
+    O UUIDv5 serve apenas para tornar o inventário de laboratório reproduzível.
+    No enrollment operacional, o ``record_id`` deve ser um UUIDv4/CSPRNG já
+    existente no banco privado da controladora.
+    """
+
+    return fingerprint_tag_for_record(lab_record_uuid(device_label), server_key=server_key)
+
+
+@dataclass(frozen=True)
+class FingerprintProfile:
+    """Perfil mantido no inventário da controladora, nunca no endpoint."""
+
+    fingerprint_tag: str
+    device_class: str
+    vlan: int
+    source_mac: str
+    dhcp_fingerprint: str
+    manufacturer: str
+    traffic_profile: str
+    # O UUID é metadado privado da controladora. Não deve sair do repositório
+    # SQLite, nem ser enviado ao P4, endpoint ou histórico de eventos.
+    record_uuid: str | None = field(default=None, repr=False, compare=False)
+
+    def normalized(self) -> "FingerprintProfile":
+        tag = str(self.fingerprint_tag).strip()
+        if not tag.startswith("ft:"):
+            raise ValueError("fingerprint_tag do inventário deve começar com ft:")
+        record_uuid = str(self.record_uuid).strip() if self.record_uuid is not None else None
+        if record_uuid:
+            try:
+                uuid.UUID(record_uuid)
+            except (AttributeError, ValueError) as exc:
+                raise ValueError("record_uuid privado deve ser um UUID válido") from exc
+        return FingerprintProfile(
+            fingerprint_tag=tag,
+            device_class=_normalized_text(self.device_class),
+            vlan=int(self.vlan),
+            source_mac=normalize_mac(self.source_mac),
+            dhcp_fingerprint=_normalized_text(self.dhcp_fingerprint),
+            manufacturer=_normalized_text(self.manufacturer),
+            traffic_profile=_normalized_text(self.traffic_profile),
+            record_uuid=record_uuid,
+        )
+
+
+@dataclass(frozen=True)
+class FingerprintObservation:
+    """Sinais coletados na rede, sem agente ou campo de identidade do host."""
+
+    source_mac: str
+    dhcp_fingerprint: str
+    manufacturer: str
+    traffic_profile: str
+
+    def normalized(self) -> "FingerprintObservation":
+        return FingerprintObservation(
+            source_mac=normalize_mac(self.source_mac),
+            dhcp_fingerprint=_normalized_text(self.dhcp_fingerprint),
+            manufacturer=_normalized_text(self.manufacturer),
+            traffic_profile=_normalized_text(self.traffic_profile),
+        )
+
+    def digest(self) -> str:
+        canonical = json.dumps(
+            {
+                "dhcp_fingerprint": self.dhcp_fingerprint,
+                "manufacturer": self.manufacturer,
+                "source_mac": self.source_mac,
+                "traffic_profile": self.traffic_profile,
+            },
+            ensure_ascii=True,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return "sha256:" + hashlib.sha256(canonical).hexdigest()
+
+
+@dataclass(frozen=True)
+class FingerprintMatch:
+    fingerprint_tag: str | None
+    confidence: float
+    signal_matches: Mapping[str, bool]
+    failure_reason: str | None
+
+
+def profiles_from_devices(
+    devices: Iterable[LabDevice],
+    *,
+    server_tag_key: bytes = LAB_FINGERPRINT_TAG_KEY,
+) -> dict[str, FingerprintProfile]:
+    """Monta perfis de laboratório sem usar ``Kd`` ou ID no endpoint.
+
+    A função representa o enrollment central: para cada registro de inventário
+    cria um ``fingerprint_tag`` HMAC estável. DHCP, fabricante e telemetria
+    devem ser coletados de fontes observadas em produção, e não declarados pelo
+    endpoint como se fossem uma prova de posse.
+    """
+
+    class_signals = {
+        "pc": ("1,3,6,15,31,33,43,44,46,47,119,121,249,252", "corp-notebook", "interactive-office"),
+        "iot": ("1,3,6,15,28,42,51,58,59", "lab-iot", "periodic-iot"),
+    }
+    profiles: dict[str, FingerprintProfile] = {}
+    for device in devices:
+        signals = class_signals.get(device.device_class)
+        if signals is None:
+            # O atacante propositalmente não é inscrito no inventário
+            # de laboratório. Isso torna o caminho de quarentena demonstrável.
+            continue
+        dhcp_fingerprint, manufacturer, traffic_profile = signals
+        tag = lab_fingerprint_tag(device.device_id, server_key=server_tag_key)
+        profile = FingerprintProfile(
+            fingerprint_tag=tag,
+            device_class=device.device_class,
+            vlan=device.vlan,
+            source_mac=device.mac,
+            dhcp_fingerprint=dhcp_fingerprint,
+            manufacturer=manufacturer,
+            traffic_profile=traffic_profile,
+            record_uuid=lab_record_uuid(device.device_id),
+        ).normalized()
+        if profile.fingerprint_tag in profiles:
+            raise ValueError("fingerprint_tag duplicado no inventário")
+        profiles[profile.fingerprint_tag] = profile
+    return profiles
+
+
+def observation_for(
+    profile: FingerprintProfile,
+    *,
+    source_mac: str | None = None,
+    dhcp_fingerprint: str | None = None,
+    manufacturer: str | None = None,
+    traffic_profile: str | None = None,
+) -> FingerprintObservation:
+    """Monta uma observação de teste; o ativo não fornece identidade alguma."""
+
+    return FingerprintObservation(
+        source_mac=source_mac or profile.source_mac,
+        dhcp_fingerprint=dhcp_fingerprint or profile.dhcp_fingerprint,
+        manufacturer=manufacturer or profile.manufacturer,
+        traffic_profile=traffic_profile or profile.traffic_profile,
+    ).normalized()
+
+
+class ObservedIdentityEngine:
+    """Classificação central, contenção de duplicidade e histórico mínimo.
+
+    Se o mesmo ``fingerprint_tag`` estiver ativo em duas portas, todas as
+    leases desse tag são removidas. Também há contenção independente para o
+    mesmo MAC simultâneo em duas portas, inclusive quando os sinais restantes
+    não resolvem para o mesmo perfil. Ambos os casos ficam bloqueados até
+    revisão explícita do operador.
+
+    O histórico contém somente ``port_change``, ``identity_collision`` e a
+    resolução explícita de uma colisão. Uma mudança observada sem credencial do
+    endpoint continua sendo uma inferência: ela pode ser mobilidade legítima
+    ou clone sequencial e é marcada como tal.
+    """
+
+    WEIGHTS = {
+        "mac": 0.45,
+        "dhcp": 0.20,
+        "manufacturer": 0.15,
+        "traffic": 0.20,
+    }
+
+    def __init__(
+        self,
+        profiles: Mapping[str, FingerprintProfile] | None = None,
+        *,
+        confidence_threshold: float = 0.80,
+        required_secondary_signals: int = 2,
+        lease_ttl_ns: int = 300_000_000_000,
+        movement_correlation_window_ns: int = 86_400_000_000_000,
+        quarantine_vlan: int = QUARANTINE_VLAN,
+        audit_log_path: Path | None = None,
+        identity_store: SQLiteIdentityStore | None = None,
+    ) -> None:
+        if not 0 < confidence_threshold <= 1:
+            raise ValueError("confidence_threshold deve estar entre 0 e 1")
+        if required_secondary_signals < 0:
+            raise ValueError("required_secondary_signals não pode ser negativo")
+        if lease_ttl_ns <= 0:
+            raise ValueError("lease_ttl_ns deve ser positivo")
+        if movement_correlation_window_ns <= 0:
+            raise ValueError("movement_correlation_window_ns deve ser positivo")
+
+        # A base é a fonte de verdade para um controlador persistente. Perfis
+        # fornecidos junto ao store são somente bootstrap explícito do
+        # laboratório; status suspenso/revogado no banco nunca é reativado por
+        # esse caminho.
+        if profiles is None and identity_store is None:
+            raise ValueError("informe perfis em memória ou um identity_store SQLite")
+        if identity_store is not None and profiles is not None:
+            identity_store.bootstrap_profiles(profiles.values())
+        source_profiles = identity_store.load_profiles() if identity_store is not None else (profiles or {})
+
+        normalized_profiles: dict[str, FingerprintProfile] = {}
+        for key, profile in source_profiles.items():
+            normalized = profile.normalized()
+            if key != normalized.fingerprint_tag:
+                raise ValueError("a chave do inventário deve ser o fingerprint_tag do perfil")
+            if key in normalized_profiles:
+                raise ValueError("fingerprint_tag duplicado no inventário")
+            normalized_profiles[key] = normalized
+        self.profiles = normalized_profiles
+        self.confidence_threshold = confidence_threshold
+        self.required_secondary_signals = required_secondary_signals
+        self.lease_ttl_ns = lease_ttl_ns
+        self.movement_correlation_window_ns = movement_correlation_window_ns
+        self.quarantine_vlan = quarantine_vlan
+        self.audit_log_path = Path(audit_log_path) if audit_log_path is not None else None
+        self.identity_store = identity_store
+
+        # Leases P4 são deliberadamente efêmeras. Após reinício da
+        # controladora, o adaptador deve reconciliar/remover a tabela P4 e a
+        # primeira observação é classificada de novo (sem nova aprovação
+        # humana). Restaurar uma lease antiga seria menos seguro porque o
+        # estado do switch pode não coincidir com o banco.
+        self.leases: dict[tuple[int, str], dict[str, object]] = {}
+        self.conflicts = identity_store.load_active_conflicts() if identity_store is not None else {}
+        self._conflicts_by_tag: dict[str, str] = {}
+        self._conflicts_by_mac: dict[str, str] = {}
+        self._pending_departures: dict[str, list[dict[str, object]]] = {}
+        self.history = identity_store.load_history() if identity_store is not None else []
+        counters = identity_store.counters() if identity_store is not None else None
+        self._conflict_counter = counters.conflict if counters is not None else 0
+        self._history_counter = counters.history if counters is not None else 0
+        self.last_link_down_operations: list[dict[str, object]] = []
+        self._rebuild_conflict_indexes()
+
+    def _rebuild_conflict_indexes(self) -> None:
+        """Reconstrói locks de tag/MAC ao reabrir o banco da controladora."""
+
+        self._conflicts_by_tag = {}
+        self._conflicts_by_mac = {}
+        for conflict_id, conflict in self.conflicts.items():
+            tags = list(conflict.get("fingerprint_tags", []))
+            if not tags and conflict.get("fingerprint_tag"):
+                tags = [conflict["fingerprint_tag"]]
+            for tag in tags:
+                if isinstance(tag, str) and tag:
+                    self._conflicts_by_tag[tag] = conflict_id
+            for mac in conflict.get("source_macs", []):
+                if isinstance(mac, str) and mac:
+                    self._conflicts_by_mac[mac] = conflict_id
+
+    def profile(self, fingerprint_tag: str) -> FingerprintProfile:
+        try:
+            return self.profiles[fingerprint_tag]
+        except KeyError as exc:
+            raise KeyError(f"fingerprint_tag não inscrito: {fingerprint_tag}") from exc
+
+    def classify(self, observation: FingerprintObservation) -> FingerprintMatch:
+        observed = observation.normalized()
+        candidates: list[tuple[float, FingerprintProfile, dict[str, bool]]] = []
+        for profile in self.profiles.values():
+            matches = {
+                "mac": observed.source_mac == profile.source_mac,
+                "dhcp": observed.dhcp_fingerprint == profile.dhcp_fingerprint,
+                "manufacturer": observed.manufacturer == profile.manufacturer,
+                "traffic": observed.traffic_profile == profile.traffic_profile,
+            }
+            confidence = round(sum(self.WEIGHTS[name] for name, matched in matches.items() if matched), 4)
+            candidates.append((confidence, profile, matches))
+        if not candidates:
+            return FingerprintMatch(None, 0.0, {}, "inventory_empty")
+        candidates.sort(key=lambda item: (-item[0], item[1].fingerprint_tag))
+        confidence, profile, matches = candidates[0]
+        secondary = sum(1 for name in ("dhcp", "manufacturer", "traffic") if matches[name])
+        if confidence < self.confidence_threshold or secondary < self.required_secondary_signals:
+            return FingerprintMatch(None, confidence, matches, "fingerprint_below_threshold")
+        if len(candidates) > 1 and candidates[1][0] == confidence:
+            return FingerprintMatch(None, confidence, matches, "ambiguous_fingerprint")
+        return FingerprintMatch(profile.fingerprint_tag, confidence, matches, None)
+
+    @staticmethod
+    def _copy(value: Mapping[str, object]) -> dict[str, object]:
+        return json.loads(json.dumps(value, ensure_ascii=False))
+
+    @staticmethod
+    def _lease_evidence(lease: Mapping[str, object]) -> dict[str, object]:
+        return {
+            "fingerprint_tag": str(lease["fingerprint_tag"]),
+            "port": int(lease["port"]),
+            "source_mac": str(lease["source_mac"]),
+            "connected_at_ns": int(lease["connected_at_ns"]),
+            "connected_at_utc": str(lease["connected_at_utc"]),
+            "fingerprint_digest": str(lease["fingerprint_digest"]),
+        }
+
+    def _write_audit_jsonl(self, event: Mapping[str, object]) -> None:
+        """Replica o evento já persistido para um export JSONL opcional."""
+
+        if self.audit_log_path is None:
+            return
+        self.audit_log_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.audit_log_path.open("a", encoding="utf-8") as destination:
+            destination.write(json.dumps(dict(event), ensure_ascii=False, sort_keys=True) + "\n")
+            destination.flush()
+            os.fsync(destination.fileno())
+
+    def _persist_history_event(self, event: Mapping[str, object]) -> None:
+        if self.identity_store is not None:
+            self.identity_store.record_history_event(event)
+        self._write_audit_jsonl(event)
+
+    def _append_history(
+        self,
+        event: Mapping[str, object],
+        *,
+        persist: bool = True,
+    ) -> dict[str, object]:
+        """Adiciona apenas eventos relevantes à trilha seletiva.
+
+        Uma conexão normal nunca entra no histórico. Em colisões, a chamada
+        usa ``persist=False`` e o lock + evento são gravados em uma única
+        transação SQLite logo depois de o conflito ser montado.
+        """
+
+        self._history_counter += 1
+        item = {
+            "history_event_id": f"history-{self._history_counter:06d}",
+            "recorded_at_utc": _utc_now(),
+            "controller_host": socket.gethostname(),
+            "timestamp_domain": "controller_monotonic_ns",
+            "history_scope": "port_changes_and_identity_collisions_only",
+            **dict(event),
+        }
+        copied = self._copy(item)
+        self.history.append(copied)
+        if persist:
+            self._persist_history_event(copied)
+        return copied
+
+    def _expire_pending_departures(self, now_ns: int) -> None:
+        for tag, departures in list(self._pending_departures.items()):
+            recent = [
+                departure
+                for departure in departures
+                if now_ns - int(departure["disconnected_at_ns"]) <= self.movement_correlation_window_ns
+            ]
+            if recent:
+                self._pending_departures[tag] = recent
+            else:
+                del self._pending_departures[tag]
+
+    def _expire(self, now_ns: int) -> int:
+        expired = 0
+        for key, lease in list(self.leases.items()):
+            # Uma fonte de evento de enlace confiável pode optar por manter a
+            # autorização enquanto o carrier estiver ativo. Isso é usado pelo
+            # switch virtual: o cabo continua conectado mesmo quando não há
+            # tráfego didático suficiente para renovar um TTL convencional.
+            if bool(lease.get("link_bound", False)):
+                continue
+            if now_ns > int(lease["expires_ns"]):
+                del self.leases[key]
+                expired += 1
+        self._expire_pending_departures(now_ns)
+        return expired
+
+    def _active_leases(self, fingerprint_tag: str) -> list[dict[str, object]]:
+        return sorted(
+            (lease.copy() for lease in self.leases.values() if lease["fingerprint_tag"] == fingerprint_tag),
+            key=lambda lease: (int(lease["connected_at_ns"]), int(lease["port"])),
+        )
+
+    def _active_leases_for_mac(self, source_mac: str) -> list[dict[str, object]]:
+        return sorted(
+            (lease.copy() for lease in self.leases.values() if lease["source_mac"] == source_mac),
+            key=lambda lease: (int(lease["connected_at_ns"]), int(lease["port"])),
+        )
+
+    def active_ports(self, fingerprint_tag: str, now_ns: int | None = None) -> list[int]:
+        if now_ns is not None:
+            self._expire(now_ns)
+        return [int(lease["port"]) for lease in self._active_leases(fingerprint_tag)]
+
+    def next_expiry_ns(self) -> int | None:
+        """Instante da próxima expiração, para o serviço acordar na hora certa."""
+
+        deadlines = [int(lease["expires_ns"]) for lease in self.leases.values() if not lease.get("link_bound", False)]
+        return min(deadlines, default=None)
+
+    def lease_report(self, *, now_ns: int | None = None) -> list[dict[str, object]]:
+        """Expõe leases efêmeras para um adaptador administrativo confiável.
+
+        A consulta não devolve UUID privado nem segredo da controladora. Ela é
+        útil para um painel de operações observar exatamente o estado que deve
+        existir no switch P4, sem permitir que o navegador consulte ou altere
+        a tabela P4 diretamente.
+        """
+
+        if now_ns is not None:
+            self._expire(now_ns)
+        return sorted(
+            (self._copy(lease) for lease in self.leases.values()),
+            key=lambda lease: (int(lease["port"]), str(lease["source_mac"])),
+        )
+
+    def _active_conflict(self, fingerprint_tag: str | None, source_mac: str) -> dict[str, object] | None:
+        conflict_ids: list[str] = []
+        if fingerprint_tag is not None and fingerprint_tag in self._conflicts_by_tag:
+            conflict_ids.append(self._conflicts_by_tag[fingerprint_tag])
+        if source_mac in self._conflicts_by_mac:
+            conflict_ids.append(self._conflicts_by_mac[source_mac])
+        for conflict_id in conflict_ids:
+            conflict = self.conflicts.get(conflict_id)
+            if conflict is not None:
+                return conflict
+        return None
+
+    def _blocked_result(
+        self,
+        *,
+        reason: str,
+        observation: FingerprintObservation,
+        match: FingerprintMatch,
+        fingerprint_tag: str | None = None,
+        ports: Iterable[int] = (),
+        conflict: Mapping[str, object] | None = None,
+        history_events: Iterable[Mapping[str, object]] = (),
+    ) -> dict[str, object]:
+        blocked_ports = sorted({int(port) for port in ports})
+        quarantine_reasons = {"fingerprint_below_threshold", "ambiguous_fingerprint", "inventory_empty"}
+        return {
+            "accepted": False,
+            "action": "quarantine" if reason in quarantine_reasons else "drop",
+            "fingerprint_tag": fingerprint_tag,
+            "assigned_vlan": None,
+            "recommended_quarantine_vlan": self.quarantine_vlan,
+            "confidence": match.confidence,
+            "signal_matches": dict(match.signal_matches),
+            "fingerprint_digest": observation.digest(),
+            "failure_reason": reason,
+            "blocked_ports": blocked_ports,
+            "conflict": self._copy(conflict or {}),
+            "history_events": [self._copy(item) for item in history_events],
+            "table_entries_removed": 0,
+            # O motor não fala diretamente com o switch. Ele devolve a
+            # intenção de controle para o adaptador P4Runtime aplicar a mesma
+            # decisão que aparece na trilha de auditoria.
+            "p4_operations": [],
+            "p4_enforcement": {
+                "default_action": "drop",
+                "ports_without_allow_lease": blocked_ports,
+            },
+        }
+
+    def _declare_conflict(
+        self,
+        *,
+        reason: str,
+        fingerprint_tag: str | None,
+        observation: FingerprintObservation,
+        match: FingerprintMatch,
+        port: int,
+        now_ns: int,
+        existing: Iterable[Mapping[str, object]],
+    ) -> dict[str, object]:
+        affected: dict[tuple[int, str], dict[str, object]] = {}
+        for lease in existing:
+            key = (int(lease["port"]), str(lease["source_mac"]))
+            affected[key] = dict(lease)
+        active_leases = sorted(
+            affected.values(),
+            key=lambda lease: (int(lease["connected_at_ns"]), int(lease["port"])),
+        )
+        ports = sorted({port, *(int(lease["port"]) for lease in active_leases)})
+        tags = sorted(
+            {
+                *(str(lease["fingerprint_tag"]) for lease in active_leases),
+                *([fingerprint_tag] if fingerprint_tag is not None else []),
+            }
+        )
+        macs = sorted({observation.source_mac, *(str(lease["source_mac"]) for lease in active_leases)})
+        oldest = self._lease_evidence(active_leases[0]) if active_leases else None
+
+        removed = 0
+        for key in affected:
+            if key in self.leases:
+                del self.leases[key]
+                removed += 1
+
+        self._conflict_counter += 1
+        conflict_id = f"collision-{self._conflict_counter:06d}"
+        observed_at_utc = _utc_now()
+        evidence = {
+            "active_leases_before_lockdown": [self._lease_evidence(lease) for lease in active_leases],
+            "new_observation": {
+                "port": port,
+                "source_mac": observation.source_mac,
+                "fingerprint_tag": fingerprint_tag,
+                "observed_at_ns": now_ns,
+                "observed_at_utc": observed_at_utc,
+                "fingerprint_digest": observation.digest(),
+            },
+            "oldest_active_connection": oldest,
+        }
+        conflict = {
+            "conflict_id": conflict_id,
+            "conflict_type": reason,
+            "fingerprint_tag": fingerprint_tag or (tags[0] if tags else None),
+            "fingerprint_tags": tags,
+            "source_macs": macs,
+            "ports": ports,
+            "detected_at_ns": now_ns,
+            "detected_at_utc": observed_at_utc,
+            "status": "blocked_pending_operator_review",
+            "evidence": evidence,
+        }
+        history_event = self._append_history(
+            {
+                "event_type": "identity_collision",
+                "severity": "high",
+                "conflict_id": conflict_id,
+                "collision_type": reason,
+                "fingerprint_tags": tags,
+                "source_macs": macs,
+                "ports": ports,
+                "detected_at_ns": now_ns,
+                "detected_at_utc": observed_at_utc,
+                "oldest_active_connection": oldest,
+                "new_observation": evidence["new_observation"],
+                "operator_action": "keep both ports blocked, investigate the oldest active connection and approve a new observation only after review",
+            },
+            persist=False,
+        )
+        conflict["history_event_id"] = history_event["history_event_id"]
+        if self.identity_store is not None:
+            # O lock e seu evento entram juntos no banco. Assim uma queda do
+            # processo não produz uma evidência de colisão sem o bloqueio que
+            # deveria sobreviver ao reinício.
+            self.identity_store.record_conflict(conflict, history_event)
+        self.conflicts[conflict_id] = conflict
+        for tag in tags:
+            self._conflicts_by_tag[tag] = conflict_id
+        for mac in macs:
+            self._conflicts_by_mac[mac] = conflict_id
+        self._write_audit_jsonl(history_event)
+
+        result = self._blocked_result(
+            reason=reason,
+            observation=observation,
+            match=match,
+            fingerprint_tag=fingerprint_tag or (tags[0] if tags else None),
+            ports=ports,
+            conflict=conflict,
+            history_events=(history_event,),
+        )
+        result["table_entries_removed"] = removed
+        result["p4_operations"] = [
+            {
+                "operation": "delete",
+                "ingress_port": int(lease["port"]),
+                "source_mac": str(lease["source_mac"]),
+                "fingerprint_tag_server_side": str(lease["fingerprint_tag"]),
+                "reason": reason,
+            }
+            for lease in active_leases
+        ]
+        result["p4_enforcement"] = {
+            "default_action": "drop",
+            "ports_without_allow_lease": ports,
+            "removed_active_leases": removed,
+            "new_port_not_programmed": port,
+        }
+        return result
+
+    def _consume_port_change(
+        self,
+        *,
+        fingerprint_tag: str,
+        lease: Mapping[str, object],
+        now_ns: int,
+    ) -> list[dict[str, object]]:
+        departures = self._pending_departures.get(fingerprint_tag, [])
+        if not departures:
+            return []
+        departure = departures.pop()
+        if departures:
+            self._pending_departures[fingerprint_tag] = departures
+        else:
+            self._pending_departures.pop(fingerprint_tag, None)
+        previous_port = int(departure["port"])
+        if previous_port == int(lease["port"]):
+            return []
+
+        previous_connection = {
+            "port": previous_port,
+            "source_mac": str(departure["source_mac"]),
+            "connected_at_ns": int(departure["connected_at_ns"]),
+            "connected_at_utc": str(departure["connected_at_utc"]),
+            "disconnected_at_ns": int(departure["disconnected_at_ns"]),
+            "disconnected_at_utc": str(departure["disconnected_at_utc"]),
+        }
+        new_connection = self._lease_evidence(lease)
+        event = self._append_history(
+            {
+                "event_type": "port_change",
+                "severity": "informational",
+                "fingerprint_tag": fingerprint_tag,
+                "source_mac": str(lease["source_mac"]),
+                "previous_connection": previous_connection,
+                "new_connection": new_connection,
+                "observed_at_ns": now_ns,
+                "observed_at_utc": str(lease["connected_at_utc"]),
+                "oldest_connection": previous_connection,
+                "verification": "observed_signals_not_cryptographic_proof; a controller cannot distinguish a legitimate move from a sequential clone that reproduces all signals",
+            }
+        )
+        return [event]
+
+    def observe(
+        self,
+        observation: FingerprintObservation,
+        port: int,
+        now_ns: int,
+        *,
+        link_bound: bool = False,
+        lease_ttl_ns: int | None = None,
+    ) -> dict[str, object]:
+        """Classifica uma observação e cria ou recusa uma lease de acesso.
+
+        ``link_bound`` é reservado para uma fonte confiável de estado físico
+        da porta. Nessa modalidade, a regra permanece ativa até um ``link_down``
+        explícito ou até uma contenção de identidade; o TTL continua sendo
+        aplicado às observações normais. ``lease_ttl_ns`` substitui o prazo
+        padrão somente nesta observação.
+        """
+
+        if port <= 0:
+            raise ValueError("porta deve ser positiva")
+        ttl_ns = self.lease_ttl_ns if lease_ttl_ns is None else int(lease_ttl_ns)
+        if ttl_ns <= 0:
+            raise ValueError("lease_ttl_ns deve ser positivo")
+        self._expire(now_ns)
+        observed = observation.normalized()
+        match = self.classify(observed)
+        fingerprint_tag = match.fingerprint_tag
+
+        active_conflict = self._active_conflict(fingerprint_tag, observed.source_mac)
+        if active_conflict is not None:
+            return self._blocked_result(
+                reason="fingerprint_tag_or_mac_conflict_lockdown",
+                observation=observed,
+                match=match,
+                fingerprint_tag=fingerprint_tag,
+                ports=active_conflict.get("ports", (port,)),
+                conflict=active_conflict,
+            )
+
+        if fingerprint_tag is not None:
+            active_for_tag = self._active_leases(fingerprint_tag)
+            other_tag_ports = [lease for lease in active_for_tag if int(lease["port"]) != port]
+            if other_tag_ports:
+                return self._declare_conflict(
+                    reason="duplicate_fingerprint_tag_active_on_multiple_ports",
+                    fingerprint_tag=fingerprint_tag,
+                    observation=observed,
+                    match=match,
+                    port=port,
+                    now_ns=now_ns,
+                    existing=active_for_tag,
+                )
+
+        active_for_mac = self._active_leases_for_mac(observed.source_mac)
+        other_mac_ports = [lease for lease in active_for_mac if int(lease["port"]) != port]
+        if other_mac_ports:
+            return self._declare_conflict(
+                reason="duplicate_source_mac_active_on_multiple_ports",
+                fingerprint_tag=fingerprint_tag,
+                observation=observed,
+                match=match,
+                port=port,
+                now_ns=now_ns,
+                existing=active_for_mac,
+            )
+
+        if fingerprint_tag is None:
+            return self._blocked_result(
+                reason=match.failure_reason or "fingerprint_rejected",
+                observation=observed,
+                match=match,
+                ports=(port,),
+            )
+
+        profile = self.profile(fingerprint_tag)
+        key = (port, observed.source_mac)
+        existing_same_key = self.leases.get(key)
+        connected_at_ns = now_ns
+        connected_at_utc = _utc_now()
+        if existing_same_key is not None and existing_same_key["fingerprint_tag"] == fingerprint_tag:
+            connected_at_ns = int(existing_same_key["connected_at_ns"])
+            connected_at_utc = str(existing_same_key["connected_at_utc"])
+        retain_while_link_up = bool(link_bound) or bool(existing_same_key and existing_same_key.get("link_bound", False))
+        lease = {
+            "fingerprint_tag": fingerprint_tag,
+            "port": port,
+            "source_mac": observed.source_mac,
+            "vlan": profile.vlan,
+            "connected_at_ns": connected_at_ns,
+            "connected_at_utc": connected_at_utc,
+            "expires_ns": now_ns + ttl_ns,
+            "link_bound": retain_while_link_up,
+            "fingerprint_digest": observed.digest(),
+        }
+        self.leases[key] = lease
+        history_events = self._consume_port_change(
+            fingerprint_tag=fingerprint_tag,
+            lease=lease,
+            now_ns=now_ns,
+        )
+        return {
+            "accepted": True,
+            "action": "allow",
+            "fingerprint_tag": fingerprint_tag,
+            "assigned_vlan": profile.vlan,
+            "recommended_quarantine_vlan": None,
+            "confidence": match.confidence,
+            "signal_matches": dict(match.signal_matches),
+            "fingerprint_digest": observed.digest(),
+            "failure_reason": None,
+            "blocked_ports": [],
+            "conflict": {},
+            "history_events": history_events,
+            "table_entries_removed": 0,
+            "p4_key": {"ingress_port": port, "source_mac": observed.source_mac},
+            "p4_operations": [
+                {
+                    "operation": "upsert",
+                    "ingress_port": port,
+                    "source_mac": observed.source_mac,
+                    "fingerprint_tag_server_side": fingerprint_tag,
+                    "vlan": profile.vlan,
+                }
+            ],
+            "p4_enforcement": {
+                "default_action": "drop",
+                "ports_with_allow_lease": [port],
+            },
+        }
+
+    def fast_path(self, port: int, source_mac: str, now_ns: int) -> dict[str, object]:
+        """Representa o match P4 efêmero após a decisão do controlador."""
+
+        self._expire(now_ns)
+        key = (port, normalize_mac(source_mac))
+        lease = self.leases.get(key)
+        if lease is None:
+            return {"accepted": False, "failure_reason": "lease_not_found"}
+        return {
+            "accepted": True,
+            "failure_reason": None,
+            "fingerprint_tag": lease["fingerprint_tag"],
+            "assigned_vlan": lease["vlan"],
+            "p4_operations": [],
+            "p4_enforcement": {"lookup": "matched_active_lease"},
+        }
+
+    def link_down(self, port: int, now_ns: int | None = None) -> int:
+        """Revoga leases ao observar perda de carrier e prepara correlação.
+
+        A perda de carrier, por si só, não é persistida. O evento só vira
+        histórico se a mesma identidade reaparecer em outra porta dentro da
+        janela configurada, evitando registrar dispositivos que nunca mudaram
+        de porta.
+        """
+
+        if port <= 0:
+            raise ValueError("porta deve ser positiva")
+        if now_ns is None:
+            now_ns = time.monotonic_ns()
+        self._expire(now_ns)
+        disconnected_at_utc = _utc_now()
+        removed = 0
+        self.last_link_down_operations = []
+        for key, lease in list(self.leases.items()):
+            if int(lease["port"]) != port:
+                continue
+            tag = str(lease["fingerprint_tag"])
+            self._pending_departures.setdefault(tag, []).append(
+                {
+                    "fingerprint_tag": tag,
+                    "port": port,
+                    "source_mac": str(lease["source_mac"]),
+                    "connected_at_ns": int(lease["connected_at_ns"]),
+                    "connected_at_utc": str(lease["connected_at_utc"]),
+                    "disconnected_at_ns": now_ns,
+                    "disconnected_at_utc": disconnected_at_utc,
+                }
+            )
+            self.last_link_down_operations.append(
+                {
+                    "operation": "delete",
+                    "ingress_port": int(lease["port"]),
+                    "source_mac": str(lease["source_mac"]),
+                    "fingerprint_tag_server_side": tag,
+                    "reason": "link_down_revocation",
+                }
+            )
+            del self.leases[key]
+            removed += 1
+        return removed
+
+    def revoke_profile(self, fingerprint_tag: str, *, reason: str, now_ns: int | None = None) -> dict[str, object]:
+        """Remove as leases de um ativo suspenso ou revogado pelo operador.
+
+        O status administrativo fica no inventário SQLite; este método trata
+        apenas a parcela efêmera do controlador e retorna deletes declarativos
+        para o adaptador P4Runtime. Não registra uma conexão normal no
+        histórico seletivo de mobilidade/colisão.
+        """
+
+        tag = str(fingerprint_tag).strip()
+        if not tag.startswith("ft:"):
+            raise ValueError("fingerprint_tag inválido")
+        normalized_reason = str(reason).strip() or "inventory_status_changed"
+        self._expire(time.monotonic_ns() if now_ns is None else now_ns)
+        removed_leases: list[dict[str, object]] = []
+        for key, lease in list(self.leases.items()):
+            if str(lease["fingerprint_tag"]) != tag:
+                continue
+            removed_leases.append(self._copy(lease))
+            del self.leases[key]
+        self._pending_departures.pop(tag, None)
+        return {
+            "fingerprint_tag": tag,
+            "removed_leases": len(removed_leases),
+            "p4_operations": [
+                {
+                    "operation": "delete",
+                    "ingress_port": int(lease["port"]),
+                    "source_mac": str(lease["source_mac"]),
+                    "fingerprint_tag_server_side": tag,
+                    "reason": normalized_reason,
+                }
+                for lease in removed_leases
+            ],
+        }
+
+    def resolve_conflict(self, fingerprint_tag_or_conflict_id: str) -> dict[str, object]:
+        """Encerra o lock após revisão; uma nova observação ainda é exigida."""
+
+        candidate = str(fingerprint_tag_or_conflict_id)
+        conflict_id = candidate if candidate in self.conflicts else self._conflicts_by_tag.get(candidate)
+        if conflict_id is None:
+            compact = candidate.replace(":", "").replace("-", "")
+            if len(compact) == 12:
+                conflict_id = self._conflicts_by_mac.get(normalize_mac(candidate))
+        if conflict_id is None:
+            return {"resolved": False, "failure_reason": "unknown_conflict"}
+        conflict = self.conflicts.get(conflict_id)
+        if conflict is None:
+            return {"resolved": False, "failure_reason": "unknown_conflict"}
+        resolved_at_ns = time.monotonic_ns()
+        resolution = self._append_history(
+            {
+                "event_type": "identity_collision_resolved",
+                "severity": "informational",
+                "conflict_id": conflict_id,
+                "fingerprint_tags": list(conflict.get("fingerprint_tags", [])),
+                "source_macs": list(conflict.get("source_macs", [])),
+                "ports": list(conflict.get("ports", [])),
+                "resolved_at_ns": resolved_at_ns,
+                "required_next_step": "collect_new_observation_before_reallow",
+            },
+            persist=False,
+        )
+        if self.identity_store is not None and not self.identity_store.resolve_conflict(conflict_id, resolution):
+            self.history.pop()
+            self._history_counter -= 1
+            return {"resolved": False, "failure_reason": "persistent_conflict_not_found"}
+        self.conflicts.pop(conflict_id, None)
+        for tag in conflict.get("fingerprint_tags", []):
+            if self._conflicts_by_tag.get(str(tag)) == conflict_id:
+                del self._conflicts_by_tag[str(tag)]
+        for mac in conflict.get("source_macs", []):
+            if self._conflicts_by_mac.get(str(mac)) == conflict_id:
+                del self._conflicts_by_mac[str(mac)]
+        self._write_audit_jsonl(resolution)
+        return {
+            "resolved": True,
+            "conflict_id": conflict_id,
+            "fingerprint_tags": list(conflict.get("fingerprint_tags", [])),
+            "ports": list(conflict.get("ports", [])),
+            "required_next_step": "collect_new_observation_before_reallow",
+            "history_event": resolution,
+        }
+
+    def conflict_report(self) -> list[dict[str, object]]:
+        """Retorna somente conflitos ativos para alerta, SIEM ou relatório."""
+
+        return [self._copy(conflict) for _, conflict in sorted(self.conflicts.items())]
+
+    def history_report(
+        self,
+        *,
+        fingerprint_tag: str | None = None,
+        source_mac: str | None = None,
+    ) -> list[dict[str, object]]:
+        """Retorna apenas eventos de movimento/conflito, com filtro opcional."""
+
+        normalized_mac = normalize_mac(source_mac) if source_mac is not None else None
+        selected: list[dict[str, object]] = []
+        for event in self.history:
+            tags = set(event.get("fingerprint_tags", []))
+            if event.get("fingerprint_tag"):
+                tags.add(str(event["fingerprint_tag"]))
+            macs = set(event.get("source_macs", []))
+            if event.get("source_mac"):
+                macs.add(str(event["source_mac"]))
+            if fingerprint_tag is not None and fingerprint_tag not in tags:
+                continue
+            if normalized_mac is not None and normalized_mac not in macs:
+                continue
+            selected.append(self._copy(event))
+        return selected

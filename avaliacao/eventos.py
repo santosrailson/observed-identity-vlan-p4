@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Modelo de eventos do motor de identidade (casos E13 a E17).
+
+Cada bloco executa os cinco casos em ordem aleatória, cada um com um motor
+novo e relógio virtual. O motor é determinístico: os blocos verificam se a
+decisão se mantém em qualquer ordem e não produzem uma distribuição de tempos.
+"""
+
+from __future__ import annotations
+
+import argparse
+import random
+import sys
+from pathlib import Path
+from typing import Callable
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from avaliacao.registros import RESULTS, write_csv  # noqa: E402
+from controladora.laboratorio import provision_lab_devices  # noqa: E402
+from controladora.motor import (  # noqa: E402
+    FingerprintObservation,
+    ObservedIdentityEngine,
+    lab_fingerprint_tag,
+    observation_for,
+    profiles_from_devices,
+)
+
+SEED = 20260909
+OLD_PORT, NEW_PORT = 1, 4
+SECOND = 1_000_000_000
+FIELDS = ("bloco", "ordem", "caso", "decisao", "motivo", "vlan", "portas_autorizadas", "historico", "falsa_aceitacao")
+
+
+def new_engine() -> ObservedIdentityEngine:
+    return ObservedIdentityEngine(profiles_from_devices(provision_lab_devices().values()))
+
+
+def approved_observation(engine: ObservedIdentityEngine) -> FingerprintObservation:
+    return observation_for(engine.profile(lab_fingerprint_tag("pc-01")))
+
+
+def _reentry(engine: ObservedIdentityEngine) -> dict[str, object]:
+    observation = approved_observation(engine)
+    engine.observe(observation, OLD_PORT, 1 * SECOND)
+    engine.link_down(OLD_PORT, 2 * SECOND)
+    return engine.observe(observation, NEW_PORT, 3 * SECOND)
+
+
+def _fast_path(engine: ObservedIdentityEngine) -> dict[str, object]:
+    observation = approved_observation(engine)
+    engine.observe(observation, OLD_PORT, 1 * SECOND)
+    return engine.fast_path(OLD_PORT, observation.source_mac, 2 * SECOND)
+
+
+def _simultaneous(engine: ObservedIdentityEngine) -> dict[str, object]:
+    observation = approved_observation(engine)
+    engine.observe(observation, OLD_PORT, 1 * SECOND)
+    return engine.observe(observation, NEW_PORT, 2 * SECOND)
+
+
+def _unknown(engine: ObservedIdentityEngine) -> dict[str, object]:
+    unknown = FingerprintObservation(
+        source_mac=provision_lab_devices()["attacker-01"].mac,
+        dhcp_fingerprint="1,3,6,15,28",
+        manufacturer="unrecognized-device",
+        traffic_profile="scanning-burst",
+    )
+    return engine.observe(unknown, NEW_PORT, 1 * SECOND)
+
+
+# O clone sequencial produz a mesma sequência de eventos da reentrada legítima.
+# Só o experimento sabe quem está na porta nova, e é esse o limite avaliado.
+CASES: dict[str, tuple[str, Callable[[ObservedIdentityEngine], dict[str, object]], bool]] = {
+    "E13": ("Reentrada em outra porta", _reentry, False),
+    "E14": ("Caminho rápido com lease ativa", _fast_path, False),
+    "E15": ("Duplicidade simultânea", _simultaneous, True),
+    "E16": ("Identidade desconhecida", _unknown, True),
+    "E17": ("Clone sequencial", _reentry, True),
+}
+
+
+def run(blocks: int = 30, seed: int = SEED) -> list[dict[str, object]]:
+    records = []
+    for block in range(1, blocks + 1):
+        order = list(CASES)
+        random.Random(seed + block).shuffle(order)
+        for position, case in enumerate(order, start=1):
+            _, execute, illegitimate = CASES[case]
+            engine = new_engine()
+            decision = execute(engine)
+            accepted = bool(decision["accepted"])
+            records.append(
+                {
+                    "bloco": block,
+                    "ordem": position,
+                    "caso": case,
+                    "decisao": "autoriza" if accepted else str(decision.get("action", "drop")),
+                    "motivo": decision.get("failure_reason") or "",
+                    "vlan": decision.get("assigned_vlan") or "",
+                    "portas_autorizadas": " ".join(str(lease["port"]) for lease in engine.lease_report()),
+                    "historico": " ".join(str(event["event_type"]) for event in engine.history),
+                    "falsa_aceitacao": int(accepted and illegitimate),
+                }
+            )
+    return records
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--blocks", type=int, default=30)
+    parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument("--output", type=Path, default=RESULTS / "eventos" / "registros.csv")
+    args = parser.parse_args()
+    print(write_csv(args.output, run(args.blocks, args.seed), FIELDS))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

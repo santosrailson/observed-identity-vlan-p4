@@ -1,0 +1,9 @@
+caso,nome,cenario,pre_requisitos,mensagens,acoes_humanas,auditoria,resultado,blocos
+G01,Reentrada,Identidade observada,0,2,0,1,Autorização,30
+G01,Reentrada,802.1X/RADIUS,2,7,0,2,Autorização,30
+G02,Clone simultâneo,Identidade observada,0,2,0,1,Bloqueio da identidade,30
+G02,Clone simultâneo,802.1X/RADIUS,2,5,0,1,Recusa da sessão nova,30
+G03,Clone sequencial,Identidade observada,0,2,0,1,Falsa aceitação,30
+G03,Clone sequencial,802.1X/RADIUS,2,5,0,2,Recusa sem credencial válida,30
+G04,Revogação,Identidade observada,0,1,1,1,Revogação,30
+G04,Revogação,802.1X/RADIUS,2,3,1,2,Revogação,30
