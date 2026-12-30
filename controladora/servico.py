@@ -10,6 +10,9 @@ Pedidos aceitos, um JSON por linha:
 * ``{"op": "observe", "port": 1, "signals": {...}, "ttl_ms": 300}``
 * ``{"op": "revoke", "tag": "ft:v1:..."}``
 * ``{"op": "state"}``, ``{"op": "events"}`` e ``{"op": "shutdown"}``
+* ``{"op": "authorize", "port": 1, "source_mac": "...", "vlan": 10}`` e
+  ``{"op": "deauthorize", "port": 1, "source_mac": "..."}``, enviados pelo
+  autenticador 802.1X depois de ``{"op": "reset", "admission": "external"}``
 * ``{"op": "reset"}`` e ``{"op": "link_events", "enabled": false}``, usados
   somente pelos testes
 """
@@ -34,6 +37,7 @@ from controladora.inventario import SQLiteIdentityStore  # noqa: E402
 from controladora.laboratorio import provision_lab_devices  # noqa: E402
 from controladora.motor import FingerprintObservation, ObservedIdentityEngine, profiles_from_devices  # noqa: E402
 from controladora.plano_vlan import Topology  # noqa: E402
+from controladora.sessoes import ExternalSessions  # noqa: E402
 
 SIGNALS = ("source_mac", "dhcp_fingerprint", "manufacturer", "traffic_profile")
 
@@ -72,6 +76,8 @@ class ControllerService:
         received_ns = time.monotonic_ns()
         operation = request.get("op")
         if operation == "observe":
+            if isinstance(self.enforcer.engine, ExternalSessions):
+                raise ValueError("a admissão está a cargo do autenticador externo")
             signals = request.get("signals")
             if not isinstance(signals, dict) or any(not str(signals.get(name, "")).strip() for name in SIGNALS):
                 raise ValueError("a observação exige os quatro sinais")
@@ -94,6 +100,13 @@ class ControllerService:
             }
         if operation == "revoke":
             return self._log("revoke", received_ns, self.enforcer.revoke(str(request["tag"])))
+        if operation in ("authorize", "deauthorize"):
+            port, source_mac = int(request["port"]), str(request["source_mac"])
+            if operation == "authorize":
+                result = self.enforcer.authorize(port, source_mac, int(request["vlan"]))
+            else:
+                result = self.enforcer.deauthorize(port, source_mac)
+            return self._log(operation, received_ns, result, port=port)
         if operation == "state":
             leases = [
                 {"port": lease["port"], "source_mac": lease["source_mac"], "vlan": lease["vlan"]}
@@ -106,7 +119,8 @@ class ControllerService:
             return {"events": events}
         if operation == "reset":
             self.link_events = True
-            self.enforcer.reset(self.new_engine())
+            external = request.get("admission") == "external"
+            self.enforcer.reset(ExternalSessions() if external else self.new_engine())
             self.events = []
             return {}
         if operation == "link_events":

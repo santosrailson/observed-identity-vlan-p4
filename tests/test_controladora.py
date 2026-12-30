@@ -8,7 +8,7 @@ import threading
 import unittest
 from pathlib import Path
 
-from avaliacao.bmv2 import quadros
+from avaliacao.bmv2 import dot1x, quadros
 from avaliacao.bmv2.cliente import Controller, lab_signals
 from controladora.aplicador import LeaseEnforcer, MemorySwitch
 from controladora.enlace import IFF_LOWER_UP, parse_link_messages
@@ -25,6 +25,7 @@ from controladora.plano_vlan import (
     multicast_groups,
 )
 from controladora.servico import ControllerService, serve
+from controladora.sessoes import ExternalSessions
 
 ROOT = Path(__file__).resolve().parents[1]
 TOPOLOGY = Topology.load(ROOT / "avaliacao" / "bmv2" / "topologia.json")
@@ -185,6 +186,27 @@ class ServiceTests(unittest.TestCase):
         self.assertGreater(event["denied_ns"], event["deadline_ns"])
         self.assertEqual(self.controller.call("state")["leases"], [])
 
+    def test_external_authenticator_uses_the_same_entries_as_a_lease(self) -> None:
+        mac = lab_signals()["source_mac"]
+        self.controller.observe(1)
+        by_lease = dict(self.switch.entries)
+        with self.assertRaises(RuntimeError):
+            self.controller.call("authorize", port=1, source_mac=mac, vlan=10)
+        self.controller.call("reset", admission="external")
+        self.controller.call("authorize", port=1, source_mac=mac, vlan=10)
+        self.assertEqual(self.switch.entries, by_lease)
+        with self.assertRaises(RuntimeError):
+            self.controller.observe(1)
+        self.assertGreater(self.controller.call("deauthorize", port=1, source_mac=mac)["denied_ns"], 0)
+        self.assertEqual(self.controller.call("state")["leases"], [])
+
+    def test_link_down_ends_only_the_external_sessions_of_the_port(self) -> None:
+        sessions = ExternalSessions()
+        for port in (1, 4):
+            sessions.authorize(port, "02:00:00:00:00:01", 10)
+        self.assertEqual(sessions.link_down(1), 1)
+        self.assertEqual([lease["port"] for lease in sessions.lease_report()], [4])
+
     def test_invalid_requests_are_refused_and_the_service_continues(self) -> None:
         for request in ({"op": "observe", "port": 1, "signals": {}}, {"op": "observe", "port": 3, "signals": lab_signals()}, {"op": "x"}):
             with self.assertRaises(RuntimeError):
@@ -203,6 +225,15 @@ class LinkMessageTests(unittest.TestCase):
 
         data = message("p4s1", IFF_LOWER_UP | 1) + message("p4s4", 1)
         self.assertEqual(parse_link_messages(data), [("p4s1", True), ("p4s4", False)])
+
+
+class RadiusTests(unittest.TestCase):
+    def test_vlan_is_read_with_and_without_the_tag_octet(self) -> None:
+        for value in (b"10", b"\x0010", b"\x0110"):
+            attribute = bytes((dot1x.TUNNEL_PRIVATE_GROUP_ID, 2 + len(value))) + value
+            packet = bytes((2, 7)) + (20 + len(attribute)).to_bytes(2, "big") + bytes(16) + attribute
+            self.assertEqual(dot1x.tunnel_vlan(dot1x.radius_attributes(packet)), 10)
+        self.assertIsNone(dot1x.tunnel_vlan({}))
 
 
 class FrameTests(unittest.TestCase):

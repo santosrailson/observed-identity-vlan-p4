@@ -15,12 +15,14 @@ DEVICE = "pc-01"
 
 
 def tested_code() -> str:
-    """Identifica o programa P4 e a controladora usados na coleta."""
+    """Identifica o programa P4, a controladora e o cenário 802.1X da coleta."""
 
     return source_hash(
         "p4/identidade_observada.p4",
         "avaliacao/bmv2/topologia.json",
-        *(f"controladora/{name}.py" for name in ("aplicador", "enlace", "motor", "plano_vlan", "servico")),
+        "avaliacao/bmv2/dot1x.py",
+        "avaliacao/bmv2/radius/radiusd.conf",
+        *(f"controladora/{name}.py" for name in ("aplicador", "enlace", "motor", "plano_vlan", "servico", "sessoes")),
     )
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from avaliacao import eventos, gestao, relatorio
+from avaliacao import eventos, relatorio
 from avaliacao.bmv2.cliente import summary, tested_code
 from avaliacao.registros import RESULTS, read_csv
 
@@ -17,14 +17,12 @@ class ReportTests(unittest.TestCase):
         )
 
     def test_published_records_can_be_reproduced(self) -> None:
-        for name, model in (("eventos", eventos), ("gestao", gestao)):
-            expected = [{key: str(value) for key, value in row.items()} for row in model.run()]
-            self.assertEqual(read_csv(RESULTS / name / "registros.csv"), expected)
+        expected = [{key: str(value) for key, value in row.items()} for row in eventos.run()]
+        self.assertEqual(read_csv(RESULTS / "eventos" / "registros.csv"), expected)
 
     def test_published_report_matches_the_records(self) -> None:
         text = relatorio.report(
             relatorio.events_table(read_csv(RESULTS / "eventos" / "registros.csv")),
-            relatorio.management_table(read_csv(RESULTS / "gestao" / "registros.csv")),
             self.functional,
             self.lifecycle,
         )
@@ -38,6 +36,14 @@ class ReportTests(unittest.TestCase):
     def test_lifecycle_summary_matches_its_records(self) -> None:
         values = [row["retirada_ms"] for row in self.lifecycle["registros"] if row["caso"] == "C01"]
         self.assertEqual(self.lifecycle["casos"]["C01"]["retirada_ms"], summary(values))
+
+    def test_comparison_outcomes_agree_with_the_records(self) -> None:
+        for record in self.lifecycle["registros"]:
+            case = record["caso"]
+            if case in ("C04", "C05", "R04", "R05"):
+                self.assertEqual(record["clone_aceito"], relatorio.OUTCOMES[case] == "Clone aceito", record)
+            if case == "R04":
+                self.assertGreater(record["sondas_aceitas_do_legitimo"], 0.95 * record["sondas_enviadas_pelo_legitimo"])
 
     def test_a_count_that_varies_between_blocks_is_an_error(self) -> None:
         with self.assertRaises(ValueError):

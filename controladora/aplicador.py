@@ -11,7 +11,8 @@ import time
 from typing import Callable, Iterable, Mapping, Protocol
 
 from .motor import FingerprintObservation, ObservedIdentityEngine
-from .plano_vlan import IDENTITY_TABLE, TableEntry, Topology, base_entries, lease_entries, multicast_groups
+from .plano_vlan import IDENTITY_TABLE, TableEntry, Topology, base_entries, lease_entries, multicast_groups, validate_vlan
+from .sessoes import ExternalSessions
 
 
 class Switch(Protocol):
@@ -115,7 +116,7 @@ class LeaseEnforcer:
 
     def __init__(
         self,
-        engine: ObservedIdentityEngine,
+        engine: ObservedIdentityEngine | ExternalSessions,
         switch: Switch,
         topology: Topology,
         *,
@@ -191,7 +192,23 @@ class LeaseEnforcer:
         self.engine.lease_report(now_ns=self.clock())
         return {"leases_removed": before - len(self.engine.leases), "switch": self.reconcile()}
 
-    def reset(self, engine: ObservedIdentityEngine) -> dict[str, object]:
+    def _external(self) -> ExternalSessions:
+        if not isinstance(self.engine, ExternalSessions):
+            raise ValueError("a controladora não está no modo de autenticador externo")
+        return self.engine
+
+    def authorize(self, port: int, source_mac: str, vlan: int) -> dict[str, object]:
+        """Aplica uma sessão aceita por um autenticador externo."""
+
+        if port not in self.topology.access_ports:
+            raise ValueError(f"a porta {port} não é access")
+        self._external().authorize(port, source_mac, validate_vlan(vlan))
+        return {"switch": self.reconcile()}
+
+    def deauthorize(self, port: int, source_mac: str) -> dict[str, object]:
+        return {"leases_removed": int(self._external().deauthorize(port, source_mac)), "switch": self.reconcile()}
+
+    def reset(self, engine: ObservedIdentityEngine | ExternalSessions) -> dict[str, object]:
         """Troca o motor por um novo, sem leases nem conflitos."""
 
         self.engine = engine

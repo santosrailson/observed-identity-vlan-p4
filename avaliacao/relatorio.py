@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Gera as tabelas e os gráficos em ``resultados/`` a partir dos registros.
 
-Os modelos de eventos e de gestão aparecem somente em contagens e desfechos.
-Os tempos vêm apenas do BMv2, onde foram medidos.
+O modelo de eventos aparece somente em contagens e desfechos. Os tempos e a
+comparação com o 802.1X/RADIUS vêm do BMv2, onde foram medidos.
 """
 
 from __future__ import annotations
@@ -16,16 +16,32 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from avaliacao import eventos, gestao  # noqa: E402
+from avaliacao import eventos  # noqa: E402
 from avaliacao.registros import RESULTS, read_csv, write_csv  # noqa: E402
 
-COUNTS = ("pre_requisitos", "mensagens", "acoes_humanas", "auditoria")
-COUNT_NAMES = {
-    "pre_requisitos": "Pré-requisitos no dispositivo",
-    "mensagens": "Operações de controle",
-    "acoes_humanas": "Ações humanas no evento",
-    "auditoria": "Registros de auditoria",
+OBSERVED, RADIUS = "Identidade observada", "802.1X/RADIUS"
+# evento, caso de cada cenário, medida comum aos dois, ações humanas no evento
+COMPARISON = (
+    ("Reentrada", ("C01", "R01"), "readmissao_ms", 0),
+    ("Clone simultâneo", ("C04", "R04"), None, 0),
+    ("Clone sequencial", ("C05", "R05"), None, 0),
+    ("Revogação", ("C03", "R03"), "retirada_ms", 1),
+)
+OUTCOMES = {
+    "C01": "Autorizado na porta nova",
+    "R01": "Autorizado na porta nova",
+    "C04": "Clone recusado; legítimo perde o acesso",
+    "R04": "Clone recusado; legítimo mantém o acesso",
+    "C05": "Clone aceito",
+    "R05": "Clone recusado; legítimo volta a ter acesso",
+    "C03": "Acesso retirado",
+    "R03": "Acesso retirado",
 }
+CHART_ROWS = (
+    ("Retirada após a\nqueda do enlace", "retirada_ms", ("C01", "R01")),
+    ("Acesso na\nporta nova", "readmissao_ms", ("C01", "R01")),
+    ("Retirada após\na revogação", "retirada_ms", ("C03", "R03")),
+)
 # caso do ciclo de vida, medida, evento que inicia a contagem
 REMOVALS = (
     ("C01", "retirada_ms", "Queda do enlace"),
@@ -37,6 +53,7 @@ MEASURES = {
     "retirada_ms": "retirada",
     "recusa_ms": "recusa",
     "readmissao_ms": "readmissão",
+    "readmissao_do_legitimo_ms": "readmissão do legítimo",
     "admissao_do_clone_ms": "admissão do clone",
     "recusa_do_clone_apos_retorno_ms": "recusa do clone após o retorno",
 }
@@ -44,7 +61,12 @@ PROBES = {
     "sondas_aceitas_na_porta_antiga": "porta antiga",
     "sondas_aceitas_na_porta_nova_antes_da_lease": "porta nova antes da lease",
     "sondas_aceitas_do_clone": "clone",
+    "sondas_aceitas_do_legitimo": "legítimo durante a tentativa",
     "sondas_aceitas_do_legitimo_no_retorno": "legítimo no retorno",
+}
+SENT = {
+    "sondas_aceitas_na_porta_antiga": "sondas_enviadas_pela_porta_antiga",
+    "sondas_aceitas_do_legitimo": "sondas_enviadas_pelo_legitimo",
 }
 BLUE, ORANGE = "#257de0", "#f47230"
 INK, MUTED, GRID = "#191919", "#666666", "#e4e4e4"
@@ -86,19 +108,33 @@ def events_table(records: Sequence[Mapping[str, str]]) -> list[dict[str, object]
     return table
 
 
-def management_table(records: Sequence[Mapping[str, str]]) -> list[dict[str, object]]:
+def _count(values: Sequence[int]) -> str:
+    return str(values[0]) if len(values) == 1 else f"{values[0]} a {values[-1]}"
+
+
+def comparison_table(lifecycle: Mapping[str, object]) -> list[dict[str, object]]:
+    """Os quatro eventos medidos nos dois cenários, no mesmo switch."""
+
     table = []
-    for case, name in gestao.CASES.items():
-        for scenario in gestao.SCENARIOS:
-            rows = [row for row in records if (row["caso"], row["cenario"]) == (case, scenario)]
+    for event, cases, measure, actions in COMPARISON:
+        for scenario, case in zip((OBSERVED, RADIUS), cases):
+            data = lifecycle["casos"][case]
+            if data["conforme_previsto"] != data["n"]:
+                raise ValueError(f"{case} teve repetições fora do previsto")
             table.append(
                 {
-                    "caso": case,
-                    "nome": name,
+                    "evento": event,
                     "cenario": scenario,
-                    **{field: int(constant(rows, field)) for field in COUNTS},
-                    "resultado": constant(rows, "resultado"),
-                    "blocos": len(rows),
+                    "caso": case,
+                    "exige_no_dispositivo": "nada" if scenario == OBSERVED else "suplicante e credencial",
+                    "mensagens_eapol": _count(data.get("mensagens_eapol", [0])),
+                    "mensagens_radius": _count(data.get("mensagens_radius", [0])),
+                    "acoes_humanas": actions,
+                    "medida": MEASURES[measure] if measure else "",
+                    "mediana_ms": number(data[measure]["p50"]) if measure else "",
+                    "p95_ms": number(data[measure]["p95"]) if measure else "",
+                    "resultado": OUTCOMES[case],
+                    "repeticoes": data["n"],
                 }
             )
     return table
@@ -148,25 +184,31 @@ def removal_chart(lifecycle: Mapping[str, object], path: Path) -> None:
     plt.close(figure)
 
 
-def management_chart(table: Sequence[Mapping[str, object]], path: Path) -> None:
+def comparison_chart(lifecycle: Mapping[str, object], path: Path) -> None:
+    """Um ponto por repetição, nos dois cenários."""
+
     plt = _style()
-    figure, axes = plt.subplots(1, len(COUNTS), figsize=(11, 3.8), sharey=True, sharex=True, layout="constrained")
-    cases = list(gestao.CASES)
-    for axis, field in zip(axes, COUNTS):
-        for shift, scenario, color in ((-0.19, gestao.OBSERVED, BLUE), (0.19, gestao.RADIUS, ORANGE)):
-            values = [next(row[field] for row in table if (row["caso"], row["cenario"]) == (case, scenario)) for case in cases]
-            axis.barh([index + shift for index in range(len(cases))], values, height=0.34, color=color, label=scenario)
-            for index, value in enumerate(values):
-                axis.text(value + 0.15, index + shift, str(value), va="center", fontsize=9)
-        axis.set_title(COUNT_NAMES[field], loc="left", fontsize=10)
-        axis.set_xlim(0, 8)
-        axis.set_xticks([])
-        axis.grid(visible=False)
-        axis.spines["bottom"].set_visible(False)
-        axis.axvline(0, color=MUTED, linewidth=0.8)
-    axes[0].set_yticks(range(len(cases)), [f"{case} {gestao.CASES[case]}" for case in cases])
-    axes[0].invert_yaxis()
-    figure.legend(*axes[0].get_legend_handles_labels(), loc="outside lower center", ncols=2, frameon=False)
+    figure, axis = plt.subplots(figsize=(8, 4.2), layout="constrained")
+    highest = 0.0
+    for row, (_, field, cases) in enumerate(CHART_ROWS):
+        for shift, case, scenario, color in zip((-0.2, 0.2), cases, (OBSERVED, RADIUS), (BLUE, ORANGE)):
+            values = [record[field] for record in lifecycle["registros"] if record["caso"] == case]
+            highest = max(highest, *values)
+            offsets = [((index * 7) % 11 - 5) * 0.014 for index in range(len(values))]
+            axis.scatter(
+                values, [row + shift + offset for offset in offsets], s=30, color=color, edgecolor="white", linewidth=0.8,
+                label=scenario if row == 0 else None,
+            )  # fmt: skip
+            median = lifecycle["casos"][case][field]["p50"]
+            axis.plot([median, median], [row + shift - 0.13, row + shift + 0.13], color=INK, linewidth=2)
+            axis.text(max(values) + 0.35, row + shift, f"mediana {number(median)}", ha="left", va="center", fontsize=9)
+    axis.set_yticks(range(len(CHART_ROWS)), [label for label, *_ in CHART_ROWS])
+    axis.set_ylim(len(CHART_ROWS) - 0.5, -0.5)
+    axis.set_xlim(0, highest * 1.2)
+    axis.grid(axis="y", visible=False)
+    axis.set_xlabel("Tempo medido no BMv2 (ms)")
+    axis.set_title(f"Os dois cenários no mesmo switch, {lifecycle['repeticoes']} repetições por evento", loc="left", fontsize=11)
+    figure.legend(*axis.get_legend_handles_labels(), loc="outside lower center", ncols=2, frameon=False)
     path.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(path)
     plt.close(figure)
@@ -178,7 +220,6 @@ def _interval(measure: Mapping[str, float]) -> str:
 
 def report(
     events: Sequence[Mapping[str, object]],
-    management: Sequence[Mapping[str, object]],
     functional: Mapping[str, object],
     lifecycle: Mapping[str, object],
 ) -> str:
@@ -190,7 +231,7 @@ def report(
         accepted = []
         for key, name in PROBES.items():
             if key in data:
-                sent = data["sondas_enviadas_pela_porta_antiga"] if key == "sondas_aceitas_na_porta_antiga" else None
+                sent = data.get(SENT.get(key, ""))
                 accepted.append(f"{name}: {data[key]}" + (f" de {sent}" if sent else ""))
         lifecycle_rows.append((case, data["nome"], f"{data['conforme_previsto']}/{data['n']}", times or "sem retirada", "; ".join(accepted) or "–"))
     sections = [
@@ -215,6 +256,25 @@ def report(
         "declarado da proposta.",
         markdown(("Caso", "Evento", "Conforme previsto", "Tempos", "Sondas aceitas"), lifecycle_rows),
         "![Retirada da lease no BMv2](figuras/retirada_da_lease.png)",
+        "## BMv2: comparação com 802.1X/RADIUS",
+        "Os casos R01, R03, R04 e R05 usam "
+        + ", ".join(f"{name} {version}" for name, version in lifecycle["programas_802_1x"].items())
+        + ", com EAP-TLS, no mesmo switch e nos mesmos blocos. O clone copia o MAC e o nome do dispositivo, mas não tem "
+        "a credencial. As mensagens foram contadas nas interfaces. Na reentrada, o tempo começa na observação ou no EAPOL-Start "
+        "e termina na primeira entrega. O da identidade observada não inclui a coleta dos sinais, que são fornecidos à "
+        "controladora. Na revogação, começa no pedido à controladora ou no Disconnect-Request e termina na retirada confirmada.",
+        markdown(
+            ("Evento", "Cenário", "Exige no dispositivo", "EAPOL", "RADIUS", "Ações humanas", "Tempo (ms)", "Resultado"),
+            [
+                (
+                    row["evento"], row["cenario"], row["exige_no_dispositivo"], row["mensagens_eapol"], row["mensagens_radius"],
+                    row["acoes_humanas"], f"{row['mediana_ms']} ({row['p95_ms']})" if row["mediana_ms"] else "–",
+                    f"{row['resultado']} ({row['repeticoes']}/{row['repeticoes']})",
+                )
+                for row in comparison_table(lifecycle)
+            ],
+        ),  # fmt: skip
+        "![Tempos nos dois cenários](figuras/comparacao.png)",
         "## Modelo de eventos do motor",
         markdown(
             ("Caso", "Evento", "Decisão", "Portas autorizadas", "Histórico", "Falsa aceitação"),
@@ -226,31 +286,22 @@ def report(
                 for row in events
             ],
         ),  # fmt: skip
-        "## Modelo de gestão",
-        markdown(
-            ("Caso", "Cenário", *COUNT_NAMES.values(), "Resultado"),
-            [
-                (f"{row['caso']} {row['nome']}", row["cenario"], *(row[field] for field in COUNTS), f"{row['resultado']} ({row['blocos']}/{row['blocos']})")
-                for row in management
-            ],
-        ),
-        "![Contagens do modelo de gestão](figuras/gestao.png)",
     ]
     return "\n\n".join(sections) + "\n"
 
 
 def main() -> int:
     events = events_table(read_csv(RESULTS / "eventos" / "registros.csv"))
-    management = management_table(read_csv(RESULTS / "gestao" / "registros.csv"))
     functional, lifecycle = (
         json.loads((RESULTS / "bmv2" / name).read_text(encoding="utf-8")) for name in ("funcional.json", "ciclo_de_vida.json")
     )
     write_csv(RESULTS / "eventos" / "tabela_eventos.csv", events, list(events[0]))
-    write_csv(RESULTS / "gestao" / "tabela_gestao.csv", management, list(management[0]))
+    comparison = comparison_table(lifecycle)
+    write_csv(RESULTS / "bmv2" / "tabela_comparacao.csv", comparison, list(comparison[0]))
     removal_chart(lifecycle, RESULTS / "figuras" / "retirada_da_lease.png")
-    management_chart(management, RESULTS / "figuras" / "gestao.png")
+    comparison_chart(lifecycle, RESULTS / "figuras" / "comparacao.png")
     output = RESULTS / "README.md"
-    output.write_text(report(events, management, functional, lifecycle), encoding="utf-8")
+    output.write_text(report(events, functional, lifecycle), encoding="utf-8")
     print(output)
     return 0
 

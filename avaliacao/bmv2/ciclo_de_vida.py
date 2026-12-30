@@ -13,140 +13,30 @@ Casos:
 * C03 revogação pelo operador
 * C04 clone simultâneo na porta 4
 * C05 clone sequencial na porta 4 e retorno do dispositivo legítimo à porta 1
+
+Os casos R01, R03, R04 e R05 repetem os eventos de mesmo número com 802.1X e
+FreeRADIUS reais (``dot1x.py``), no mesmo switch e com as mesmas sondas. Neles,
+o clone copia o MAC e o nome do dispositivo, mas não tem a credencial.
 """
 
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import random
-import select
-import socket
-import struct
 import sys
-import threading
 import time
-from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from avaliacao.bmv2 import quadros  # noqa: E402
-from avaliacao.bmv2.cliente import Controller, lab_signals, summary, tested_code  # noqa: E402
-
-OLD_PORT, NEW_PORT = 1, 4
-OUTPUT = "p4h2"
-RESOURCE = "02:00:00:00:02:02"
-INTERVAL_S = 0.001
-SETTLE_S = 0.05
-WINDOW_S = 0.25
-# A recusa só é considerada persistente com ao menos este número de sondas
-# seguidas sem entrega.
-MIN_REFUSED = 100
-SIOCGIFFLAGS, SIOCSIFFLAGS, IFF_UP = 0x8913, 0x8914, 0x1
-
-
-def interface_of(port: int) -> str:
-    return f"p4h{port}"
-
-
-def set_link(port: int, up: bool) -> None:
-    """Derruba ou levanta a interface do dispositivo ligado à porta."""
-
-    name = interface_of(port).encode()
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as control:
-        request = fcntl.ioctl(control, SIOCGIFFLAGS, struct.pack("16sH14x", name, 0))
-        flags = struct.unpack("16sH14x", request)[1]
-        flags = flags | IFF_UP if up else flags & ~IFF_UP
-        fcntl.ioctl(control, SIOCSIFFLAGS, struct.pack("16sH14x", name, flags))
-
-
-@dataclass
-class Probes:
-    """Sondas contínuas de um conjunto de portas e recepção no recurso local."""
-
-    ports: tuple[int, ...]
-    sent: dict[int, list[int]] = field(default_factory=dict)
-    received: dict[int, dict[int, int]] = field(default_factory=dict)
-
-    def __enter__(self) -> "Probes":
-        self._stop = threading.Event()
-        self._run = f"{time.monotonic_ns():x}"
-        self._receiver = quadros.open_receiver(OUTPUT)
-        self._threads = [threading.Thread(target=self._receive, daemon=True)]
-        for port in self.ports:
-            self.sent[port], self.received[port] = [], {}
-            self._threads.append(threading.Thread(target=self._send, args=(port,), daemon=True))
-        for thread in self._threads:
-            thread.start()
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        self._stop.set()
-        for thread in self._threads:
-            thread.join()
-        self._receiver.close()
-
-    def _send(self, port: int) -> None:
-        source = lab_signals()["source_mac"]
-        sender = quadros.open_sender(interface_of(port))
-        sent = self.sent[port]
-        following = time.monotonic()
-        try:
-            while not self._stop.is_set():
-                frame = quadros.build(source, RESOURCE, f"{self._run}/{port}/{len(sent)}/".encode())
-                try:
-                    sender.send(frame)
-                    # Marcado depois do envio: se o processo for interrompido
-                    # no meio, o tempo de recusa fica maior, nunca menor.
-                    sent.append(time.monotonic_ns())
-                except OSError:
-                    pass  # enlace derrubado pelo próprio teste
-                following = max(following + INTERVAL_S, time.monotonic())
-                time.sleep(max(0.0, following - time.monotonic()))
-        finally:
-            sender.close()
-
-    def _receive(self) -> None:
-        # Continua por um instante após o fim do envio para receber o que
-        # ainda está em trânsito.
-        limit = None
-        while limit is None or time.monotonic() < limit:
-            if limit is None and self._stop.is_set():
-                limit = time.monotonic() + 0.03
-            if not select.select([self._receiver], [], [], 0.005)[0]:
-                continue
-            moment = time.monotonic_ns()
-            parts = quadros.receive(self._receiver).payload.split(b"/")
-            if len(parts) >= 4 and parts[0].decode(errors="ignore") == self._run:
-                self.received[int(parts[1])].setdefault(int(parts[2]), moment)
-
-    def accepted_after(self, port: int, since_ns: int) -> tuple[int, int]:
-        """Sondas aceitas e enviadas pela porta a partir de um instante."""
-
-        numbers = [index for index, moment in enumerate(self.sent[port]) if moment >= since_ns]
-        return sum(index in self.received[port] for index in numbers), len(numbers)
-
-    def refusal_ms(self, port: int, since_ns: int) -> float:
-        """Tempo até a primeira sonda de uma sequência só de recusas."""
-
-        last = max(self.received[port], default=-1)
-        refused = self.sent[port][last + 1 :]
-        if len(refused) < MIN_REFUSED:
-            raise RuntimeError(f"porta {port}: a recusa não foi persistente ({len(refused)} sondas)")
-        return max(0.0, (refused[0] - since_ns) / 1e6)
-
-    def first_delivery_ms(self, port: int, since_ns: int) -> float:
-        moments = [
-            moment for index, moment in self.received[port].items() if self.sent[port][index] >= since_ns
-        ]
-        if not moments:
-            raise RuntimeError(f"porta {port}: nenhuma sonda entregue")
-        return (min(moments) - since_ns) / 1e6
-
+from avaliacao.bmv2.cliente import Controller, summary, tested_code  # noqa: E402
+from avaliacao.bmv2.dot1x import FORGED, LEGITIMATE, Dot1xLab, versions  # noqa: E402
+from avaliacao.bmv2.sondas import (  # noqa: E402
+    INTERVAL_S, MIN_REFUSED, NEW_PORT, OLD_PORT, SETTLE_S, WINDOW_S, Probes, set_link,
+)  # fmt: skip
 
 def _prepare(controller: Controller, **fields: object) -> dict[str, object]:
     controller.call("reset")
@@ -288,6 +178,114 @@ def case_sequential(controller: Controller) -> dict[str, object]:
     }
 
 
+def radius_move(lab: Dot1xLab) -> dict[str, object]:
+    lab.prepare()
+    with Probes((OLD_PORT, NEW_PORT)) as probes:
+        time.sleep(SETTLE_S)
+        result: dict[str, object] = dict(_unplug(lab.controller))
+        lab.leave(OLD_PORT)
+        # Outro equipamento ocupa a porta antiga com o mesmo MAC.
+        set_link(OLD_PORT, True)
+        back_ns = time.monotonic_ns()
+        time.sleep(SETTLE_S)
+        since = len(lab.messages)
+        lab.connect(NEW_PORT, LEGITIMATE)
+        start = lab.wait_message(NEW_PORT, "EAPOL-Start", since)
+        lab.wait_authorized([NEW_PORT])
+        time.sleep(WINDOW_S)
+    accepted, sent = probes.accepted_after(OLD_PORT, back_ns)
+    early = sum(probes.sent[NEW_PORT][index] < start.moment_ns - 5_000_000 for index in probes.received[NEW_PORT])
+    result.update(
+        {
+            "readmissao_ms": probes.first_delivery_ms(NEW_PORT, start.moment_ns),
+            "sondas_aceitas_na_porta_antiga": accepted,
+            "sondas_enviadas_pela_porta_antiga": sent,
+            "sondas_aceitas_na_porta_nova_antes_da_lease": early,
+            **lab.count(since, port=NEW_PORT),
+        }
+    )
+    result["passou"] = accepted == 0 and sent >= MIN_REFUSED and early == 0
+    return result
+
+
+def radius_revoke(lab: Dot1xLab) -> dict[str, object]:
+    lab.prepare()
+    lab.controller.call("events")
+    with Probes((OLD_PORT,)) as probes:
+        time.sleep(SETTLE_S)
+        since = len(lab.messages)
+        lab.revoke()
+        start = lab.wait_message(OLD_PORT, "Disconnect-Request", since)
+        event = lab.controller.wait_event("deauthorize")
+        lab.wait_message(OLD_PORT, "Accounting-Response", since)
+        exchanged = lab.count(since, port=OLD_PORT)
+        time.sleep(SETTLE_S)
+        since = len(lab.messages)
+        lab.connect(OLD_PORT, LEGITIMATE)
+        lab.wait_message(OLD_PORT, "Access-Reject", since)
+        time.sleep(WINDOW_S)
+    return {
+        "retirada_ms": (event["denied_ns"] - start.moment_ns) / 1e6,
+        "recusa_ms": probes.refusal_ms(OLD_PORT, start.moment_ns),
+        "nova_autenticacao_aceita": bool(lab.authorized_ports()),
+        **exchanged,
+        "passou": not lab.authorized_ports() and bool(probes.received[OLD_PORT]),
+    }
+
+
+def radius_simultaneous(lab: Dot1xLab) -> dict[str, object]:
+    lab.prepare()
+    with Probes((OLD_PORT, NEW_PORT)) as probes:
+        time.sleep(SETTLE_S)
+        since = len(lab.messages)
+        start_ns = time.monotonic_ns()
+        lab.connect(NEW_PORT, FORGED)
+        lab.wait_message(NEW_PORT, "Access-Reject", since)
+        time.sleep(WINDOW_S)
+        end_ns = time.monotonic_ns()
+        ports = lab.authorized_ports()
+    clone = len(probes.received[NEW_PORT])
+    numbers = [index for index, moment in enumerate(probes.sent[OLD_PORT]) if start_ns <= moment < end_ns - 5_000_000]
+    legitimate = sum(index in probes.received[OLD_PORT] for index in numbers)
+    return {
+        "clone_aceito": NEW_PORT in ports,
+        "sondas_aceitas_do_clone": clone,
+        "sondas_aceitas_do_legitimo": legitimate,
+        "sondas_enviadas_pelo_legitimo": len(numbers),
+        **lab.count(since, port=NEW_PORT),
+        "passou": ports == [OLD_PORT] and clone == 0 and legitimate > 0.95 * len(numbers),
+    }
+
+
+def radius_sequential(lab: Dot1xLab) -> dict[str, object]:
+    lab.prepare()
+    with Probes((OLD_PORT, NEW_PORT)) as probes:
+        time.sleep(SETTLE_S)
+        _unplug(lab.controller)
+        lab.leave(OLD_PORT)
+        since = len(lab.messages)
+        lab.connect(NEW_PORT, FORGED)
+        lab.wait_message(NEW_PORT, "Access-Reject", since)
+        time.sleep(SETTLE_S)
+        clone_accepted = bool(lab.authorized_ports())
+        exchanged = lab.count(since, port=NEW_PORT)
+        # O dispositivo legítimo volta à porta original.
+        set_link(OLD_PORT, True)
+        returned = len(lab.messages)
+        lab.connect(OLD_PORT, LEGITIMATE)
+        start = lab.wait_message(OLD_PORT, "EAPOL-Start", returned)
+        lab.wait_authorized([OLD_PORT])
+        time.sleep(WINDOW_S)
+    clone = len(probes.received[NEW_PORT])
+    return {
+        "clone_aceito": clone_accepted,
+        "sondas_aceitas_do_clone": clone,
+        "readmissao_do_legitimo_ms": probes.first_delivery_ms(OLD_PORT, start.moment_ns),
+        **exchanged,
+        "passou": not clone_accepted and clone == 0,
+    }
+
+
 CASES = {
     "C00": ("controle sem evento de enlace", case_control),
     "C01": ("mudança de porta", case_move),
@@ -295,21 +293,30 @@ CASES = {
     "C03": ("revogação", case_revoke),
     "C04": ("clone simultâneo", case_simultaneous),
     "C05": ("clone sequencial e retorno do legítimo", case_sequential),
+    "R01": ("802.1X: mudança de porta", radius_move),
+    "R03": ("802.1X: revogação", radius_revoke),
+    "R04": ("802.1X: clone simultâneo sem credencial", radius_simultaneous),
+    "R05": ("802.1X: clone sequencial sem credencial e retorno do legítimo", radius_sequential),
 }
 
 
 def run(repetitions: int, seed: int) -> dict[str, object]:
     controller = Controller()
     records: list[dict[str, object]] = []
-    for block in range(1, repetitions + 1):
-        order = list(CASES)
-        random.Random(seed + block).shuffle(order)
-        for case in order:
-            try:
-                result = CASES[case][1](controller)
-            finally:
-                set_link(OLD_PORT, True)
-            records.append({"bloco": block, "caso": case, **result})
+    with Dot1xLab() as lab:
+        for block in range(1, repetitions + 1):
+            order = list(CASES)
+            random.Random(seed + block).shuffle(order)
+            for case in order:
+                try:
+                    if case.startswith("R"):
+                        result = CASES[case][1](lab)
+                        lab.release()
+                    else:
+                        result = CASES[case][1](controller)
+                finally:
+                    set_link(OLD_PORT, True)
+                records.append({"bloco": block, "caso": case, **result})
     controller.call("reset")
 
     cases = {}
@@ -317,18 +324,21 @@ def run(repetitions: int, seed: int) -> dict[str, object]:
         rows = [record for record in records if record["caso"] == case]
         times = [key for key in rows[0] if key.endswith("_ms")]
         probes = [key for key in rows[0] if key.startswith("sondas_")]
+        messages = [key for key in rows[0] if key.startswith("mensagens_")]
         cases[case] = {
             "nome": name,
             "n": len(rows),
             "conforme_previsto": sum(bool(row["passou"]) for row in rows),
             **{key: summary([row[key] for row in rows]) for key in times},
             **{key: sum(row[key] for row in rows) for key in probes},
+            **{key: sorted({row[key] for row in rows}) for key in messages},
         }
     return {
         "teste": "ciclo de vida",
         "repeticoes": repetitions,
         "semente": seed,
         "codigo_sha256": tested_code(),
+        "programas_802_1x": versions(),
         "intervalo_entre_sondas_ms": INTERVAL_S * 1000,
         "casos": cases,
         "aprovado": all(bool(record["passou"]) for record in records),

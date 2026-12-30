@@ -32,8 +32,10 @@ services:
       bmv2: {condition: service_started}
     entrypoint: ["/p4runtime-sh/venv/bin/python3", "-B", "controladora/servico.py"]
 
+  # Além das sondas, executa o FreeRADIUS, o hostapd e o wpa_supplicant.
   testes:
-    image: identidade-observada/bmv2
+    build: radius
+    image: identidade-observada/testes
     platform: linux/amd64
     privileged: true
     network_mode: "service:bmv2"

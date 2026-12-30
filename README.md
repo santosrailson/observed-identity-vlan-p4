@@ -31,10 +31,10 @@ completas estão em [`resultados/`](resultados/README.md).
 | --- | --- |
 | Os quadros autorizados chegam? | 5 entregas esperadas, 30/30 em cada uma |
 | Os quadros proibidos vazam? | 5 casos, 0/30 em cada um |
-| Depois da mudança de porta, a porta antiga ainda aceita quadros? | 0 de 9203 sondas |
-| E se a controladora ignorar a queda do enlace? | 7348 de 7348 sondas aceitas |
-| Em quanto tempo a autorização sai do *switch*? | medianas de 2,12 a 2,77 ms, conforme o evento |
-| Em quanto tempo a porta nova funciona após a observação? | mediana de 6,71 ms |
+| Depois da mudança de porta, a porta antiga ainda aceita quadros? | 0 de 9190 sondas |
+| E se a controladora ignorar a queda do enlace? | 7352 de 7352 sondas aceitas |
+| Em quanto tempo a autorização sai do *switch*? | medianas de 2,07 a 2,65 ms, conforme o evento |
+| Em quanto tempo a porta nova funciona após a observação? | mediana de 6,38 ms |
 | O clone simultâneo recebe acesso? | não, 0 sondas aceitas, mas o legítimo também é bloqueado |
 | O clone sequencial recebe acesso? | **sim, 30/30**, até o dispositivo legítimo voltar à rede |
 
@@ -42,31 +42,45 @@ completas estão em [`resultados/`](resultados/README.md).
 
 Os tempos são do BMv2 em contêiner e não estimam o desempenho de um ASIC.
 
-### Comparação da gestão com 802.1X/RADIUS
+### Comparação com 802.1X/RADIUS
 
-O cenário 802.1X/RADIUS é um **modelo semântico** do fluxo de portas
-*colorless* da Juniper. Nenhum equipamento Juniper nem servidor RADIUS foi
-executado, por isso a comparação usa apenas contagens e desfechos.
+A comparação usa **autenticação 802.1X real**, no mesmo *switch* e com as mesmas
+sondas: `wpa_supplicant` como suplicante, `hostapd` como autenticador e
+FreeRADIUS como servidor, com EAP-TLS. Como o `hostapd` não programa o BMv2, um
+adaptador lê a VLAN no *Access-Accept* e pede à controladora a mesma entrada
+usada pela *lease*. Muda só quem decide a autorização.
 
-![Contagens por caso nos dois cenários](resultados/figuras/gestao.png)
+| Evento | Identidade observada | 802.1X/RADIUS |
+| --- | --- | --- |
+| Exigência no dispositivo | nenhuma | suplicante e credencial |
+| Reentrada | acesso, 0 mensagens de autenticação | acesso, 28 mensagens (EAPOL e RADIUS) |
+| Clone simultâneo | recusado, mas o legítimo perde o acesso | recusado, e o legítimo mantém o acesso |
+| Clone sequencial | **aceito, 30/30** | recusado, 30/30 |
+| Revogação | mediana de 2,25 ms | mediana de 2,25 ms |
+
+![Tempos medidos nos dois cenários](resultados/figuras/comparacao.png)
+
+O tempo de acesso na porta nova não inclui a coleta dos sinais na identidade
+observada, mas inclui toda a autenticação no 802.1X. Por isso, a diferença não
+indica que a proposta seja mais rápida.
 
 ![Clone simultâneo e clone sequencial](docs/figuras/clones.png)
 
 ## Como executar
 
-Testes e modelos exigem Python 3.10 ou superior:
+Os testes e o modelo de eventos exigem Python 3.10 ou superior:
 
 ```bash
 python3 -m pip install -r requirements.txt
 python3 -m unittest discover -s tests -t .
 
 python3 -m avaliacao.eventos      # casos E13 a E17
-python3 -m avaliacao.gestao       # casos G01 a G04
 python3 -m avaliacao.relatorio    # tabelas e gráficos em resultados/
 ```
 
 O teste no BMv2 exige Docker com Compose. Ele compila o programa P4, inicia o
-*switch* e a controladora e executa os casos em cerca de dois minutos:
+*switch*, a controladora e o cenário 802.1X e executa os casos em cerca de
+doze minutos:
 
 ```bash
 bash avaliacao/bmv2/executar.sh
@@ -86,7 +100,7 @@ python3 -m controladora.painel --demo          # http://127.0.0.1:8080
 | --- | --- |
 | [`p4/`](p4/) | programa P4₁₆ e compilação |
 | [`controladora/`](controladora/) | motor de identidade, inventário, plano de entradas, aplicador P4Runtime, eventos de enlace e painel |
-| [`avaliacao/`](avaliacao/) | modelos de eventos e de gestão, testes no BMv2 e geração das tabelas |
+| [`avaliacao/`](avaliacao/) | modelo de eventos, testes no BMv2, cenário 802.1X/RADIUS e geração das tabelas |
 | [`resultados/`](resultados/) | registros das coletas, tabelas e gráficos |
 | [`tests/`](tests/) | testes automatizados |
 | [`docs/`](docs/) | figuras e [apresentação](docs/apresentacao.pdf) |
@@ -107,6 +121,10 @@ No programa [`identidade_observada.p4`](p4/identidade_observada.p4), todas as
 tabelas descartam por padrão. Portas *access* recusam quadros marcados, e a
 porta *trunk* aceita somente as VLANs permitidas.
 
+O cenário 802.1X fica em [`dot1x.py`](avaliacao/bmv2/dot1x.py) e em
+[`radius/`](avaliacao/bmv2/radius/). As chaves e os certificados são gerados a
+cada execução.
+
 ## Limites
 
 - **Clone sequencial.** Quem copia os quatro sinais e espera a queda do enlace é
@@ -118,6 +136,8 @@ porta *trunk* aceita somente as VLANs permitidas.
 - **Escala.** O teste usa um *switch* BMv2, uma controladora e um dispositivo
   móvel. Os eventos de enlace são lidos das interfaces do hospedeiro, já que o
   P4Runtime não os informa.
+- **Referência em software.** O 802.1X usa o `hostapd` como autenticador e não
+  representa um *switch* comercial.
 
 As chaves e os identificadores do laboratório são sintéticos. A versão anterior,
 com a referência criptográfica, continua no histórico, no
