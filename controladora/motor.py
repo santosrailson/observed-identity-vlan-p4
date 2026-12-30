@@ -8,10 +8,10 @@ sinais observáveis. Portanto, o tag não muda quando um dispositivo muda de
 porta e não revela o identificador de cadastro.
 
 O plano de dados recebe somente uma lease efêmera por
-``(ingress_port, source_mac)``. O histórico persistido também é restrito: ele
-contém apenas mudanças de porta, colisões simultâneas de identidade/MAC e suas
-resoluções. Não há log de tráfego normal nem inventário completo exposto pelo
-relatório.
+``(ingress_port, source_mac)``. A controladora guarda dois registros: as
+conexões aceitas (dispositivo, porta, início e fim) e os eventos de identidade
+(mudanças de porta, clones recusados, colisões e suas resoluções). O tráfego dos
+dispositivos não é registrado.
 """
 
 from __future__ import annotations
@@ -23,16 +23,21 @@ import os
 import socket
 import time
 import uuid
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterable, Mapping
+from typing import Callable, Iterable, Mapping
 
 from .inventario import SQLiteIdentityStore
 from .laboratorio import LabDevice
 
 
 QUARANTINE_VLAN = 999
+# Uma porta só vence a disputa pelo histórico se somar este tempo de conexão e
+# ao menos este múltiplo do tempo da outra porta.
+MINIMUM_HISTORY_NS = 300_000_000_000
+HISTORY_FACTOR = 2
 FINGERPRINT_TAG_VERSION = "v1"
 # Chave determinística e exclusivamente didática. Uma implantação deve receber
 # a chave de um gerenciador de segredos durante o enrollment, nunca reutilizar
@@ -244,18 +249,17 @@ def observation_for(
 
 
 class ObservedIdentityEngine:
-    """Classificação central, contenção de duplicidade e histórico mínimo.
+    """Classificação central, contenção de duplicidade e histórico de conexões.
 
-    Se o mesmo ``fingerprint_tag`` estiver ativo em duas portas, todas as
-    leases desse tag são removidas. Também há contenção independente para o
-    mesmo MAC simultâneo em duas portas, inclusive quando os sinais restantes
-    não resolvem para o mesmo perfil. Ambos os casos ficam bloqueados até
-    revisão explícita do operador.
+    Se o mesmo ``fingerprint_tag`` ou o mesmo MAC aparecer em duas portas ao
+    mesmo tempo, o motor compara o tempo de conexão que o dispositivo acumulou
+    em cada uma. A porta habitual fica com o acesso e a outra é recusada como
+    clone (``clone_refused``). Se o histórico não decidir, as duas ficam
+    bloqueadas até a revisão do operador (``identity_collision``).
 
-    O histórico contém somente ``port_change``, ``identity_collision`` e a
-    resolução explícita de uma colisão. Uma mudança observada sem credencial do
-    endpoint continua sendo uma inferência: ela pode ser mobilidade legítima
-    ou clone sequencial e é marcada como tal.
+    O histórico mostra o hábito do dispositivo e não prova quem ele é. Uma
+    mudança com a porta antiga desligada também continua sendo uma inferência:
+    pode ser mobilidade legítima ou clone sequencial, e é marcada como tal.
     """
 
     WEIGHTS = {
@@ -276,6 +280,8 @@ class ObservedIdentityEngine:
         quarantine_vlan: int = QUARANTINE_VLAN,
         audit_log_path: Path | None = None,
         identity_store: SQLiteIdentityStore | None = None,
+        minimum_history_ns: int = MINIMUM_HISTORY_NS,
+        history_factor: float = HISTORY_FACTOR,
     ) -> None:
         if not 0 < confidence_threshold <= 1:
             raise ValueError("confidence_threshold deve estar entre 0 e 1")
@@ -285,6 +291,8 @@ class ObservedIdentityEngine:
             raise ValueError("lease_ttl_ns deve ser positivo")
         if movement_correlation_window_ns <= 0:
             raise ValueError("movement_correlation_window_ns deve ser positivo")
+        if minimum_history_ns <= 0 or history_factor <= 1:
+            raise ValueError("o histórico exige tempo mínimo positivo e fator maior que 1")
 
         # A base é a fonte de verdade para um controlador persistente. Perfis
         # fornecidos junto ao store são somente bootstrap explícito do
@@ -328,6 +336,23 @@ class ObservedIdentityEngine:
         self._conflict_counter = counters.conflict if counters is not None else 0
         self._history_counter = counters.history if counters is not None else 0
         self.last_link_down_operations: list[dict[str, object]] = []
+        self.minimum_history_ns = int(minimum_history_ns)
+        self.history_factor = float(history_factor)
+        # Conexões abertas e tempo já encerrado por dispositivo e porta. O que
+        # estava aberto quando a controladora parou não soma tempo.
+        self._open_connections: dict[tuple[int, str], dict[str, object]] = {}
+        self._port_time_ns: dict[tuple[str, int], int] = {}
+        self._recent_connections: deque[dict[str, object]] = deque(maxlen=200)
+        if identity_store is not None:
+            identity_store.close_interrupted_connections()
+            self._port_time_ns = identity_store.load_port_time()
+            self._recent_connections.extend(identity_store.load_connections(limit=200))
+        # Um clone que insiste gera um único evento até a porta cair ou a
+        # conexão mantida terminar.
+        self._refused: set[tuple[str, int, str]] = set()
+        # Com um switch real, a gravação em disco espera a retirada da lease.
+        self.defer_writes = False
+        self._pending_writes: list[Callable[[], None]] = []
         self._rebuild_conflict_indexes()
 
     def _rebuild_conflict_indexes(self) -> None:
@@ -401,10 +426,129 @@ class ObservedIdentityEngine:
             destination.flush()
             os.fsync(destination.fileno())
 
+    def _persist(self, write: Callable[[], None]) -> None:
+        if self.defer_writes:
+            self._pending_writes.append(write)
+        else:
+            write()
+
+    def flush_writes(self) -> None:
+        """Grava o que foi adiado, depois que o switch já foi atualizado."""
+
+        while self._pending_writes:
+            self._pending_writes[0]()
+            self._pending_writes.pop(0)
+
     def _persist_history_event(self, event: Mapping[str, object]) -> None:
+        def write() -> None:
+            if self.identity_store is not None:
+                self.identity_store.record_history_event(event)
+            self._write_audit_jsonl(event)
+
+        self._persist(write)
+
+    def _open_connection(self, lease: Mapping[str, object]) -> None:
+        """Registra o início do acesso; uma renovação mantém a conexão aberta."""
+
+        key = (int(lease["port"]), str(lease["source_mac"]))
+        current = self._open_connections.get(key)
+        if current is not None:
+            if current["fingerprint_tag"] == lease["fingerprint_tag"]:
+                return
+            self._close_connection(key, int(lease["connected_at_ns"]), "replaced")
+        connection = {
+            "connection_id": uuid.uuid4().hex,
+            "fingerprint_tag": str(lease["fingerprint_tag"]),
+            "port": key[0],
+            "source_mac": key[1],
+            "vlan": int(lease["vlan"]),
+            "connected_at_ns": int(lease["connected_at_ns"]),
+            "connected_at_utc": str(lease["connected_at_utc"]),
+            "disconnected_at_utc": None,
+            "duration_ns": None,
+            "end_reason": None,
+        }
+        self._open_connections[key] = connection
+        self._recent_connections.append(connection)
         if self.identity_store is not None:
-            self.identity_store.record_history_event(event)
-        self._write_audit_jsonl(event)
+            store, opened = self.identity_store, dict(connection)
+            self._persist(lambda: store.open_connection(opened))
+
+    def _close_connection(self, key: tuple[int, str], ended_ns: int, reason: str) -> None:
+        connection = self._open_connections.pop(key, None)
+        if connection is None:
+            return
+        duration_ns = max(0, ended_ns - int(connection["connected_at_ns"]))
+        connection.update(disconnected_at_utc=_utc_now(), duration_ns=duration_ns, end_reason=reason)
+        # O tempo de uma conexão recusada como clone não vira hábito.
+        if reason != "clone_refused":
+            place = (str(connection["fingerprint_tag"]), key[0])
+            self._port_time_ns[place] = self._port_time_ns.get(place, 0) + duration_ns
+        if self.identity_store is not None:
+            store, closed = self.identity_store, dict(connection)
+            self._persist(lambda: store.close_connection(closed))
+
+    def _end_lease(self, key: tuple[int, str], ended_ns: int, reason: str) -> dict[str, object]:
+        """Retira a lease e encerra a conexão correspondente."""
+
+        lease = self.leases.pop(key)
+        self._close_connection(key, ended_ns, reason)
+        tag = str(lease["fingerprint_tag"])
+        self._refused = {item for item in self._refused if item[0] != tag}
+        return lease
+
+    def port_time_ns(self, fingerprint_tag: str, port: int, now_ns: int) -> int:
+        """Tempo de conexão do dispositivo na porta, com a conexão atual."""
+
+        current = sum(
+            max(0, now_ns - int(connection["connected_at_ns"]))
+            for key, connection in self._open_connections.items()
+            if key[0] == port and connection["fingerprint_tag"] == fingerprint_tag
+        )
+        return self._port_time_ns.get((fingerprint_tag, port), 0) + current
+
+    def _habitual_port(self, fingerprint_tag: str, ports: Iterable[int], now_ns: int) -> int | None:
+        """Porta que o histórico favorece, ou ``None`` quando ele não decide."""
+
+        times = sorted(((self.port_time_ns(fingerprint_tag, port, now_ns), port) for port in set(ports)), reverse=True)
+        longest, port = times[0]
+        if longest < self.minimum_history_ns or longest < self.history_factor * times[1][0]:
+            return None
+        return port
+
+    def _clone_refused(
+        self, *, fingerprint_tag: str, source_mac: str, kept_port: int, refused_port: int, now_ns: int, decision: str
+    ) -> dict[str, object] | None:
+        """Registra o alerta uma única vez por tentativa."""
+
+        attempt = (fingerprint_tag, refused_port, source_mac)
+        if attempt in self._refused:
+            return None
+        self._refused.add(attempt)
+        return self._append_history(
+            {
+                "event_type": "clone_refused",
+                "severity": "high",
+                "fingerprint_tag": fingerprint_tag,
+                "source_mac": source_mac,
+                "decision": decision,
+                "kept_port": kept_port,
+                "refused_port": refused_port,
+                "connected_time_s": {
+                    str(port): round(self.port_time_ns(fingerprint_tag, port, now_ns) / 1e9, 3)
+                    for port in (kept_port, refused_port)
+                },
+                "observed_at_ns": now_ns,
+                "observed_at_utc": _utc_now(),
+                "verification": "port_history_shows_habit_not_proof_of_identity",
+                "operator_action": "inspect the refused port",
+            }
+        )
+
+    def connection_report(self, *, limit: int = 50) -> list[dict[str, object]]:
+        """Conexões mais recentes primeiro."""
+
+        return [self._copy(connection) for connection in list(self._recent_connections)[::-1][:limit]]
 
     def _append_history(
         self,
@@ -412,9 +556,9 @@ class ObservedIdentityEngine:
         *,
         persist: bool = True,
     ) -> dict[str, object]:
-        """Adiciona apenas eventos relevantes à trilha seletiva.
+        """Adiciona um evento de identidade à trilha.
 
-        Uma conexão normal nunca entra no histórico. Em colisões, a chamada
+        As conexões ficam em um registro próprio. Em colisões, a chamada
         usa ``persist=False`` e o lock + evento são gravados em uma única
         transação SQLite logo depois de o conflito ser montado.
         """
@@ -425,7 +569,7 @@ class ObservedIdentityEngine:
             "recorded_at_utc": _utc_now(),
             "controller_host": socket.gethostname(),
             "timestamp_domain": "controller_monotonic_ns",
-            "history_scope": "port_changes_and_identity_collisions_only",
+            "history_scope": "identity_events_only",
             **dict(event),
         }
         copied = self._copy(item)
@@ -456,7 +600,7 @@ class ObservedIdentityEngine:
             if bool(lease.get("link_bound", False)):
                 continue
             if now_ns > int(lease["expires_ns"]):
-                del self.leases[key]
+                self._end_lease(key, int(lease["expires_ns"]), "expiry")
                 expired += 1
         self._expire_pending_departures(now_ns)
         return expired
@@ -581,7 +725,7 @@ class ObservedIdentityEngine:
         removed = 0
         for key in affected:
             if key in self.leases:
-                del self.leases[key]
+                self._end_lease(key, now_ns, "identity_collision")
                 removed += 1
 
         self._conflict_counter += 1
@@ -669,6 +813,34 @@ class ObservedIdentityEngine:
         }
         return result
 
+    def _refuse_clone(
+        self,
+        fingerprint_tag: str,
+        observation: FingerprintObservation,
+        match: FingerprintMatch,
+        port: int,
+        kept_port: int,
+        now_ns: int,
+    ) -> dict[str, object]:
+        """Recusa a porta nova e mantém a conexão da porta habitual."""
+
+        event = self._clone_refused(
+            fingerprint_tag=fingerprint_tag,
+            source_mac=observation.source_mac,
+            kept_port=kept_port,
+            refused_port=port,
+            now_ns=now_ns,
+            decision="active_connection_kept",
+        )
+        return self._blocked_result(
+            reason="clone_refused_by_port_history",
+            observation=observation,
+            match=match,
+            fingerprint_tag=fingerprint_tag,
+            ports=(port,),
+            history_events=(event,) if event is not None else (),
+        )
+
     def _consume_port_change(
         self,
         *,
@@ -752,10 +924,18 @@ class ObservedIdentityEngine:
                 conflict=active_conflict,
             )
 
+        # Leases que perdem para a porta habitual, se a observação for aceita.
+        displaced: list[dict[str, object]] = []
         if fingerprint_tag is not None:
             active_for_tag = self._active_leases(fingerprint_tag)
             other_tag_ports = [lease for lease in active_for_tag if int(lease["port"]) != port]
             if other_tag_ports:
+                habitual = self._habitual_port(fingerprint_tag, [port, *(int(item["port"]) for item in other_tag_ports)], now_ns)
+                if habitual == port:
+                    displaced = other_tag_ports
+                elif habitual is not None:
+                    return self._refuse_clone(fingerprint_tag, observed, match, port, habitual, now_ns)
+            if other_tag_ports and not displaced:
                 return self._declare_conflict(
                     reason="duplicate_fingerprint_tag_active_on_multiple_ports",
                     fingerprint_tag=fingerprint_tag,
@@ -766,9 +946,14 @@ class ObservedIdentityEngine:
                     existing=active_for_tag,
                 )
 
-        active_for_mac = self._active_leases_for_mac(observed.source_mac)
+        active_for_mac = [lease for lease in self._active_leases_for_mac(observed.source_mac) if lease not in displaced]
         other_mac_ports = [lease for lease in active_for_mac if int(lease["port"]) != port]
         if other_mac_ports:
+            # Só o MAC coincide: a porta nova pode ser recusada, nunca favorecida.
+            owner = str(other_mac_ports[0]["fingerprint_tag"])
+            habitual = self._habitual_port(owner, [port, *(int(item["port"]) for item in other_mac_ports)], now_ns)
+            if habitual is not None and habitual != port:
+                return self._refuse_clone(owner, observed, match, port, habitual, now_ns)
             return self._declare_conflict(
                 reason="duplicate_source_mac_active_on_multiple_ports",
                 fingerprint_tag=fingerprint_tag,
@@ -788,6 +973,20 @@ class ObservedIdentityEngine:
             )
 
         profile = self.profile(fingerprint_tag)
+        history_events: list[dict[str, object]] = []
+        for item in displaced:
+            event = self._clone_refused(
+                fingerprint_tag=fingerprint_tag,
+                source_mac=str(item["source_mac"]),
+                kept_port=port,
+                refused_port=int(item["port"]),
+                now_ns=now_ns,
+                decision="habitual_port_restored",
+            )
+            self._end_lease((int(item["port"]), str(item["source_mac"])), now_ns, "clone_refused")
+            self._refused.add((fingerprint_tag, int(item["port"]), str(item["source_mac"])))
+            if event is not None:
+                history_events.append(event)
         key = (port, observed.source_mac)
         existing_same_key = self.leases.get(key)
         connected_at_ns = now_ns
@@ -808,7 +1007,8 @@ class ObservedIdentityEngine:
             "fingerprint_digest": observed.digest(),
         }
         self.leases[key] = lease
-        history_events = self._consume_port_change(
+        self._open_connection(lease)
+        history_events += self._consume_port_change(
             fingerprint_tag=fingerprint_tag,
             lease=lease,
             now_ns=now_ns,
@@ -826,9 +1026,19 @@ class ObservedIdentityEngine:
             "blocked_ports": [],
             "conflict": {},
             "history_events": history_events,
-            "table_entries_removed": 0,
+            "table_entries_removed": len(displaced),
             "p4_key": {"ingress_port": port, "source_mac": observed.source_mac},
             "p4_operations": [
+                *(
+                    {
+                        "operation": "delete",
+                        "ingress_port": int(item["port"]),
+                        "source_mac": str(item["source_mac"]),
+                        "fingerprint_tag_server_side": fingerprint_tag,
+                        "reason": "clone_refused_by_port_history",
+                    }
+                    for item in displaced
+                ),
                 {
                     "operation": "upsert",
                     "ingress_port": port,
@@ -863,10 +1073,9 @@ class ObservedIdentityEngine:
     def link_down(self, port: int, now_ns: int | None = None) -> int:
         """Revoga leases ao observar perda de carrier e prepara correlação.
 
-        A perda de carrier, por si só, não é persistida. O evento só vira
-        histórico se a mesma identidade reaparecer em outra porta dentro da
-        janela configurada, evitando registrar dispositivos que nunca mudaram
-        de porta.
+        A perda de carrier encerra a conexão no registro. Ela só gera um evento
+        de mudança de porta se a mesma identidade reaparecer em outra porta
+        dentro da janela configurada.
         """
 
         if port <= 0:
@@ -901,8 +1110,9 @@ class ObservedIdentityEngine:
                     "reason": "link_down_revocation",
                 }
             )
-            del self.leases[key]
+            self._end_lease(key, now_ns, "link_down")
             removed += 1
+        self._refused = {item for item in self._refused if item[1] != port}
         return removed
 
     def revoke_profile(self, fingerprint_tag: str, *, reason: str, now_ns: int | None = None) -> dict[str, object]:
@@ -910,21 +1120,21 @@ class ObservedIdentityEngine:
 
         O status administrativo fica no inventário SQLite; este método trata
         apenas a parcela efêmera do controlador e retorna deletes declarativos
-        para o adaptador P4Runtime. Não registra uma conexão normal no
-        histórico seletivo de mobilidade/colisão.
+        para o adaptador P4Runtime.
         """
 
         tag = str(fingerprint_tag).strip()
         if not tag.startswith("ft:"):
             raise ValueError("fingerprint_tag inválido")
         normalized_reason = str(reason).strip() or "inventory_status_changed"
-        self._expire(time.monotonic_ns() if now_ns is None else now_ns)
+        now_ns = time.monotonic_ns() if now_ns is None else now_ns
+        self._expire(now_ns)
         removed_leases: list[dict[str, object]] = []
         for key, lease in list(self.leases.items()):
             if str(lease["fingerprint_tag"]) != tag:
                 continue
             removed_leases.append(self._copy(lease))
-            del self.leases[key]
+            self._end_lease(key, now_ns, "revocation")
         self._pending_departures.pop(tag, None)
         return {
             "fingerprint_tag": tag,
@@ -1001,7 +1211,7 @@ class ObservedIdentityEngine:
         fingerprint_tag: str | None = None,
         source_mac: str | None = None,
     ) -> list[dict[str, object]]:
-        """Retorna apenas eventos de movimento/conflito, com filtro opcional."""
+        """Retorna os eventos de identidade, com filtro opcional."""
 
         normalized_mac = normalize_mac(source_mac) if source_mac is not None else None
         selected: list[dict[str, object]] = []

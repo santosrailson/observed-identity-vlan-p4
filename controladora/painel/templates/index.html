@@ -260,9 +260,9 @@
           <section class="view" data-view="events" aria-labelledby="events-heading" hidden>
             <div class="page-intro page-intro--compact">
               <div>
-                <p class="eyebrow">TRILHA SELETIVA</p>
-                <h2 id="events-heading">Mudanças de porta e contenção de colisões</h2>
-                <p>Conexões normais não entram no histórico. O painel preserva somente eventos necessários para investigação.</p>
+                <p class="eyebrow">HISTÓRICO</p>
+                <h2 id="events-heading">Conexões, mudanças de porta e clones</h2>
+                <p>Quando o mesmo dispositivo aparece em duas portas, a controladora mantém a porta com mais tempo de conexão e recusa a outra. Se o histórico não decidir, bloqueia as duas.</p>
               </div>
               <button class="button button--secondary" type="button" id="events-refresh">Atualizar eventos</button>
             </div>
@@ -276,6 +276,15 @@
                 <div class="event-list event-list--long" id="events-history"><p class="empty-copy">Nenhum evento registrado.</p></div>
               </article>
             </div>
+            <article class="panel panel--full">
+              <div class="panel-heading"><div><p class="eyebrow">REGISTRO DE ACESSO</p><h3>Conexões recentes por dispositivo e porta</h3></div></div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Dispositivo</th><th>Porta</th><th>Início</th><th>Fim</th><th>Duração</th><th>Situação</th></tr></thead>
+                  <tbody id="connections-table"><tr><td colspan="6" class="table-placeholder">Carregando conexões…</td></tr></tbody>
+                </table>
+              </div>
+            </article>
           </section>
 
           <section class="view" data-view="policy" aria-labelledby="policy-heading" hidden>

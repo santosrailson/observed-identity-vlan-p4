@@ -1,6 +1,8 @@
 caso,nome,decisao,portas_autorizadas,historico,falsas_aceitacoes,blocos
 E13,Reentrada em outra porta,autoriza,4,port_change,0,30
 E14,Caminho rápido com lease ativa,autoriza,1,,0,30
-E15,Duplicidade simultânea,drop,,identity_collision,0,30
+E15,Duplicidade com histórico,drop,1,clone_refused,0,30
 E16,Identidade desconhecida,quarantine,,,0,30
 E17,Clone sequencial,autoriza,4,port_change,30,30
+E18,Duplicidade sem histórico suficiente,drop,,identity_collision,0,30
+E19,Retorno à porta habitual com clone ativo,autoriza,1,port_change clone_refused,0,30

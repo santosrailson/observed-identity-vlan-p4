@@ -41,8 +41,11 @@ class ReportTests(unittest.TestCase):
         for record in self.lifecycle["registros"]:
             case = record["caso"]
             if case in ("C04", "C05", "R04", "R05"):
-                self.assertEqual(record["clone_aceito"], relatorio.OUTCOMES[case] == "Clone aceito", record)
-            if case == "R04":
+                self.assertEqual(record["clone_aceito"], relatorio.OUTCOMES[case].startswith("Clone aceito"), record)
+            if case == "C05":
+                self.assertTrue(record["legitimo_aceito_no_retorno"])
+                self.assertFalse(record["clone_aceito_apos_retorno"])
+            if case in ("C04", "R04"):
                 self.assertGreater(record["sondas_aceitas_do_legitimo"], 0.95 * record["sondas_enviadas_pelo_legitimo"])
 
     def test_a_count_that_varies_between_blocks_is_an_error(self) -> None:

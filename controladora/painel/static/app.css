@@ -508,6 +508,7 @@ tbody tr:hover { background: #f9fbfd; }
 .pending-detail-list dd { min-width: 0; margin: 0; overflow-wrap: anywhere; color: #3c5b76; font-family: "SFMono-Regular", Consolas, monospace; font-size: .67rem; }
 
 .event-list, .conflict-list { display: grid; gap: 8px; }
+.event-grid + .panel { margin-top: 18px; }
 .event-list--long { max-height: 580px; overflow-y: auto; padding-right: 3px; }
 .event-item { position: relative; padding: 10px 10px 10px 14px; border: 1px solid #e7edf3; border-radius: 10px; background: #fcfdff; }
 .event-item::before { position: absolute; top: 14px; left: 0; width: 3px; height: 22px; border-radius: 0 3px 3px 0; content: ""; background: #95b2cb; }

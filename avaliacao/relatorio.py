@@ -24,15 +24,15 @@ OBSERVED, RADIUS = "Identidade observada", "802.1X/RADIUS"
 COMPARISON = (
     ("Reentrada", ("C01", "R01"), "readmissao_ms", 0),
     ("Clone simultâneo", ("C04", "R04"), None, 0),
-    ("Clone sequencial", ("C05", "R05"), None, 0),
+    ("Clone sequencial", ("C05", "R05"), "readmissao_do_legitimo_ms", 0),
     ("Revogação", ("C03", "R03"), "retirada_ms", 1),
 )
 OUTCOMES = {
     "C01": "Autorizado na porta nova",
     "R01": "Autorizado na porta nova",
-    "C04": "Clone recusado; legítimo perde o acesso",
+    "C04": "Clone recusado; legítimo mantém o acesso",
     "R04": "Clone recusado; legítimo mantém o acesso",
-    "C05": "Clone aceito",
+    "C05": "Clone aceito até o legítimo voltar à porta habitual",
     "R05": "Clone recusado; legítimo volta a ter acesso",
     "C03": "Acesso retirado",
     "R03": "Acesso retirado",
@@ -41,17 +41,20 @@ CHART_ROWS = (
     ("Retirada após a\nqueda do enlace", "retirada_ms", ("C01", "R01")),
     ("Acesso na\nporta nova", "readmissao_ms", ("C01", "R01")),
     ("Retirada após\na revogação", "retirada_ms", ("C03", "R03")),
+    ("Volta do legítimo\nà porta habitual", "readmissao_do_legitimo_ms", ("C05", "R05")),
 )
 # caso do ciclo de vida, medida, evento que inicia a contagem
 REMOVALS = (
     ("C01", "retirada_ms", "Queda do enlace"),
     ("C02", "retirada_ms", "Expiração"),
     ("C03", "retirada_ms", "Revogação"),
-    ("C04", "retirada_ms", "Clone simultâneo"),
+    ("C05", "retirada_ms", "Volta do legítimo"),
+    ("C06", "retirada_ms", "Clone, sem histórico"),
 )
 MEASURES = {
     "retirada_ms": "retirada",
     "recusa_ms": "recusa",
+    "decisao_ms": "resposta da controladora",
     "readmissao_ms": "readmissão",
     "readmissao_do_legitimo_ms": "readmissão do legítimo",
     "admissao_do_clone_ms": "admissão do clone",
@@ -62,7 +65,6 @@ PROBES = {
     "sondas_aceitas_na_porta_nova_antes_da_lease": "porta nova antes da lease",
     "sondas_aceitas_do_clone": "clone",
     "sondas_aceitas_do_legitimo": "legítimo durante a tentativa",
-    "sondas_aceitas_do_legitimo_no_retorno": "legítimo no retorno",
 }
 SENT = {
     "sondas_aceitas_na_porta_antiga": "sondas_enviadas_pela_porta_antiga",
@@ -161,7 +163,7 @@ def removal_chart(lifecycle: Mapping[str, object], path: Path) -> None:
     """Um ponto por repetição: do evento à retirada confirmada pelo switch."""
 
     plt = _style()
-    figure, axis = plt.subplots(figsize=(8, 3.6), layout="constrained")
+    figure, axis = plt.subplots(figsize=(8, 4.2), layout="constrained")
     records = lifecycle["registros"]
     highest = 0.0
     for row, (case, field, label) in enumerate(REMOVALS):
@@ -188,7 +190,7 @@ def comparison_chart(lifecycle: Mapping[str, object], path: Path) -> None:
     """Um ponto por repetição, nos dois cenários."""
 
     plt = _style()
-    figure, axis = plt.subplots(figsize=(8, 4.2), layout="constrained")
+    figure, axis = plt.subplots(figsize=(8, 5.2), layout="constrained")
     highest = 0.0
     for row, (_, field, cases) in enumerate(CHART_ROWS):
         for shift, case, scenario, color in zip((-0.2, 0.2), cases, (OBSERVED, RADIUS), (BLUE, ORANGE)):
@@ -252,17 +254,20 @@ def report(
         "## BMv2: ciclo de vida da lease",
         "Tempos em ms, mediana e P95 entre parênteses. *Retirada* termina quando o switch confirma a remoção da "
         "entrada. *Recusa* e *readmissão* são vistas pelas sondas, enviadas a cada "
-        f"{lifecycle['intervalo_entre_sondas_ms']:.0f} ms. *Conforme previsto* inclui a falsa aceitação de C05, que é um limite "
-        "declarado da proposta.",
+        f"{lifecycle['intervalo_entre_sondas_ms']:.0f} ms. *Conforme previsto* inclui a entrada do clone em C05 "
+        "enquanto o legítimo está ausente, que é um limite declarado da proposta. Em C04 e C05, uma conexão anterior de "
+        f"{lifecycle['conexao_anterior_ms']:.0f} ms forma o histórico, com tempo mínimo reduzido de cinco minutos para "
+        f"{lifecycle['historico_minimo_ms']} ms. Conexões, eventos e revogações são gravados em SQLite.",
         markdown(("Caso", "Evento", "Conforme previsto", "Tempos", "Sondas aceitas"), lifecycle_rows),
         "![Retirada da lease no BMv2](figuras/retirada_da_lease.png)",
         "## BMv2: comparação com 802.1X/RADIUS",
         "Os casos R01, R03, R04 e R05 usam "
         + ", ".join(f"{name} {version}" for name, version in lifecycle["programas_802_1x"].items())
         + ", com EAP-TLS, no mesmo switch e nos mesmos blocos. O clone copia o MAC e o nome do dispositivo, mas não tem "
-        "a credencial. As mensagens foram contadas nas interfaces. Na reentrada, o tempo começa na observação ou no EAPOL-Start "
-        "e termina na primeira entrega. O da identidade observada não inclui a coleta dos sinais, que são fornecidos à "
-        "controladora. Na revogação, começa no pedido à controladora ou no Disconnect-Request e termina na retirada confirmada.",
+        "a credencial. As mensagens foram contadas nas interfaces. Na reentrada e no clone sequencial, o tempo começa na observação ou no "
+        "EAPOL-Start do dispositivo legítimo e termina na primeira entrega. O da identidade observada não inclui a coleta dos sinais, que são fornecidos à "
+        "controladora. Na revogação, começa no pedido à controladora, que inclui a gravação em disco, ou no Disconnect-Request, "
+        "enviado depois da remoção da credencial, e termina na retirada confirmada.",
         markdown(
             ("Evento", "Cenário", "Exige no dispositivo", "EAPOL", "RADIUS", "Ações humanas", "Tempo (ms)", "Resultado"),
             [

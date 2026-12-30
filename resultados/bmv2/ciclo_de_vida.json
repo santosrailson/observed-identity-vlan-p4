@@ -2,20 +2,22 @@
  "teste": "ciclo de vida",
  "repeticoes": 30,
  "semente": 20261230,
- "codigo_sha256": "99eecfe93c76b5706b64c6589fbad8b3e7e46c877d3b7d0fbd2b776a8143ada9",
+ "codigo_sha256": "b85518f5b024f11d59d8e2f0d3263eff721b94e968d61b6795eb74cdd9369c7c",
  "programas_802_1x": {
   "FreeRADIUS": "3.2.5",
   "hostapd": "2.10",
   "wpa_supplicant": "2.10"
  },
  "intervalo_entre_sondas_ms": 1.0,
+ "historico_minimo_ms": 300,
+ "conexao_anterior_ms": 400.0,
  "casos": {
   "C00": {
    "nome": "controle sem evento de enlace",
    "n": 30,
    "conforme_previsto": 30,
-   "sondas_aceitas_na_porta_antiga": 7352,
-   "sondas_enviadas_pela_porta_antiga": 7352
+   "sondas_aceitas_na_porta_antiga": 7348,
+   "sondas_enviadas_pela_porta_antiga": 7348
   },
   "C01": {
    "nome": "mudança de porta",
@@ -23,20 +25,20 @@
    "conforme_previsto": 30,
    "retirada_ms": {
     "n": 30,
-    "min": 1.665,
-    "p50": 2.073,
-    "p95": 2.995,
-    "max": 3.025
+    "min": 1.922,
+    "p50": 2.33,
+    "p95": 3.104,
+    "max": 3.899
    },
    "readmissao_ms": {
     "n": 30,
-    "min": 5.245,
-    "p50": 6.383,
-    "p95": 7.772,
-    "max": 8.169
+    "min": 5.93,
+    "p50": 6.743,
+    "p95": 7.652,
+    "max": 7.942
    },
    "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 9190,
+   "sondas_enviadas_pela_porta_antiga": 9361,
    "sondas_aceitas_na_porta_nova_antes_da_lease": 0
   },
   "C02": {
@@ -45,17 +47,17 @@
    "conforme_previsto": 30,
    "retirada_ms": {
     "n": 30,
-    "min": 1.734,
-    "p50": 2.475,
-    "p95": 3.028,
-    "max": 3.374
+    "min": 1.886,
+    "p50": 2.513,
+    "p95": 3.128,
+    "max": 3.259
    },
    "recusa_ms": {
     "n": 30,
-    "min": 1.274,
-    "p50": 2.16,
-    "p95": 2.776,
-    "max": 3.041
+    "min": 1.214,
+    "p50": 2.157,
+    "p95": 2.952,
+    "max": 3.151
    }
   },
   "C03": {
@@ -64,38 +66,33 @@
    "conforme_previsto": 30,
    "retirada_ms": {
     "n": 30,
-    "min": 1.881,
-    "p50": 2.254,
-    "p95": 2.594,
-    "max": 3.016
+    "min": 3.752,
+    "p50": 5.232,
+    "p95": 6.608,
+    "max": 7.126
    },
    "recusa_ms": {
     "n": 30,
-    "min": 1.085,
-    "p50": 2.008,
-    "p95": 2.23,
-    "max": 3.405
+    "min": 3.845,
+    "p50": 4.948,
+    "p95": 6.139,
+    "max": 6.403
    }
   },
   "C04": {
-   "nome": "clone simultâneo",
+   "nome": "clone simultâneo, com histórico",
    "n": 30,
    "conforme_previsto": 30,
-   "retirada_ms": {
+   "decisao_ms": {
     "n": 30,
-    "min": 2.243,
-    "p50": 2.65,
-    "p95": 3.424,
-    "max": 3.758
+    "min": 3.068,
+    "p50": 4.339,
+    "p95": 5.838,
+    "max": 6.224
    },
-   "recusa_ms": {
-    "n": 30,
-    "min": 0.412,
-    "p50": 2.524,
-    "p95": 3.299,
-    "max": 3.603
-   },
-   "sondas_aceitas_do_clone": 0
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 7482,
+   "sondas_enviadas_pelo_legitimo": 7482
   },
   "C05": {
    "nome": "clone sequencial e retorno do legítimo",
@@ -103,19 +100,52 @@
    "conforme_previsto": 30,
    "admissao_do_clone_ms": {
     "n": 30,
-    "min": 4.319,
+    "min": 4.323,
     "p50": 5.44,
-    "p95": 6.694,
-    "max": 7.464
+    "p95": 7.082,
+    "max": 7.517
+   },
+   "retirada_ms": {
+    "n": 30,
+    "min": 2.412,
+    "p50": 2.78,
+    "p95": 3.349,
+    "max": 3.57
    },
    "recusa_do_clone_apos_retorno_ms": {
     "n": 30,
-    "min": 1.309,
-    "p50": 2.09,
-    "p95": 2.859,
-    "max": 3.233
+    "min": 1.766,
+    "p50": 2.441,
+    "p95": 2.978,
+    "max": 3.013
    },
-   "sondas_aceitas_do_legitimo_no_retorno": 0
+   "readmissao_do_legitimo_ms": {
+    "n": 30,
+    "min": 8.669,
+    "p50": 10.854,
+    "p95": 12.475,
+    "max": 13.228
+   }
+  },
+  "C06": {
+   "nome": "clone simultâneo, sem histórico suficiente",
+   "n": 30,
+   "conforme_previsto": 30,
+   "retirada_ms": {
+    "n": 30,
+    "min": 4.698,
+    "p50": 6.227,
+    "p95": 7.04,
+    "max": 7.302
+   },
+   "recusa_ms": {
+    "n": 30,
+    "min": 4.639,
+    "p50": 5.739,
+    "p95": 6.623,
+    "max": 7.384
+   },
+   "sondas_aceitas_do_clone": 0
   },
   "R01": {
    "nome": "802.1X: mudança de porta",
@@ -123,20 +153,20 @@
    "conforme_previsto": 30,
    "retirada_ms": {
     "n": 30,
-    "min": 1.727,
-    "p50": 2.213,
-    "p95": 2.885,
-    "max": 3.075
+    "min": 1.813,
+    "p50": 2.316,
+    "p95": 3.303,
+    "max": 3.723
    },
    "readmissao_ms": {
     "n": 30,
-    "min": 14.826,
-    "p50": 18.314,
-    "p95": 22.463,
-    "max": 30.586
+    "min": 15.398,
+    "p50": 19.61,
+    "p95": 25.571,
+    "max": 28.958
    },
    "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 41537,
+   "sondas_enviadas_pela_porta_antiga": 68002,
    "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
    "mensagens_eapol": [
     14
@@ -151,17 +181,17 @@
    "conforme_previsto": 30,
    "retirada_ms": {
     "n": 30,
-    "min": 1.676,
-    "p50": 2.251,
-    "p95": 3.612,
-    "max": 4.081
+    "min": 1.638,
+    "p50": 2.449,
+    "p95": 3.573,
+    "max": 4.149
    },
    "recusa_ms": {
     "n": 30,
-    "min": 0.356,
-    "p50": 1.867,
-    "p95": 2.667,
-    "max": 3.69
+    "min": 0.822,
+    "p50": 1.804,
+    "p95": 2.827,
+    "max": 3.874
    },
    "mensagens_eapol": [
     0
@@ -175,8 +205,8 @@
    "n": 30,
    "conforme_previsto": 30,
    "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 69963,
-   "sondas_enviadas_pelo_legitimo": 69963,
+   "sondas_aceitas_do_legitimo": 70478,
+   "sondas_enviadas_pelo_legitimo": 70478,
    "mensagens_eapol": [
     10
    ],
@@ -190,10 +220,10 @@
    "conforme_previsto": 30,
    "readmissao_do_legitimo_ms": {
     "n": 30,
-    "min": 12.651,
-    "p50": 18.231,
-    "p95": 26.583,
-    "max": 33.092
+    "min": 14.941,
+    "p50": 17.771,
+    "p95": 21.315,
+    "max": 22.169
    },
    "sondas_aceitas_do_clone": 0,
    "mensagens_eapol": [
@@ -209,10 +239,10 @@
   {
    "bloco": 1,
    "caso": "C01",
-   "retirada_ms": 3.025484,
-   "readmissao_ms": 5.628825,
+   "retirada_ms": 3.130896,
+   "readmissao_ms": 7.220164,
    "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 306,
+   "sondas_enviadas_pela_porta_antiga": 313,
    "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
    "historico": [
     "port_change"
@@ -221,14 +251,10 @@
   },
   {
    "bloco": 1,
-   "caso": "R01",
-   "retirada_ms": 2.382113,
-   "readmissao_ms": 18.588347,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 2332,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
+   "caso": "C03",
+   "retirada_ms": 5.40839,
+   "recusa_ms": 4.931079,
+   "nova_observacao_aceita": false,
    "passou": true
   },
   {
@@ -236,10 +262,29 @@
    "caso": "R04",
    "clone_aceito": false,
    "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2320,
-   "sondas_enviadas_pelo_legitimo": 2320,
+   "sondas_aceitas_do_legitimo": 3255,
+   "sondas_enviadas_pelo_legitimo": 3255,
    "mensagens_eapol": 10,
    "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 1,
+   "caso": "C06",
+   "retirada_ms": 6.410699,
+   "recusa_ms": 6.601127,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 1,
+   "caso": "R03",
+   "retirada_ms": 2.033557,
+   "recusa_ms": 2.685292,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
    "passou": true
   },
   {
@@ -249,38 +294,34 @@
    "historico_do_clone": [
     "port_change"
    ],
-   "admissao_do_clone_ms": 5.897466,
-   "recusa_do_clone_apos_retorno_ms": 3.233169,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "admissao_do_clone_ms": 6.398764,
+   "retirada_ms": 2.48659,
+   "recusa_do_clone_apos_retorno_ms": 2.404911,
+   "readmissao_do_legitimo_ms": 11.909253,
+   "legitimo_aceito_no_retorno": true,
    "historico_do_retorno": [
-    "identity_collision"
+    "clone_refused"
    ],
-   "passou": true
-  },
-  {
-   "bloco": 1,
-   "caso": "R03",
-   "retirada_ms": 3.239803,
-   "recusa_ms": 2.589031,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
+   "clone_aceito_apos_retorno": false,
    "passou": true
   },
   {
    "bloco": 1,
    "caso": "C02",
-   "retirada_ms": 2.654656,
-   "recusa_ms": 2.587243,
+   "retirada_ms": 2.609796,
+   "recusa_ms": 2.142929,
    "passou": true
   },
   {
    "bloco": 1,
-   "caso": "C03",
-   "retirada_ms": 2.401544,
-   "recusa_ms": 2.216129,
-   "nova_observacao_aceita": false,
+   "caso": "R01",
+   "retirada_ms": 1.888233,
+   "readmissao_ms": 18.275448,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2274,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
    "passou": true
   },
   {
@@ -296,7 +337,7 @@
    "caso": "R05",
    "clone_aceito": false,
    "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 17.80522,
+   "readmissao_do_legitimo_ms": 16.877444,
    "mensagens_eapol": 10,
    "mensagens_radius": 8,
    "passou": true
@@ -304,46 +345,64 @@
   {
    "bloco": 1,
    "caso": "C04",
-   "retirada_ms": 2.66027,
-   "recusa_ms": 2.602552,
+   "decisao_ms": 4.959682,
    "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
    "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 250,
+   "sondas_enviadas_pelo_legitimo": 250,
+   "passou": true
+  },
+  {
+   "bloco": 2,
+   "caso": "C04",
+   "decisao_ms": 5.094878,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 250,
+   "sondas_enviadas_pelo_legitimo": 250,
    "passou": true
   },
   {
    "bloco": 2,
    "caso": "C02",
-   "retirada_ms": 2.659492,
-   "recusa_ms": 2.368385,
+   "retirada_ms": 2.838549,
+   "recusa_ms": 2.777035,
+   "passou": true
+  },
+  {
+   "bloco": 2,
+   "caso": "C01",
+   "retirada_ms": 2.784112,
+   "readmissao_ms": 6.522573,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 314,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
    "passou": true
   },
   {
    "bloco": 2,
    "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 246,
-   "sondas_enviadas_pela_porta_antiga": 246,
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
    "reentrada_aceita": false,
    "passou": true
   },
   {
    "bloco": 2,
-   "caso": "C01",
-   "retirada_ms": 2.275087,
-   "readmissao_ms": 8.15037,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 305,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 2,
-   "caso": "R05",
+   "caso": "R04",
    "clone_aceito": false,
    "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 33.091615,
+   "sondas_aceitas_do_legitimo": 3252,
+   "sondas_enviadas_pelo_legitimo": 3252,
    "mensagens_eapol": 10,
    "mensagens_radius": 8,
    "passou": true
@@ -351,8 +410,8 @@
   {
    "bloco": 2,
    "caso": "C03",
-   "retirada_ms": 2.323054,
-   "recusa_ms": 2.110921,
+   "retirada_ms": 3.751786,
+   "recusa_ms": 3.942172,
    "nova_observacao_aceita": false,
    "passou": true
   },
@@ -363,20 +422,32 @@
    "historico_do_clone": [
     "port_change"
    ],
-   "admissao_do_clone_ms": 6.743926,
-   "recusa_do_clone_apos_retorno_ms": 1.775786,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "admissao_do_clone_ms": 5.27079,
+   "retirada_ms": 2.490907,
+   "recusa_do_clone_apos_retorno_ms": 2.673559,
+   "readmissao_do_legitimo_ms": 10.330643,
+   "legitimo_aceito_no_retorno": true,
    "historico_do_retorno": [
-    "identity_collision"
+    "clone_refused"
    ],
+   "clone_aceito_apos_retorno": false,
    "passou": true
   },
   {
    "bloco": 2,
-   "caso": "C04",
-   "retirada_ms": 2.664375,
-   "recusa_ms": 2.5112,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 19.50656,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 2,
+   "caso": "C06",
+   "retirada_ms": 6.467138,
+   "recusa_ms": 6.474118,
    "clone_aceito": false,
    "sondas_aceitas_do_clone": 0,
    "passou": true
@@ -384,10 +455,10 @@
   {
    "bloco": 2,
    "caso": "R01",
-   "retirada_ms": 2.688647,
-   "readmissao_ms": 19.010911,
+   "retirada_ms": 2.41211,
+   "readmissao_ms": 19.116117,
    "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1337,
+   "sondas_enviadas_pela_porta_antiga": 2272,
    "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
    "mensagens_eapol": 14,
    "mensagens_radius": 14,
@@ -396,31 +467,20 @@
   {
    "bloco": 2,
    "caso": "R03",
-   "retirada_ms": 2.303347,
-   "recusa_ms": 2.016509,
+   "retirada_ms": 2.126547,
+   "recusa_ms": 1.238064,
    "nova_autenticacao_aceita": false,
    "mensagens_eapol": 0,
    "mensagens_radius": 4,
    "passou": true
   },
   {
-   "bloco": 2,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2329,
-   "sondas_enviadas_pelo_legitimo": 2329,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
    "bloco": 3,
    "caso": "C01",
-   "retirada_ms": 2.962999,
-   "readmissao_ms": 6.513606,
+   "retirada_ms": 2.82257,
+   "readmissao_ms": 6.350764,
    "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 306,
+   "sondas_enviadas_pela_porta_antiga": 312,
    "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
    "historico": [
     "port_change"
@@ -429,21 +489,18 @@
   },
   {
    "bloco": 3,
-   "caso": "R01",
-   "retirada_ms": 2.40029,
-   "readmissao_ms": 18.457365,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1336,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
+   "caso": "C06",
+   "retirada_ms": 5.680947,
+   "recusa_ms": 5.536293,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
    "passou": true
   },
   {
    "bloco": 3,
    "caso": "C03",
-   "retirada_ms": 2.215201,
-   "recusa_ms": 2.072087,
+   "retirada_ms": 5.88843,
+   "recusa_ms": 5.91036,
    "nova_observacao_aceita": false,
    "passou": true
   },
@@ -454,29 +511,35 @@
    "historico_do_clone": [
     "port_change"
    ],
-   "admissao_do_clone_ms": 7.464246,
-   "recusa_do_clone_apos_retorno_ms": 1.616904,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "admissao_do_clone_ms": 5.231374,
+   "retirada_ms": 2.502498,
+   "recusa_do_clone_apos_retorno_ms": 2.533071,
+   "readmissao_do_legitimo_ms": 11.339341,
+   "legitimo_aceito_no_retorno": true,
    "historico_do_retorno": [
-    "identity_collision"
+    "clone_refused"
    ],
+   "clone_aceito_apos_retorno": false,
    "passou": true
   },
   {
    "bloco": 3,
    "caso": "C02",
-   "retirada_ms": 2.368983,
-   "recusa_ms": 2.172083,
+   "retirada_ms": 2.732714,
+   "recusa_ms": 2.313579,
    "passou": true
   },
   {
    "bloco": 3,
    "caso": "C04",
-   "retirada_ms": 2.625753,
-   "recusa_ms": 2.4987,
+   "decisao_ms": 5.180048,
    "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
    "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 250,
+   "sondas_enviadas_pelo_legitimo": 250,
    "passou": true
   },
   {
@@ -484,17 +547,29 @@
    "caso": "R04",
    "clone_aceito": false,
    "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2320,
-   "sondas_enviadas_pelo_legitimo": 2320,
+   "sondas_aceitas_do_legitimo": 2264,
+   "sondas_enviadas_pelo_legitimo": 2264,
    "mensagens_eapol": 10,
    "mensagens_radius": 8,
    "passou": true
   },
   {
    "bloco": 3,
+   "caso": "R01",
+   "retirada_ms": 1.961119,
+   "readmissao_ms": 17.318648,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2278,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 3,
    "caso": "R03",
-   "retirada_ms": 2.138023,
-   "recusa_ms": 1.750678,
+   "retirada_ms": 2.005784,
+   "recusa_ms": 1.306729,
    "nova_autenticacao_aceita": false,
    "mensagens_eapol": 0,
    "mensagens_radius": 4,
@@ -505,7 +580,7 @@
    "caso": "R05",
    "clone_aceito": false,
    "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 18.485662,
+   "readmissao_do_legitimo_ms": 19.414342,
    "mensagens_eapol": 10,
    "mensagens_radius": 8,
    "passou": true
@@ -521,28 +596,25 @@
   {
    "bloco": 4,
    "caso": "C02",
-   "retirada_ms": 2.597427,
-   "recusa_ms": 2.231821,
+   "retirada_ms": 3.172699,
+   "recusa_ms": 3.150745,
    "passou": true
   },
   {
    "bloco": 4,
    "caso": "C03",
-   "retirada_ms": 2.492477,
-   "recusa_ms": 2.074349,
+   "retirada_ms": 4.088807,
+   "recusa_ms": 4.00417,
    "nova_observacao_aceita": false,
    "passou": true
   },
   {
    "bloco": 4,
-   "caso": "R01",
-   "retirada_ms": 2.432137,
-   "readmissao_ms": 19.909185,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1347,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
+   "caso": "C06",
+   "retirada_ms": 7.006479,
+   "recusa_ms": 6.641798,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
    "passou": true
   },
   {
@@ -550,13 +622,2607 @@
    "caso": "R05",
    "clone_aceito": false,
    "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 30.357645,
+   "readmissao_do_legitimo_ms": 22.169464,
    "mensagens_eapol": 10,
    "mensagens_radius": 8,
    "passou": true
   },
   {
    "bloco": 4,
+   "caso": "R03",
+   "retirada_ms": 2.203084,
+   "recusa_ms": 1.803828,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 4,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 6.607624,
+   "retirada_ms": 2.564421,
+   "recusa_do_clone_apos_retorno_ms": 2.632882,
+   "readmissao_do_legitimo_ms": 11.167686,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 4,
+   "caso": "C04",
+   "decisao_ms": 4.110106,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 250,
+   "sondas_enviadas_pelo_legitimo": 250,
+   "passou": true
+  },
+  {
+   "bloco": 4,
+   "caso": "C01",
+   "retirada_ms": 1.945707,
+   "readmissao_ms": 7.294528,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 311,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 4,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 243,
+   "sondas_enviadas_pela_porta_antiga": 243,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 4,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2268,
+   "sondas_enviadas_pelo_legitimo": 2268,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 4,
+   "caso": "R01",
+   "retirada_ms": 3.636314,
+   "readmissao_ms": 18.749061,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2265,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 5,
+   "caso": "R01",
+   "retirada_ms": 2.835589,
+   "readmissao_ms": 20.589252,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2278,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 5,
+   "caso": "R03",
+   "retirada_ms": 2.384287,
+   "recusa_ms": 1.390281,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 5,
+   "caso": "C01",
+   "retirada_ms": 2.401197,
+   "readmissao_ms": 6.648081,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 313,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 5,
+   "caso": "C02",
+   "retirada_ms": 2.545589,
+   "recusa_ms": 2.235798,
+   "passou": true
+  },
+  {
+   "bloco": 5,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 21.756306,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 5,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 5,
+   "caso": "C03",
+   "retirada_ms": 5.79201,
+   "recusa_ms": 4.972666,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 5,
+   "caso": "C06",
+   "retirada_ms": 6.53231,
+   "recusa_ms": 6.580802,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 5,
+   "caso": "C04",
+   "decisao_ms": 3.929989,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 249,
+   "sondas_enviadas_pelo_legitimo": 249,
+   "passou": true
+  },
+  {
+   "bloco": 5,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 7.51663,
+   "retirada_ms": 3.070346,
+   "recusa_do_clone_apos_retorno_ms": 2.25329,
+   "readmissao_do_legitimo_ms": 12.406343,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 5,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2259,
+   "sondas_enviadas_pelo_legitimo": 2259,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 6,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.352823,
+   "retirada_ms": 3.031185,
+   "recusa_do_clone_apos_retorno_ms": 2.32248,
+   "readmissao_do_legitimo_ms": 11.61675,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 6,
+   "caso": "C03",
+   "retirada_ms": 4.861801,
+   "recusa_ms": 4.076812,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 6,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 6,
+   "caso": "R03",
+   "retirada_ms": 2.816968,
+   "recusa_ms": 1.687765,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 6,
+   "caso": "C06",
+   "retirada_ms": 5.387763,
+   "recusa_ms": 5.742404,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 6,
+   "caso": "C04",
+   "decisao_ms": 4.582239,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 250,
+   "sondas_enviadas_pelo_legitimo": 250,
+   "passou": true
+  },
+  {
+   "bloco": 6,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2264,
+   "sondas_enviadas_pelo_legitimo": 2264,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 6,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 19.231729,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 6,
+   "caso": "R01",
+   "retirada_ms": 2.684192,
+   "readmissao_ms": 20.545816,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2280,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 6,
+   "caso": "C01",
+   "retirada_ms": 2.065302,
+   "readmissao_ms": 7.942272,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 312,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 6,
+   "caso": "C02",
+   "retirada_ms": 2.435096,
+   "recusa_ms": 1.937837,
+   "passou": true
+  },
+  {
+   "bloco": 7,
+   "caso": "C01",
+   "retirada_ms": 2.335454,
+   "readmissao_ms": 6.806892,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 313,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 7,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 7,
+   "caso": "C03",
+   "retirada_ms": 5.589719,
+   "recusa_ms": 4.974091,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 7,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 17.207979,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 7,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 6.506182,
+   "retirada_ms": 2.545094,
+   "recusa_do_clone_apos_retorno_ms": 2.709895,
+   "readmissao_do_legitimo_ms": 11.084349,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 7,
+   "caso": "C06",
+   "retirada_ms": 6.950621,
+   "recusa_ms": 6.454636,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 7,
+   "caso": "C02",
+   "retirada_ms": 2.217897,
+   "recusa_ms": 1.742356,
+   "passou": true
+  },
+  {
+   "bloco": 7,
+   "caso": "R03",
+   "retirada_ms": 2.925087,
+   "recusa_ms": 2.206885,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 7,
+   "caso": "C04",
+   "decisao_ms": 3.379762,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 248,
+   "sondas_enviadas_pelo_legitimo": 248,
+   "passou": true
+  },
+  {
+   "bloco": 7,
+   "caso": "R01",
+   "retirada_ms": 2.582379,
+   "readmissao_ms": 21.476123,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2292,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 7,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2269,
+   "sondas_enviadas_pelo_legitimo": 2269,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 8,
+   "caso": "C01",
+   "retirada_ms": 2.386342,
+   "readmissao_ms": 6.925587,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 313,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 8,
+   "caso": "C03",
+   "retirada_ms": 5.24778,
+   "recusa_ms": 5.208102,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 8,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 17.20556,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 8,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2264,
+   "sondas_enviadas_pelo_legitimo": 2264,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 8,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 8,
+   "caso": "C02",
+   "retirada_ms": 2.942441,
+   "recusa_ms": 2.326556,
+   "passou": true
+  },
+  {
+   "bloco": 8,
+   "caso": "R03",
+   "retirada_ms": 2.431472,
+   "recusa_ms": 2.108581,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 8,
+   "caso": "C04",
+   "decisao_ms": 4.265478,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 249,
+   "sondas_enviadas_pelo_legitimo": 249,
+   "passou": true
+  },
+  {
+   "bloco": 8,
+   "caso": "C06",
+   "retirada_ms": 5.614167,
+   "recusa_ms": 5.095254,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 8,
+   "caso": "R01",
+   "retirada_ms": 2.320754,
+   "readmissao_ms": 20.258793,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2290,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 8,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.304944,
+   "retirada_ms": 2.941083,
+   "recusa_do_clone_apos_retorno_ms": 2.568635,
+   "readmissao_do_legitimo_ms": 10.740631,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 9,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2273,
+   "sondas_enviadas_pelo_legitimo": 2273,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 9,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.884581,
+   "retirada_ms": 3.183021,
+   "recusa_do_clone_apos_retorno_ms": 2.808878,
+   "readmissao_do_legitimo_ms": 10.901376,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 9,
+   "caso": "C01",
+   "retirada_ms": 2.06664,
+   "readmissao_ms": 7.231548,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 312,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 9,
+   "caso": "C02",
+   "retirada_ms": 3.072355,
+   "recusa_ms": 2.170115,
+   "passou": true
+  },
+  {
+   "bloco": 9,
+   "caso": "R03",
+   "retirada_ms": 2.279391,
+   "recusa_ms": 1.688368,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 9,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 9,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 20.4339,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 9,
+   "caso": "C06",
+   "retirada_ms": 6.202288,
+   "recusa_ms": 5.294383,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 9,
+   "caso": "R01",
+   "retirada_ms": 2.316005,
+   "readmissao_ms": 19.718243,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2289,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 9,
+   "caso": "C04",
+   "decisao_ms": 4.709595,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 250,
+   "sondas_enviadas_pelo_legitimo": 250,
+   "passou": true
+  },
+  {
+   "bloco": 9,
+   "caso": "C03",
+   "retirada_ms": 4.408512,
+   "recusa_ms": 4.036455,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 10,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 18.788847,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 10,
+   "caso": "C01",
+   "retirada_ms": 2.084132,
+   "readmissao_ms": 6.890191,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 312,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 10,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 10,
+   "caso": "R01",
+   "retirada_ms": 2.200489,
+   "readmissao_ms": 15.398019,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2290,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 10,
+   "caso": "C02",
+   "retirada_ms": 2.877191,
+   "recusa_ms": 2.01612,
+   "passou": true
+  },
+  {
+   "bloco": 10,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.066218,
+   "retirada_ms": 2.838308,
+   "recusa_do_clone_apos_retorno_ms": 2.99309,
+   "readmissao_do_legitimo_ms": 11.111628,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 10,
+   "caso": "R03",
+   "retirada_ms": 2.143649,
+   "recusa_ms": 1.905261,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 10,
+   "caso": "C03",
+   "retirada_ms": 4.335629,
+   "recusa_ms": 4.881729,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 10,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2272,
+   "sondas_enviadas_pelo_legitimo": 2272,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 10,
+   "caso": "C04",
+   "decisao_ms": 5.412027,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 250,
+   "sondas_enviadas_pelo_legitimo": 250,
+   "passou": true
+  },
+  {
+   "bloco": 10,
+   "caso": "C06",
+   "retirada_ms": 5.87319,
+   "recusa_ms": 5.73533,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 11,
+   "caso": "C06",
+   "retirada_ms": 7.047144,
+   "recusa_ms": 6.094548,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 11,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 7.139508,
+   "retirada_ms": 3.383338,
+   "recusa_do_clone_apos_retorno_ms": 3.012584,
+   "readmissao_do_legitimo_ms": 13.22796,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 11,
+   "caso": "R03",
+   "retirada_ms": 2.467464,
+   "recusa_ms": 1.860975,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 11,
+   "caso": "C03",
+   "retirada_ms": 4.668513,
+   "recusa_ms": 3.845211,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 11,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 14.940632,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 11,
+   "caso": "C04",
+   "decisao_ms": 6.223698,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 251,
+   "sondas_enviadas_pelo_legitimo": 251,
+   "passou": true
+  },
+  {
+   "bloco": 11,
+   "caso": "R01",
+   "retirada_ms": 2.482172,
+   "readmissao_ms": 19.545562,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2277,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 11,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 11,
+   "caso": "C02",
+   "retirada_ms": 2.326543,
+   "recusa_ms": 2.053245,
+   "passou": true
+  },
+  {
+   "bloco": 11,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2272,
+   "sondas_enviadas_pelo_legitimo": 2272,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 11,
+   "caso": "C01",
+   "retirada_ms": 1.921852,
+   "readmissao_ms": 6.478455,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 312,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 12,
+   "caso": "C02",
+   "retirada_ms": 2.524267,
+   "recusa_ms": 1.275138,
+   "passou": true
+  },
+  {
+   "bloco": 12,
+   "caso": "C03",
+   "retirada_ms": 5.080603,
+   "recusa_ms": 5.030561,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 12,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 4.820628,
+   "retirada_ms": 2.637725,
+   "recusa_do_clone_apos_retorno_ms": 2.096019,
+   "readmissao_do_legitimo_ms": 10.141888,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 12,
+   "caso": "R03",
+   "retirada_ms": 2.519866,
+   "recusa_ms": 1.731642,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 12,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2277,
+   "sondas_enviadas_pelo_legitimo": 2277,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 12,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 12,
+   "caso": "R01",
+   "retirada_ms": 2.457572,
+   "readmissao_ms": 19.780926,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2293,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 12,
+   "caso": "C04",
+   "decisao_ms": 4.707849,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 250,
+   "sondas_enviadas_pelo_legitimo": 250,
+   "passou": true
+  },
+  {
+   "bloco": 12,
+   "caso": "C06",
+   "retirada_ms": 6.44002,
+   "recusa_ms": 5.822065,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 12,
+   "caso": "C01",
+   "retirada_ms": 2.264135,
+   "readmissao_ms": 6.07213,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 312,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 12,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 19.256224,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 13,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 13,
+   "caso": "C03",
+   "retirada_ms": 5.068465,
+   "recusa_ms": 4.946422,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 13,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 17.817616,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 13,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2281,
+   "sondas_enviadas_pelo_legitimo": 2281,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 13,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 4.957585,
+   "retirada_ms": 2.724468,
+   "recusa_do_clone_apos_retorno_ms": 2.259385,
+   "readmissao_do_legitimo_ms": 9.303976,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 13,
+   "caso": "C06",
+   "retirada_ms": 4.697641,
+   "recusa_ms": 4.912128,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 13,
+   "caso": "R01",
+   "retirada_ms": 2.298545,
+   "readmissao_ms": 20.215297,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2298,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 13,
+   "caso": "C04",
+   "decisao_ms": 4.761465,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 250,
+   "sondas_enviadas_pelo_legitimo": 250,
+   "passou": true
+  },
+  {
+   "bloco": 13,
+   "caso": "C02",
+   "retirada_ms": 2.709539,
+   "recusa_ms": 2.878758,
+   "passou": true
+  },
+  {
+   "bloco": 13,
+   "caso": "R03",
+   "retirada_ms": 2.671434,
+   "recusa_ms": 1.772577,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 13,
+   "caso": "C01",
+   "retirada_ms": 2.42864,
+   "readmissao_ms": 7.719966,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 313,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 14,
+   "caso": "R03",
+   "retirada_ms": 2.245729,
+   "recusa_ms": 2.792974,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 14,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 14,
+   "caso": "C01",
+   "retirada_ms": 2.316434,
+   "readmissao_ms": 6.793139,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 312,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 14,
+   "caso": "C03",
+   "retirada_ms": 5.275815,
+   "recusa_ms": 4.626265,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 14,
+   "caso": "C04",
+   "decisao_ms": 4.816523,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 250,
+   "sondas_enviadas_pelo_legitimo": 250,
+   "passou": true
+  },
+  {
+   "bloco": 14,
+   "caso": "C06",
+   "retirada_ms": 7.302064,
+   "recusa_ms": 7.384041,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 14,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2284,
+   "sondas_enviadas_pelo_legitimo": 2284,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 14,
+   "caso": "R01",
+   "retirada_ms": 2.056954,
+   "readmissao_ms": 22.068941,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2298,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 14,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 19.041641,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 14,
+   "caso": "C02",
+   "retirada_ms": 2.721964,
+   "recusa_ms": 2.454881,
+   "passou": true
+  },
+  {
+   "bloco": 14,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 6.408146,
+   "retirada_ms": 2.43703,
+   "recusa_do_clone_apos_retorno_ms": 2.284988,
+   "readmissao_do_legitimo_ms": 9.7804,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 15,
+   "caso": "R01",
+   "retirada_ms": 2.283023,
+   "readmissao_ms": 17.71407,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2296,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 15,
+   "caso": "C03",
+   "retirada_ms": 4.318186,
+   "recusa_ms": 4.042299,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 15,
+   "caso": "C02",
+   "retirada_ms": 1.958097,
+   "recusa_ms": 2.211334,
+   "passou": true
+  },
+  {
+   "bloco": 15,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 15,
+   "caso": "C01",
+   "retirada_ms": 1.952471,
+   "readmissao_ms": 6.693203,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 311,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 15,
+   "caso": "R03",
+   "retirada_ms": 2.868844,
+   "recusa_ms": 2.003627,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 15,
+   "caso": "C04",
+   "decisao_ms": 3.067994,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 248,
+   "sondas_enviadas_pelo_legitimo": 248,
+   "passou": true
+  },
+  {
+   "bloco": 15,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2270,
+   "sondas_enviadas_pelo_legitimo": 2270,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 15,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 16.104728,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 15,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 4.803393,
+   "retirada_ms": 2.525665,
+   "recusa_do_clone_apos_retorno_ms": 1.981544,
+   "readmissao_do_legitimo_ms": 10.352609,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 15,
+   "caso": "C06",
+   "retirada_ms": 6.646318,
+   "recusa_ms": 6.591957,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 16,
+   "caso": "R01",
+   "retirada_ms": 1.980164,
+   "readmissao_ms": 20.816536,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2301,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 16,
+   "caso": "C01",
+   "retirada_ms": 2.098378,
+   "readmissao_ms": 6.366201,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 312,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 16,
+   "caso": "C02",
+   "retirada_ms": 3.259482,
+   "recusa_ms": 2.445103,
+   "passou": true
+  },
+  {
+   "bloco": 16,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2270,
+   "sondas_enviadas_pelo_legitimo": 2270,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 16,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 17.674993,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 16,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 6.521199,
+   "retirada_ms": 2.884355,
+   "recusa_do_clone_apos_retorno_ms": 2.585863,
+   "readmissao_do_legitimo_ms": 11.012152,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 16,
+   "caso": "C03",
+   "retirada_ms": 5.21677,
+   "recusa_ms": 4.949015,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 16,
+   "caso": "C04",
+   "decisao_ms": 3.759489,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 249,
+   "sondas_enviadas_pelo_legitimo": 249,
+   "passou": true
+  },
+  {
+   "bloco": 16,
+   "caso": "C06",
+   "retirada_ms": 5.236474,
+   "recusa_ms": 4.638755,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 16,
+   "caso": "R03",
+   "retirada_ms": 2.533694,
+   "recusa_ms": 1.440216,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 16,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 17,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 17,
+   "caso": "R03",
+   "retirada_ms": 1.638097,
+   "recusa_ms": 0.821574,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 17,
+   "caso": "C03",
+   "retirada_ms": 4.534511,
+   "recusa_ms": 4.014324,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 17,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.239438,
+   "retirada_ms": 2.412407,
+   "recusa_do_clone_apos_retorno_ms": 1.766191,
+   "readmissao_do_legitimo_ms": 8.832207,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 17,
+   "caso": "R01",
+   "retirada_ms": 2.437909,
+   "readmissao_ms": 19.674563,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2296,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 17,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2281,
+   "sondas_enviadas_pelo_legitimo": 2281,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 17,
+   "caso": "C06",
+   "retirada_ms": 6.251446,
+   "recusa_ms": 5.482355,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 17,
+   "caso": "C01",
+   "retirada_ms": 2.33103,
+   "readmissao_ms": 6.410072,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 311,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 17,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 18.328632,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 17,
+   "caso": "C02",
+   "retirada_ms": 2.265742,
+   "recusa_ms": 1.736414,
+   "passou": true
+  },
+  {
+   "bloco": 17,
+   "caso": "C04",
+   "decisao_ms": 4.374046,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 249,
+   "sondas_enviadas_pelo_legitimo": 249,
+   "passou": true
+  },
+  {
+   "bloco": 18,
+   "caso": "C01",
+   "retirada_ms": 2.496216,
+   "readmissao_ms": 5.930076,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 309,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 18,
+   "caso": "R01",
+   "retirada_ms": 2.315966,
+   "readmissao_ms": 15.941322,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2310,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 18,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 16.700539,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 18,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2291,
+   "sondas_enviadas_pelo_legitimo": 2291,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 18,
+   "caso": "C04",
+   "decisao_ms": 3.415916,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 248,
+   "sondas_enviadas_pelo_legitimo": 248,
+   "passou": true
+  },
+  {
+   "bloco": 18,
+   "caso": "C03",
+   "retirada_ms": 4.268274,
+   "recusa_ms": 3.978539,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 18,
+   "caso": "C06",
+   "retirada_ms": 5.077916,
+   "recusa_ms": 4.74973,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 18,
+   "caso": "R03",
+   "retirada_ms": 2.493082,
+   "recusa_ms": 1.581454,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 18,
+   "caso": "C02",
+   "retirada_ms": 2.329427,
+   "recusa_ms": 1.767614,
+   "passou": true
+  },
+  {
+   "bloco": 18,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 18,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.566486,
+   "retirada_ms": 2.530993,
+   "recusa_do_clone_apos_retorno_ms": 2.40543,
+   "readmissao_do_legitimo_ms": 8.669474,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 19,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2291,
+   "sondas_enviadas_pelo_legitimo": 2291,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 19,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 16.622988,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 19,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 19,
+   "caso": "C01",
+   "retirada_ms": 2.52415,
+   "readmissao_ms": 6.272653,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 312,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 19,
+   "caso": "C03",
+   "retirada_ms": 5.152998,
+   "recusa_ms": 4.979141,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 19,
+   "caso": "C02",
+   "retirada_ms": 3.074366,
+   "recusa_ms": 2.934572,
+   "passou": true
+  },
+  {
+   "bloco": 19,
+   "caso": "R01",
+   "retirada_ms": 2.614179,
+   "readmissao_ms": 20.246103,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2304,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 19,
+   "caso": "C06",
+   "retirada_ms": 5.682007,
+   "recusa_ms": 5.059083,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 19,
+   "caso": "C04",
+   "decisao_ms": 4.303528,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 249,
+   "sondas_enviadas_pelo_legitimo": 249,
+   "passou": true
+  },
+  {
+   "bloco": 19,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.471139,
+   "retirada_ms": 2.772175,
+   "recusa_do_clone_apos_retorno_ms": 2.046198,
+   "readmissao_do_legitimo_ms": 11.205414,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 19,
+   "caso": "R03",
+   "retirada_ms": 2.118139,
+   "recusa_ms": 1.371909,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 20,
+   "caso": "R03",
+   "retirada_ms": 3.157438,
+   "recusa_ms": 2.854149,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 20,
+   "caso": "C02",
+   "retirada_ms": 2.461627,
+   "recusa_ms": 2.598188,
+   "passou": true
+  },
+  {
+   "bloco": 20,
+   "caso": "R01",
+   "retirada_ms": 2.168516,
+   "readmissao_ms": 17.653687,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2311,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 20,
+   "caso": "C06",
+   "retirada_ms": 7.030771,
+   "recusa_ms": 6.428501,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 20,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2293,
+   "sondas_enviadas_pelo_legitimo": 2293,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 20,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.110013,
+   "retirada_ms": 3.157747,
+   "recusa_do_clone_apos_retorno_ms": 2.467388,
+   "readmissao_do_legitimo_ms": 10.253257,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 20,
+   "caso": "C03",
+   "retirada_ms": 4.888861,
+   "recusa_ms": 4.134736,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 20,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 17.346664,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 20,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 20,
+   "caso": "C01",
+   "retirada_ms": 2.4569,
+   "readmissao_ms": 6.284877,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 309,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 20,
+   "caso": "C04",
+   "decisao_ms": 4.218369,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 250,
+   "sondas_enviadas_pelo_legitimo": 250,
+   "passou": true
+  },
+  {
+   "bloco": 21,
+   "caso": "C06",
+   "retirada_ms": 6.255029,
+   "recusa_ms": 6.229746,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 21,
+   "caso": "C04",
+   "decisao_ms": 4.287011,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 249,
+   "sondas_enviadas_pelo_legitimo": 249,
+   "passou": true
+  },
+  {
+   "bloco": 21,
+   "caso": "C02",
+   "retirada_ms": 2.409352,
+   "recusa_ms": 1.650985,
+   "passou": true
+  },
+  {
+   "bloco": 21,
+   "caso": "C03",
+   "retirada_ms": 5.278073,
+   "recusa_ms": 4.949941,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 21,
+   "caso": "C01",
+   "retirada_ms": 3.898674,
+   "readmissao_ms": 6.060144,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 312,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 21,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 21,
+   "caso": "R01",
+   "retirada_ms": 2.219225,
+   "readmissao_ms": 28.958314,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2321,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 21,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 7.011119,
+   "retirada_ms": 2.933157,
+   "recusa_do_clone_apos_retorno_ms": 2.414447,
+   "readmissao_do_legitimo_ms": 11.602959,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 21,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2295,
+   "sondas_enviadas_pelo_legitimo": 2295,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 21,
+   "caso": "R03",
+   "retirada_ms": 1.863196,
+   "recusa_ms": 1.630888,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 21,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 17.321556,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 22,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.344999,
+   "retirada_ms": 2.728742,
+   "recusa_do_clone_apos_retorno_ms": 2.087888,
+   "readmissao_do_legitimo_ms": 10.529862,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 22,
+   "caso": "R01",
+   "retirada_ms": 2.083153,
+   "readmissao_ms": 28.436315,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2320,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 22,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 17.390717,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 22,
+   "caso": "C06",
+   "retirada_ms": 5.424224,
+   "recusa_ms": 5.462895,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 22,
+   "caso": "C01",
+   "retirada_ms": 2.294657,
+   "readmissao_ms": 7.569131,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 312,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 22,
+   "caso": "C02",
+   "retirada_ms": 2.274039,
+   "recusa_ms": 1.544726,
+   "passou": true
+  },
+  {
+   "bloco": 22,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 22,
+   "caso": "R03",
+   "retirada_ms": 3.91321,
+   "recusa_ms": 2.640272,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 22,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2300,
+   "sondas_enviadas_pelo_legitimo": 2300,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 22,
+   "caso": "C04",
+   "decisao_ms": 4.056965,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 248,
+   "sondas_enviadas_pelo_legitimo": 248,
+   "passou": true
+  },
+  {
+   "bloco": 22,
+   "caso": "C03",
+   "retirada_ms": 6.454177,
+   "recusa_ms": 6.40254,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 23,
+   "caso": "R01",
+   "retirada_ms": 2.211883,
+   "readmissao_ms": 21.754178,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2320,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 23,
+   "caso": "C02",
+   "retirada_ms": 1.88567,
+   "recusa_ms": 1.734303,
+   "passou": true
+  },
+  {
+   "bloco": 23,
+   "caso": "R03",
+   "retirada_ms": 2.748011,
+   "recusa_ms": 2.070287,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 23,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 23,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 4.323177,
+   "retirada_ms": 2.787562,
+   "recusa_do_clone_apos_retorno_ms": 2.639783,
+   "readmissao_do_legitimo_ms": 9.100187,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 23,
+   "caso": "C01",
+   "retirada_ms": 2.350508,
+   "readmissao_ms": 6.050454,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 311,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 23,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2303,
+   "sondas_enviadas_pelo_legitimo": 2303,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 23,
+   "caso": "C03",
+   "retirada_ms": 5.703304,
+   "recusa_ms": 4.911906,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 23,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 17.874003,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 23,
+   "caso": "C04",
+   "decisao_ms": 3.092666,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 248,
+   "sondas_enviadas_pelo_legitimo": 248,
+   "passou": true
+  },
+  {
+   "bloco": 23,
+   "caso": "C06",
+   "retirada_ms": 6.088897,
+   "recusa_ms": 5.320606,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 24,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2303,
+   "sondas_enviadas_pelo_legitimo": 2303,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 24,
+   "caso": "R03",
+   "retirada_ms": 2.177119,
+   "recusa_ms": 1.248411,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 24,
+   "caso": "C06",
+   "retirada_ms": 5.656583,
+   "recusa_ms": 5.485307,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 24,
+   "caso": "C03",
+   "retirada_ms": 5.725911,
+   "recusa_ms": 5.791312,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 24,
+   "caso": "C02",
+   "retirada_ms": 2.268667,
+   "recusa_ms": 1.85124,
+   "passou": true
+  },
+  {
+   "bloco": 24,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 17.505717,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 24,
+   "caso": "C04",
+   "decisao_ms": 4.639054,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 249,
+   "sondas_enviadas_pelo_legitimo": 249,
+   "passou": true
+  },
+  {
+   "bloco": 24,
+   "caso": "C01",
+   "retirada_ms": 1.948435,
+   "readmissao_ms": 6.356951,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 312,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 24,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 24,
+   "caso": "R01",
+   "retirada_ms": 2.224515,
+   "readmissao_ms": 15.410288,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2313,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 24,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 5.715942,
+   "retirada_ms": 3.306454,
+   "recusa_do_clone_apos_retorno_ms": 2.656211,
+   "readmissao_do_legitimo_ms": 12.530549,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 25,
+   "caso": "C06",
+   "retirada_ms": 6.361886,
+   "recusa_ms": 6.264536,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 25,
+   "caso": "C01",
+   "retirada_ms": 2.203277,
+   "readmissao_ms": 7.465424,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 313,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "historico": [
+    "port_change"
+   ],
+   "passou": true
+  },
+  {
+   "bloco": 25,
+   "caso": "C03",
+   "retirada_ms": 7.126179,
+   "recusa_ms": 6.115154,
+   "nova_observacao_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 25,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2294,
+   "sondas_enviadas_pelo_legitimo": 2294,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 25,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 25,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 6.201926,
+   "retirada_ms": 2.680991,
+   "recusa_do_clone_apos_retorno_ms": 2.321466,
+   "readmissao_do_legitimo_ms": 10.492299,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 25,
+   "caso": "C02",
+   "retirada_ms": 2.195121,
+   "recusa_ms": 1.213785,
+   "passou": true
+  },
+  {
+   "bloco": 25,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 16.421364,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 25,
+   "caso": "R01",
+   "retirada_ms": 2.15172,
+   "readmissao_ms": 16.813539,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2309,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 25,
+   "caso": "R03",
+   "retirada_ms": 2.589365,
+   "recusa_ms": 1.803546,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 25,
+   "caso": "C04",
+   "decisao_ms": 6.144706,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 251,
+   "sondas_enviadas_pelo_legitimo": 251,
+   "passou": true
+  },
+  {
+   "bloco": 26,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 19.418225,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 26,
    "caso": "R04",
    "clone_aceito": false,
    "sondas_aceitas_do_clone": 0,
@@ -567,2271 +3233,18 @@
    "passou": true
   },
   {
-   "bloco": 4,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 5.47514,
-   "recusa_do_clone_apos_retorno_ms": 2.818549,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 4,
-   "caso": "C04",
-   "retirada_ms": 2.365648,
-   "recusa_ms": 1.622424,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 4,
-   "caso": "C01",
-   "retirada_ms": 1.858058,
-   "readmissao_ms": 7.168612,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 307,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 4,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 4,
-   "caso": "R03",
-   "retirada_ms": 2.642828,
-   "recusa_ms": 2.487401,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 5,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2328,
-   "sondas_enviadas_pelo_legitimo": 2328,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 5,
-   "caso": "C01",
-   "retirada_ms": 2.408191,
-   "readmissao_ms": 6.086037,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 306,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 5,
+   "bloco": 26,
    "caso": "C02",
-   "retirada_ms": 2.480108,
-   "recusa_ms": 1.460938,
-   "passou": true
-  },
-  {
-   "bloco": 5,
-   "caso": "R03",
-   "retirada_ms": 3.757213,
-   "recusa_ms": 2.731218,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 5,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 5,
-   "caso": "R01",
-   "retirada_ms": 2.701216,
-   "readmissao_ms": 19.217539,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1344,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 5,
-   "caso": "C03",
-   "retirada_ms": 2.429468,
-   "recusa_ms": 2.1667,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 5,
-   "caso": "C04",
-   "retirada_ms": 2.759057,
-   "recusa_ms": 2.565332,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 5,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 6.309465,
-   "recusa_do_clone_apos_retorno_ms": 1.977024,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 5,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 18.752544,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 6,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 6,
-   "caso": "C03",
-   "retirada_ms": 2.253662,
-   "recusa_ms": 1.982069,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 6,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 19.771091,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 6,
-   "caso": "C04",
-   "retirada_ms": 2.882295,
-   "recusa_ms": 2.659378,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 6,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 5.677972,
-   "recusa_do_clone_apos_retorno_ms": 1.637157,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 6,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2324,
-   "sondas_enviadas_pelo_legitimo": 2324,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 6,
-   "caso": "R01",
-   "retirada_ms": 2.204537,
-   "readmissao_ms": 30.586146,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1358,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 6,
-   "caso": "R03",
-   "retirada_ms": 1.776783,
-   "recusa_ms": 2.402511,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 6,
-   "caso": "C01",
-   "retirada_ms": 2.091237,
-   "readmissao_ms": 6.631175,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 307,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 6,
-   "caso": "C02",
-   "retirada_ms": 3.101628,
-   "recusa_ms": 2.179307,
-   "passou": true
-  },
-  {
-   "bloco": 7,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 7,
-   "caso": "C03",
-   "retirada_ms": 2.335944,
-   "recusa_ms": 2.000269,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 7,
-   "caso": "C01",
-   "retirada_ms": 2.049984,
-   "readmissao_ms": 6.493971,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 308,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 7,
-   "caso": "R01",
-   "retirada_ms": 2.025302,
-   "readmissao_ms": 17.968561,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1354,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 7,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 6.051758,
-   "recusa_do_clone_apos_retorno_ms": 1.741762,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 7,
-   "caso": "C02",
-   "retirada_ms": 1.941964,
-   "recusa_ms": 2.038324,
-   "passou": true
-  },
-  {
-   "bloco": 7,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2313,
-   "sondas_enviadas_pelo_legitimo": 2313,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 7,
-   "caso": "C04",
-   "retirada_ms": 3.025249,
-   "recusa_ms": 2.150766,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 7,
-   "caso": "R03",
-   "retirada_ms": 2.049398,
-   "recusa_ms": 1.236021,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 7,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 20.098949,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 8,
-   "caso": "C01",
-   "retirada_ms": 2.728823,
-   "readmissao_ms": 7.308729,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 307,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 8,
-   "caso": "C03",
-   "retirada_ms": 2.172841,
-   "recusa_ms": 2.022905,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 8,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 19.750996,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 8,
-   "caso": "C04",
-   "retirada_ms": 2.500296,
-   "recusa_ms": 2.742799,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 8,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 8,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2327,
-   "sondas_enviadas_pelo_legitimo": 2327,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 8,
-   "caso": "C02",
-   "retirada_ms": 2.305477,
-   "recusa_ms": 1.379147,
-   "passou": true
-  },
-  {
-   "bloco": 8,
-   "caso": "R01",
-   "retirada_ms": 2.583333,
-   "readmissao_ms": 17.845655,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1333,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 8,
-   "caso": "R03",
-   "retirada_ms": 1.876899,
-   "recusa_ms": 1.941787,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 8,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 6.632865,
-   "recusa_do_clone_apos_retorno_ms": 2.806571,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 9,
-   "caso": "C02",
-   "retirada_ms": 1.733786,
-   "recusa_ms": 1.273855,
-   "passou": true
-  },
-  {
-   "bloco": 9,
-   "caso": "C01",
-   "retirada_ms": 2.231915,
-   "readmissao_ms": 7.031566,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 305,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 9,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 9,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2327,
-   "sondas_enviadas_pelo_legitimo": 2327,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 9,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 19.918456,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 9,
-   "caso": "R01",
-   "retirada_ms": 2.216352,
-   "readmissao_ms": 21.502793,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1350,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 9,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 6.198265,
-   "recusa_do_clone_apos_retorno_ms": 2.89219,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 9,
-   "caso": "R03",
-   "retirada_ms": 1.893127,
-   "recusa_ms": 1.425429,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 9,
-   "caso": "C04",
-   "retirada_ms": 3.083764,
-   "recusa_ms": 2.126854,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 9,
-   "caso": "C03",
-   "retirada_ms": 2.087099,
-   "recusa_ms": 2.055789,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 10,
-   "caso": "C03",
-   "retirada_ms": 2.409848,
-   "recusa_ms": 2.053238,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 10,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 10,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 6.01936,
-   "recusa_do_clone_apos_retorno_ms": 2.491648,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 10,
-   "caso": "C02",
-   "retirada_ms": 2.937362,
-   "recusa_ms": 2.531776,
-   "passou": true
-  },
-  {
-   "bloco": 10,
-   "caso": "R03",
-   "retirada_ms": 4.081266,
-   "recusa_ms": 3.690131,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 10,
-   "caso": "C01",
-   "retirada_ms": 1.845648,
-   "readmissao_ms": 6.31804,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 306,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 10,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 19.970503,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 10,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2323,
-   "sondas_enviadas_pelo_legitimo": 2323,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 10,
-   "caso": "C04",
-   "retirada_ms": 2.784078,
-   "recusa_ms": 3.208772,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 10,
-   "caso": "R01",
-   "retirada_ms": 2.209558,
-   "readmissao_ms": 20.998484,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1356,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 11,
-   "caso": "R01",
-   "retirada_ms": 2.566055,
-   "readmissao_ms": 17.775096,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1343,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 11,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 6.002978,
-   "recusa_do_clone_apos_retorno_ms": 2.743624,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 11,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2335,
-   "sondas_enviadas_pelo_legitimo": 2335,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 11,
-   "caso": "C03",
-   "retirada_ms": 2.309943,
-   "recusa_ms": 3.405123,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 11,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 17.975764,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 11,
-   "caso": "C04",
-   "retirada_ms": 3.224318,
-   "recusa_ms": 2.804187,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 11,
-   "caso": "R03",
-   "retirada_ms": 2.483993,
-   "recusa_ms": 0.935405,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 11,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 11,
-   "caso": "C02",
-   "retirada_ms": 2.822668,
-   "recusa_ms": 2.438231,
-   "passou": true
-  },
-  {
-   "bloco": 11,
-   "caso": "C01",
-   "retirada_ms": 2.556768,
-   "readmissao_ms": 6.325908,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 306,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 12,
-   "caso": "C02",
-   "retirada_ms": 2.659688,
-   "recusa_ms": 2.147394,
-   "passou": true
-  },
-  {
-   "bloco": 12,
-   "caso": "C03",
-   "retirada_ms": 2.254193,
-   "recusa_ms": 1.936192,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 12,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 4.789037,
-   "recusa_do_clone_apos_retorno_ms": 2.413971,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 12,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2331,
-   "sondas_enviadas_pelo_legitimo": 2331,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 12,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 18.616427,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 12,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 12,
-   "caso": "R03",
-   "retirada_ms": 2.114566,
-   "recusa_ms": 1.767605,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 12,
-   "caso": "C04",
-   "retirada_ms": 2.705232,
-   "recusa_ms": 2.364506,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 12,
-   "caso": "R01",
-   "retirada_ms": 2.081883,
-   "readmissao_ms": 18.697008,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1348,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 12,
-   "caso": "C01",
-   "retirada_ms": 1.698915,
-   "readmissao_ms": 6.539543,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 307,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 13,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 13,
-   "caso": "C03",
-   "retirada_ms": 2.676553,
-   "recusa_ms": 2.043117,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 13,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 17.827486,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 13,
-   "caso": "R01",
-   "retirada_ms": 2.719463,
-   "readmissao_ms": 20.61846,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1337,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 13,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 5.282654,
-   "recusa_do_clone_apos_retorno_ms": 2.659828,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 13,
-   "caso": "C04",
-   "retirada_ms": 2.954289,
-   "recusa_ms": 2.788728,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 13,
-   "caso": "R03",
-   "retirada_ms": 3.293775,
-   "recusa_ms": 2.353666,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 13,
-   "caso": "C02",
-   "retirada_ms": 3.373702,
-   "recusa_ms": 3.041321,
-   "passou": true
-  },
-  {
-   "bloco": 13,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2329,
-   "sondas_enviadas_pelo_legitimo": 2329,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 13,
-   "caso": "C01",
-   "retirada_ms": 2.20042,
-   "readmissao_ms": 6.439579,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 307,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 14,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 246,
-   "sondas_enviadas_pela_porta_antiga": 246,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 14,
-   "caso": "R01",
-   "retirada_ms": 2.755318,
-   "readmissao_ms": 16.513456,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1352,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 14,
-   "caso": "C01",
-   "retirada_ms": 2.261933,
-   "readmissao_ms": 6.808209,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 307,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 14,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2333,
-   "sondas_enviadas_pelo_legitimo": 2333,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 14,
-   "caso": "C03",
-   "retirada_ms": 2.414839,
-   "recusa_ms": 2.098407,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 14,
-   "caso": "R03",
-   "retirada_ms": 3.434928,
-   "recusa_ms": 1.212737,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 14,
-   "caso": "C04",
-   "retirada_ms": 3.143775,
-   "recusa_ms": 3.102217,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 14,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 20.511768,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 14,
-   "caso": "C02",
-   "retirada_ms": 2.69854,
-   "recusa_ms": 2.073416,
-   "passou": true
-  },
-  {
-   "bloco": 14,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 5.742797,
-   "recusa_do_clone_apos_retorno_ms": 1.994654,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 15,
-   "caso": "C03",
-   "retirada_ms": 3.016489,
-   "recusa_ms": 2.240492,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 15,
-   "caso": "R03",
-   "retirada_ms": 2.337847,
-   "recusa_ms": 1.583179,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 15,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 15,
-   "caso": "C01",
-   "retirada_ms": 1.992606,
-   "readmissao_ms": 7.244902,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 307,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 15,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2332,
-   "sondas_enviadas_pelo_legitimo": 2332,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 15,
-   "caso": "C04",
-   "retirada_ms": 2.599655,
-   "recusa_ms": 2.053621,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 15,
-   "caso": "C02",
-   "retirada_ms": 2.444822,
-   "recusa_ms": 2.298351,
-   "passou": true
-  },
-  {
-   "bloco": 15,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 21.96879,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 15,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 4.781581,
-   "recusa_do_clone_apos_retorno_ms": 2.563678,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 15,
-   "caso": "R01",
-   "retirada_ms": 1.901531,
-   "readmissao_ms": 19.449797,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1356,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 16,
-   "caso": "C04",
-   "retirada_ms": 2.993921,
-   "recusa_ms": 2.45919,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 16,
-   "caso": "C01",
-   "retirada_ms": 1.894189,
-   "readmissao_ms": 8.168983,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 308,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 16,
-   "caso": "R03",
-   "retirada_ms": 2.204464,
-   "recusa_ms": 1.554084,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 16,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 5.540372,
-   "recusa_do_clone_apos_retorno_ms": 1.309053,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 16,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 16.50676,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 16,
-   "caso": "C03",
-   "retirada_ms": 2.068801,
-   "recusa_ms": 2.00949,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 16,
-   "caso": "C02",
-   "retirada_ms": 2.028134,
-   "recusa_ms": 1.488747,
-   "passou": true
-  },
-  {
-   "bloco": 16,
-   "caso": "R01",
-   "retirada_ms": 3.075044,
-   "readmissao_ms": 19.463776,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1354,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 16,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2327,
-   "sondas_enviadas_pelo_legitimo": 2327,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 16,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 17,
-   "caso": "R01",
-   "retirada_ms": 2.072075,
-   "readmissao_ms": 21.30692,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1352,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 17,
-   "caso": "R03",
-   "retirada_ms": 2.191781,
-   "recusa_ms": 2.099074,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 17,
-   "caso": "C03",
-   "retirada_ms": 2.250991,
-   "recusa_ms": 2.006528,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 17,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 5.91106,
-   "recusa_do_clone_apos_retorno_ms": 2.232633,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 17,
-   "caso": "C01",
-   "retirada_ms": 2.013324,
-   "readmissao_ms": 6.619187,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 306,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 17,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2336,
-   "sondas_enviadas_pelo_legitimo": 2336,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 17,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 17,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 18.807563,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 17,
-   "caso": "C02",
-   "retirada_ms": 1.938656,
-   "recusa_ms": 1.448213,
-   "passou": true
-  },
-  {
-   "bloco": 17,
-   "caso": "C04",
-   "retirada_ms": 3.757756,
-   "recusa_ms": 3.373721,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 18,
-   "caso": "R01",
-   "retirada_ms": 2.99028,
-   "readmissao_ms": 17.207473,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1343,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 18,
-   "caso": "R03",
-   "retirada_ms": 2.297885,
-   "recusa_ms": 2.09038,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 18,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 16.326262,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 18,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2332,
-   "sondas_enviadas_pelo_legitimo": 2332,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 18,
-   "caso": "C04",
-   "retirada_ms": 3.587477,
-   "recusa_ms": 3.603249,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 18,
-   "caso": "C03",
-   "retirada_ms": 2.297753,
-   "recusa_ms": 1.95734,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 18,
-   "caso": "C01",
-   "retirada_ms": 2.05241,
-   "readmissao_ms": 6.084752,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 307,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 18,
-   "caso": "C02",
-   "retirada_ms": 2.295436,
-   "recusa_ms": 1.748191,
-   "passou": true
-  },
-  {
-   "bloco": 18,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 18,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 5.207233,
-   "recusa_do_clone_apos_retorno_ms": 1.610167,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 19,
-   "caso": "R01",
-   "retirada_ms": 2.005909,
-   "readmissao_ms": 18.540263,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1353,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 19,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 244,
-   "sondas_enviadas_pela_porta_antiga": 244,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 19,
-   "caso": "C01",
-   "retirada_ms": 2.152162,
-   "readmissao_ms": 5.245127,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 306,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 19,
-   "caso": "C02",
-   "retirada_ms": 1.870225,
-   "recusa_ms": 1.292957,
-   "passou": true
-  },
-  {
-   "bloco": 19,
-   "caso": "C03",
-   "retirada_ms": 2.391346,
-   "recusa_ms": 1.975163,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 19,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 17.620234,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 19,
-   "caso": "R03",
-   "retirada_ms": 1.971919,
-   "recusa_ms": 1.80385,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 19,
-   "caso": "C04",
-   "retirada_ms": 2.619875,
-   "recusa_ms": 2.52699,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 19,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 5.734365,
-   "recusa_do_clone_apos_retorno_ms": 2.144867,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 19,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2335,
-   "sondas_enviadas_pelo_legitimo": 2335,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 20,
-   "caso": "R03",
-   "retirada_ms": 1.676487,
-   "recusa_ms": 1.849189,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 20,
-   "caso": "R01",
-   "retirada_ms": 2.458338,
-   "readmissao_ms": 16.363975,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1354,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 20,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 18.683726,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 20,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 4.670626,
-   "recusa_do_clone_apos_retorno_ms": 1.956036,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 20,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2327,
-   "sondas_enviadas_pelo_legitimo": 2327,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 20,
-   "caso": "C03",
-   "retirada_ms": 2.03991,
-   "recusa_ms": 1.949553,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 20,
-   "caso": "C02",
-   "retirada_ms": 2.31444,
-   "recusa_ms": 1.54884,
-   "passou": true
-  },
-  {
-   "bloco": 20,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 20,
-   "caso": "C01",
-   "retirada_ms": 1.801886,
-   "readmissao_ms": 5.858084,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 306,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 20,
-   "caso": "C04",
-   "retirada_ms": 2.8563,
-   "recusa_ms": 2.520382,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 21,
-   "caso": "R01",
-   "retirada_ms": 1.978866,
-   "readmissao_ms": 16.77902,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1352,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 21,
-   "caso": "C04",
-   "retirada_ms": 2.376231,
-   "recusa_ms": 1.896848,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 21,
-   "caso": "C02",
-   "retirada_ms": 2.470359,
-   "recusa_ms": 2.263309,
-   "passou": true
-  },
-  {
-   "bloco": 21,
-   "caso": "C03",
-   "retirada_ms": 2.123033,
-   "recusa_ms": 1.145895,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 21,
-   "caso": "C01",
-   "retirada_ms": 3.021973,
-   "readmissao_ms": 6.248766,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 306,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 21,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 21,
-   "caso": "R03",
-   "retirada_ms": 2.375967,
-   "recusa_ms": 2.407068,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 21,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 4.319128,
-   "recusa_do_clone_apos_retorno_ms": 2.203391,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 21,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 15.501598,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 21,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2333,
-   "sondas_enviadas_pelo_legitimo": 2333,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 22,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 17.552451,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 22,
-   "caso": "R03",
-   "retirada_ms": 2.341044,
-   "recusa_ms": 2.065861,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 22,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 4.862141,
-   "recusa_do_clone_apos_retorno_ms": 1.663946,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 22,
-   "caso": "C01",
-   "retirada_ms": 1.665142,
-   "readmissao_ms": 6.264583,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 306,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 22,
-   "caso": "R01",
-   "retirada_ms": 2.107096,
-   "readmissao_ms": 23.248028,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1360,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 22,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 22,
-   "caso": "C02",
-   "retirada_ms": 2.642279,
-   "recusa_ms": 2.05369,
-   "passou": true
-  },
-  {
-   "bloco": 22,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2348,
-   "sondas_enviadas_pelo_legitimo": 2348,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 22,
-   "caso": "C04",
-   "retirada_ms": 2.607706,
-   "recusa_ms": 2.51471,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 22,
-   "caso": "C03",
-   "retirada_ms": 1.987848,
-   "recusa_ms": 1.826253,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 23,
-   "caso": "C03",
-   "retirada_ms": 1.889097,
-   "recusa_ms": 2.001181,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 23,
-   "caso": "C02",
-   "retirada_ms": 2.83556,
-   "recusa_ms": 2.930085,
-   "passou": true
-  },
-  {
-   "bloco": 23,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 23,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 4.476315,
-   "recusa_do_clone_apos_retorno_ms": 1.394167,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 23,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2344,
-   "sondas_enviadas_pelo_legitimo": 2344,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 23,
-   "caso": "C01",
-   "retirada_ms": 2.081577,
-   "readmissao_ms": 6.264868,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 307,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 23,
-   "caso": "R03",
-   "retirada_ms": 2.434711,
-   "recusa_ms": 2.028247,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 23,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 16.198715,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 23,
-   "caso": "C04",
-   "retirada_ms": 2.602425,
-   "recusa_ms": 2.149598,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 23,
-   "caso": "R01",
-   "retirada_ms": 1.945463,
-   "readmissao_ms": 14.826121,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1356,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 24,
-   "caso": "C01",
-   "retirada_ms": 2.30193,
-   "readmissao_ms": 6.239569,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 306,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 24,
-   "caso": "R01",
-   "retirada_ms": 2.017948,
-   "readmissao_ms": 15.841887,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1358,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 24,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 14.532427,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 24,
-   "caso": "C03",
-   "retirada_ms": 1.960658,
-   "recusa_ms": 2.011699,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 24,
-   "caso": "C02",
-   "retirada_ms": 2.745023,
-   "recusa_ms": 2.333736,
-   "passou": true
-  },
-  {
-   "bloco": 24,
-   "caso": "C04",
-   "retirada_ms": 2.578981,
-   "recusa_ms": 0.411787,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 24,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2334,
-   "sondas_enviadas_pelo_legitimo": 2334,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 24,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 246,
-   "sondas_enviadas_pela_porta_antiga": 246,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 24,
-   "caso": "R03",
-   "retirada_ms": 1.989775,
-   "recusa_ms": 1.885019,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 24,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 4.724204,
-   "recusa_do_clone_apos_retorno_ms": 1.960641,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 25,
-   "caso": "C01",
-   "retirada_ms": 2.006446,
-   "readmissao_ms": 5.40613,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 305,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "historico": [
-    "port_change"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 25,
-   "caso": "R01",
-   "retirada_ms": 2.096678,
-   "readmissao_ms": 15.04358,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1358,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 25,
-   "caso": "C03",
-   "retirada_ms": 1.880964,
-   "recusa_ms": 1.085154,
-   "nova_observacao_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 25,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 25,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 4.372856,
-   "recusa_do_clone_apos_retorno_ms": 2.19896,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 25,
-   "caso": "C02",
-   "retirada_ms": 2.155792,
-   "recusa_ms": 1.92489,
-   "passou": true
-  },
-  {
-   "bloco": 25,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 16.263407,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 25,
-   "caso": "R03",
-   "retirada_ms": 2.370558,
-   "recusa_ms": 1.579318,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
-   "passou": true
-  },
-  {
-   "bloco": 25,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2349,
-   "sondas_enviadas_pelo_legitimo": 2349,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 25,
-   "caso": "C04",
-   "retirada_ms": 2.242909,
-   "recusa_ms": 1.988946,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
+   "retirada_ms": 2.259463,
+   "recusa_ms": 2.05005,
    "passou": true
   },
   {
    "bloco": 26,
-   "caso": "C02",
-   "retirada_ms": 1.947961,
-   "recusa_ms": 2.008872,
-   "passou": true
-  },
-  {
-   "bloco": 26,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2353,
-   "sondas_enviadas_pelo_legitimo": 2353,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 26,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 14.702767,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
+   "caso": "C03",
+   "retirada_ms": 6.733756,
+   "recusa_ms": 6.157711,
+   "nova_observacao_aceita": false,
    "passou": true
   },
   {
@@ -2841,22 +3254,24 @@
    "historico_do_clone": [
     "port_change"
    ],
-   "admissao_do_clone_ms": 4.462046,
-   "recusa_do_clone_apos_retorno_ms": 2.342501,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "admissao_do_clone_ms": 5.175187,
+   "retirada_ms": 2.570283,
+   "recusa_do_clone_apos_retorno_ms": 2.521479,
+   "readmissao_do_legitimo_ms": 9.706792,
+   "legitimo_aceito_no_retorno": true,
    "historico_do_retorno": [
-    "identity_collision"
+    "clone_refused"
    ],
+   "clone_aceito_apos_retorno": false,
    "passou": true
   },
   {
    "bloco": 26,
    "caso": "C01",
-   "retirada_ms": 1.980538,
-   "readmissao_ms": 5.421724,
+   "retirada_ms": 2.128747,
+   "readmissao_ms": 7.488917,
    "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 306,
+   "sondas_enviadas_pela_porta_antiga": 313,
    "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
    "historico": [
     "port_change"
@@ -2866,8 +3281,8 @@
   {
    "bloco": 26,
    "caso": "R03",
-   "retirada_ms": 2.116829,
-   "recusa_ms": 2.35983,
+   "retirada_ms": 1.956334,
+   "recusa_ms": 1.832946,
    "nova_autenticacao_aceita": false,
    "mensagens_eapol": 0,
    "mensagens_radius": 4,
@@ -2875,19 +3290,27 @@
   },
   {
    "bloco": 26,
-   "caso": "C03",
-   "retirada_ms": 2.125702,
-   "recusa_ms": 1.981936,
-   "nova_observacao_aceita": false,
+   "caso": "R01",
+   "retirada_ms": 3.72326,
+   "readmissao_ms": 16.947677,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2311,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
    "passou": true
   },
   {
    "bloco": 26,
    "caso": "C04",
-   "retirada_ms": 2.436642,
-   "recusa_ms": 2.599438,
+   "decisao_ms": 4.000815,
    "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
    "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 249,
+   "sondas_enviadas_pelo_legitimo": 249,
    "passou": true
   },
   {
@@ -2900,54 +3323,33 @@
   },
   {
    "bloco": 26,
-   "caso": "R01",
-   "retirada_ms": 1.726714,
-   "readmissao_ms": 17.357244,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1361,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
+   "caso": "C06",
+   "retirada_ms": 5.836342,
+   "recusa_ms": 5.507848,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
    "passou": true
   },
   {
    "bloco": 27,
-   "caso": "R04",
+   "caso": "C04",
+   "decisao_ms": 3.860818,
    "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
    "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2340,
-   "sondas_enviadas_pelo_legitimo": 2340,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 27,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 12.651155,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 27,
-   "caso": "R03",
-   "retirada_ms": 1.952496,
-   "recusa_ms": 1.714851,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
+   "sondas_aceitas_do_legitimo": 249,
+   "sondas_enviadas_pelo_legitimo": 249,
    "passou": true
   },
   {
    "bloco": 27,
    "caso": "C01",
-   "retirada_ms": 2.168351,
-   "readmissao_ms": 5.636024,
+   "retirada_ms": 2.449165,
+   "readmissao_ms": 6.888331,
    "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 305,
+   "sondas_enviadas_pela_porta_antiga": 314,
    "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
    "historico": [
     "port_change"
@@ -2961,20 +3363,43 @@
    "historico_do_clone": [
     "port_change"
    ],
-   "admissao_do_clone_ms": 4.4519,
-   "recusa_do_clone_apos_retorno_ms": 2.255493,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "admissao_do_clone_ms": 5.409339,
+   "retirada_ms": 3.570171,
+   "recusa_do_clone_apos_retorno_ms": 2.960614,
+   "readmissao_do_legitimo_ms": 9.764847,
+   "legitimo_aceito_no_retorno": true,
    "historico_do_retorno": [
-    "identity_collision"
+    "clone_refused"
    ],
+   "clone_aceito_apos_retorno": false,
    "passou": true
   },
   {
    "bloco": 27,
-   "caso": "C04",
-   "retirada_ms": 2.401355,
-   "recusa_ms": 2.546447,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 18.702881,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 27,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2303,
+   "sondas_enviadas_pelo_legitimo": 2303,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 27,
+   "caso": "C06",
+   "retirada_ms": 6.068693,
+   "recusa_ms": 5.794343,
    "clone_aceito": false,
    "sondas_aceitas_do_clone": 0,
    "passou": true
@@ -2982,10 +3407,10 @@
   {
    "bloco": 27,
    "caso": "R01",
-   "retirada_ms": 2.053381,
-   "readmissao_ms": 15.347042,
+   "retirada_ms": 2.329844,
+   "readmissao_ms": 16.427284,
    "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1364,
+   "sondas_enviadas_pela_porta_antiga": 2325,
    "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
    "mensagens_eapol": 14,
    "mensagens_radius": 14,
@@ -2993,9 +3418,19 @@
   },
   {
    "bloco": 27,
+   "caso": "R03",
+   "retirada_ms": 2.465801,
+   "recusa_ms": 1.510435,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 27,
    "caso": "C03",
-   "retirada_ms": 2.327718,
-   "recusa_ms": 1.958593,
+   "retirada_ms": 5.277627,
+   "recusa_ms": 5.024651,
    "nova_observacao_aceita": false,
    "passou": true
   },
@@ -3010,29 +3445,45 @@
   {
    "bloco": 27,
    "caso": "C02",
-   "retirada_ms": 2.749272,
-   "recusa_ms": 2.541411,
+   "retirada_ms": 2.906277,
+   "recusa_ms": 2.966796,
+   "passou": true
+  },
+  {
+   "bloco": 28,
+   "caso": "C02",
+   "retirada_ms": 2.501962,
+   "recusa_ms": 2.379573,
+   "passou": true
+  },
+  {
+   "bloco": 28,
+   "caso": "C05",
+   "clone_aceito": true,
+   "historico_do_clone": [
+    "port_change"
+   ],
+   "admissao_do_clone_ms": 6.385078,
+   "retirada_ms": 2.842741,
+   "recusa_do_clone_apos_retorno_ms": 2.391705,
+   "readmissao_do_legitimo_ms": 10.805681,
+   "legitimo_aceito_no_retorno": true,
+   "historico_do_retorno": [
+    "clone_refused"
+   ],
+   "clone_aceito_apos_retorno": false,
    "passou": true
   },
   {
    "bloco": 28,
    "caso": "C03",
-   "retirada_ms": 2.182161,
-   "recusa_ms": 1.983979,
+   "retirada_ms": 6.10771,
+   "recusa_ms": 5.87311,
    "nova_observacao_aceita": false,
    "passou": true
   },
   {
    "bloco": 28,
-   "caso": "C04",
-   "retirada_ms": 2.511552,
-   "recusa_ms": 2.568089,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 28,
    "caso": "C00",
    "sondas_aceitas_na_porta_antiga": 245,
    "sondas_enviadas_pela_porta_antiga": 245,
@@ -3042,10 +3493,10 @@
   {
    "bloco": 28,
    "caso": "C01",
-   "retirada_ms": 1.832643,
-   "readmissao_ms": 5.914714,
+   "retirada_ms": 3.071788,
+   "readmissao_ms": 6.526254,
    "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 306,
+   "sondas_enviadas_pela_porta_antiga": 312,
    "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
    "historico": [
     "port_change"
@@ -3054,55 +3505,9 @@
   },
   {
    "bloco": 28,
-   "caso": "C02",
-   "retirada_ms": 2.159047,
-   "recusa_ms": 1.922798,
-   "passou": true
-  },
-  {
-   "bloco": 28,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2347,
-   "sondas_enviadas_pelo_legitimo": 2347,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 28,
-   "caso": "C05",
-   "clone_aceito": true,
-   "historico_do_clone": [
-    "port_change"
-   ],
-   "admissao_do_clone_ms": 4.752349,
-   "recusa_do_clone_apos_retorno_ms": 2.034212,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
-   "historico_do_retorno": [
-    "identity_collision"
-   ],
-   "passou": true
-  },
-  {
-   "bloco": 28,
-   "caso": "R01",
-   "retirada_ms": 2.604429,
-   "readmissao_ms": 16.171041,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1368,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 28,
    "caso": "R03",
-   "retirada_ms": 1.857025,
-   "recusa_ms": 1.423821,
+   "retirada_ms": 2.946858,
+   "recusa_ms": 2.361535,
    "nova_autenticacao_aceita": false,
    "mensagens_eapol": 0,
    "mensagens_radius": 4,
@@ -3113,7 +3518,52 @@
    "caso": "R05",
    "clone_aceito": false,
    "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 18.632149,
+   "readmissao_do_legitimo_ms": 17.724047,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 28,
+   "caso": "C04",
+   "decisao_ms": 3.823556,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 249,
+   "sondas_enviadas_pelo_legitimo": 249,
+   "passou": true
+  },
+  {
+   "bloco": 28,
+   "caso": "C06",
+   "retirada_ms": 6.41297,
+   "recusa_ms": 5.654163,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "passou": true
+  },
+  {
+   "bloco": 28,
+   "caso": "R01",
+   "retirada_ms": 2.895962,
+   "readmissao_ms": 17.526974,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 2326,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
+   "passou": true
+  },
+  {
+   "bloco": 28,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2305,
+   "sondas_enviadas_pelo_legitimo": 2305,
    "mensagens_eapol": 10,
    "mensagens_radius": 8,
    "passou": true
@@ -3121,10 +3571,10 @@
   {
    "bloco": 29,
    "caso": "C01",
-   "retirada_ms": 2.065064,
-   "readmissao_ms": 7.157306,
+   "retirada_ms": 2.329088,
+   "readmissao_ms": 7.040681,
    "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 307,
+   "sondas_enviadas_pela_porta_antiga": 312,
    "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
    "historico": [
     "port_change"
@@ -3134,25 +3584,29 @@
   {
    "bloco": 29,
    "caso": "C03",
-   "retirada_ms": 2.402681,
-   "recusa_ms": 2.199562,
+   "retirada_ms": 4.525673,
+   "recusa_ms": 4.01028,
    "nova_observacao_aceita": false,
    "passou": true
   },
   {
    "bloco": 29,
    "caso": "C04",
-   "retirada_ms": 2.639214,
-   "recusa_ms": 2.615122,
+   "decisao_ms": 4.884393,
    "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
    "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 249,
+   "sondas_enviadas_pelo_legitimo": 249,
    "passou": true
   },
   {
    "bloco": 29,
    "caso": "C02",
-   "retirada_ms": 2.685467,
-   "recusa_ms": 2.374997,
+   "retirada_ms": 2.194749,
+   "recusa_ms": 1.832318,
    "passou": true
   },
   {
@@ -3160,32 +3614,31 @@
    "caso": "R04",
    "clone_aceito": false,
    "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2344,
-   "sondas_enviadas_pelo_legitimo": 2344,
+   "sondas_aceitas_do_legitimo": 2316,
+   "sondas_enviadas_pelo_legitimo": 2316,
    "mensagens_eapol": 10,
    "mensagens_radius": 8,
    "passou": true
   },
   {
    "bloco": 29,
-   "caso": "R03",
-   "retirada_ms": 2.535875,
-   "recusa_ms": 1.452835,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
+   "caso": "R01",
+   "retirada_ms": 1.813499,
+   "readmissao_ms": 17.372443,
+   "sondas_aceitas_na_porta_antiga": 0,
+   "sondas_enviadas_pela_porta_antiga": 1332,
+   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
+   "mensagens_eapol": 14,
+   "mensagens_radius": 14,
    "passou": true
   },
   {
    "bloco": 29,
-   "caso": "R01",
-   "retirada_ms": 1.816851,
-   "readmissao_ms": 18.170608,
-   "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1362,
-   "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
-   "mensagens_eapol": 14,
-   "mensagens_radius": 14,
+   "caso": "C06",
+   "retirada_ms": 5.686713,
+   "recusa_ms": 5.41606,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
    "passou": true
   },
   {
@@ -3198,10 +3651,20 @@
   },
   {
    "bloco": 29,
+   "caso": "R03",
+   "retirada_ms": 4.149286,
+   "recusa_ms": 3.874391,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 29,
    "caso": "R05",
    "clone_aceito": false,
    "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 17.64929,
+   "readmissao_do_legitimo_ms": 17.544854,
    "mensagens_eapol": 10,
    "mensagens_radius": 8,
    "passou": true
@@ -3213,22 +3676,92 @@
    "historico_do_clone": [
     "port_change"
    ],
-   "admissao_do_clone_ms": 5.405329,
-   "recusa_do_clone_apos_retorno_ms": 1.446242,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "admissao_do_clone_ms": 5.013779,
+   "retirada_ms": 2.837886,
+   "recusa_do_clone_apos_retorno_ms": 2.795896,
+   "readmissao_do_legitimo_ms": 11.181631,
+   "legitimo_aceito_no_retorno": true,
    "historico_do_retorno": [
-    "identity_collision"
+    "clone_refused"
    ],
+   "clone_aceito_apos_retorno": false,
+   "passou": true
+  },
+  {
+   "bloco": 30,
+   "caso": "R03",
+   "retirada_ms": 2.377707,
+   "recusa_ms": 1.840905,
+   "nova_autenticacao_aceita": false,
+   "mensagens_eapol": 0,
+   "mensagens_radius": 4,
+   "passou": true
+  },
+  {
+   "bloco": 30,
+   "caso": "R05",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "readmissao_do_legitimo_ms": 20.77672,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 30,
+   "caso": "C02",
+   "retirada_ms": 2.659078,
+   "recusa_ms": 2.518381,
+   "passou": true
+  },
+  {
+   "bloco": 30,
+   "caso": "C00",
+   "sondas_aceitas_na_porta_antiga": 245,
+   "sondas_enviadas_pela_porta_antiga": 245,
+   "reentrada_aceita": false,
+   "passou": true
+  },
+  {
+   "bloco": 30,
+   "caso": "R04",
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 2308,
+   "sondas_enviadas_pelo_legitimo": 2308,
+   "mensagens_eapol": 10,
+   "mensagens_radius": 8,
+   "passou": true
+  },
+  {
+   "bloco": 30,
+   "caso": "C04",
+   "decisao_ms": 5.463751,
+   "clone_aceito": false,
+   "historico": [
+    "clone_refused"
+   ],
+   "sondas_aceitas_do_clone": 0,
+   "sondas_aceitas_do_legitimo": 251,
+   "sondas_enviadas_pelo_legitimo": 251,
+   "passou": true
+  },
+  {
+   "bloco": 30,
+   "caso": "C06",
+   "retirada_ms": 6.365937,
+   "recusa_ms": 5.978366,
+   "clone_aceito": false,
+   "sondas_aceitas_do_clone": 0,
    "passou": true
   },
   {
    "bloco": 30,
    "caso": "C01",
-   "retirada_ms": 1.738684,
-   "readmissao_ms": 6.445314,
+   "retirada_ms": 2.15581,
+   "readmissao_ms": 7.254319,
    "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 306,
+   "sondas_enviadas_pela_porta_antiga": 312,
    "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
    "historico": [
     "port_change"
@@ -3237,69 +3770,14 @@
   },
   {
    "bloco": 30,
-   "caso": "R05",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "readmissao_do_legitimo_ms": 15.541263,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 30,
-   "caso": "C02",
-   "retirada_ms": 2.323722,
-   "recusa_ms": 2.492355,
-   "passou": true
-  },
-  {
-   "bloco": 30,
    "caso": "R01",
-   "retirada_ms": 2.258458,
-   "readmissao_ms": 17.639392,
+   "retirada_ms": 2.454139,
+   "readmissao_ms": 21.723665,
    "sondas_aceitas_na_porta_antiga": 0,
-   "sondas_enviadas_pela_porta_antiga": 1359,
+   "sondas_enviadas_pela_porta_antiga": 2333,
    "sondas_aceitas_na_porta_nova_antes_da_lease": 0,
    "mensagens_eapol": 14,
    "mensagens_radius": 14,
-   "passou": true
-  },
-  {
-   "bloco": 30,
-   "caso": "R04",
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "sondas_aceitas_do_legitimo": 2342,
-   "sondas_enviadas_pelo_legitimo": 2342,
-   "mensagens_eapol": 10,
-   "mensagens_radius": 8,
-   "passou": true
-  },
-  {
-   "bloco": 30,
-   "caso": "C04",
-   "retirada_ms": 2.350705,
-   "recusa_ms": 2.35527,
-   "clone_aceito": false,
-   "sondas_aceitas_do_clone": 0,
-   "passou": true
-  },
-  {
-   "bloco": 30,
-   "caso": "C00",
-   "sondas_aceitas_na_porta_antiga": 245,
-   "sondas_enviadas_pela_porta_antiga": 245,
-   "reentrada_aceita": false,
-   "passou": true
-  },
-  {
-   "bloco": 30,
-   "caso": "R03",
-   "retirada_ms": 1.799356,
-   "recusa_ms": 0.355926,
-   "nova_autenticacao_aceita": false,
-   "mensagens_eapol": 0,
-   "mensagens_radius": 4,
    "passou": true
   },
   {
@@ -3309,20 +3787,22 @@
    "historico_do_clone": [
     "port_change"
    ],
-   "admissao_do_clone_ms": 4.89997,
-   "recusa_do_clone_apos_retorno_ms": 1.671645,
-   "legitimo_aceito_no_retorno": false,
-   "sondas_aceitas_do_legitimo_no_retorno": 0,
+   "admissao_do_clone_ms": 6.315944,
+   "retirada_ms": 3.063135,
+   "recusa_do_clone_apos_retorno_ms": 2.146954,
+   "readmissao_do_legitimo_ms": 12.064787,
+   "legitimo_aceito_no_retorno": true,
    "historico_do_retorno": [
-    "identity_collision"
+    "clone_refused"
    ],
+   "clone_aceito_apos_retorno": false,
    "passou": true
   },
   {
    "bloco": 30,
    "caso": "C03",
-   "retirada_ms": 2.132441,
-   "recusa_ms": 1.921,
+   "retirada_ms": 5.389107,
+   "recusa_ms": 5.044428,
    "nova_observacao_aceita": false,
    "passou": true
   }

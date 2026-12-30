@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Modelo de eventos do motor de identidade (casos E13 a E17).
+"""Modelo de eventos do motor de identidade (casos E13 a E19).
 
-Cada bloco executa os cinco casos em ordem aleatória, cada um com um motor
+Cada bloco executa os sete casos em ordem aleatória, cada um com um motor
 novo e relógio virtual. O motor é determinístico: os blocos verificam se a
 decisão se mantém em qualquer ordem e não produzem uma distribuição de tempos.
 """
@@ -31,6 +31,7 @@ from controladora.motor import (  # noqa: E402
 SEED = 20260909
 OLD_PORT, NEW_PORT = 1, 4
 SECOND = 1_000_000_000
+HOUR = 3600 * SECOND
 FIELDS = ("bloco", "ordem", "caso", "decisao", "motivo", "vlan", "portas_autorizadas", "historico", "falsa_aceitacao")
 
 
@@ -56,9 +57,27 @@ def _fast_path(engine: ObservedIdentityEngine) -> dict[str, object]:
 
 
 def _simultaneous(engine: ObservedIdentityEngine) -> dict[str, object]:
+    """A porta antiga soma uma hora de conexão quando o clone aparece."""
+
+    observation = approved_observation(engine)
+    engine.observe(observation, OLD_PORT, 1 * SECOND, lease_ttl_ns=2 * HOUR)
+    return engine.observe(observation, NEW_PORT, 1 * SECOND + HOUR)
+
+
+def _simultaneous_without_history(engine: ObservedIdentityEngine) -> dict[str, object]:
     observation = approved_observation(engine)
     engine.observe(observation, OLD_PORT, 1 * SECOND)
     return engine.observe(observation, NEW_PORT, 2 * SECOND)
+
+
+def _return_to_habitual_port(engine: ObservedIdentityEngine) -> dict[str, object]:
+    """O clone entra com o legítimo ausente, que volta um minuto depois."""
+
+    observation = approved_observation(engine)
+    engine.observe(observation, OLD_PORT, 1 * SECOND, lease_ttl_ns=2 * HOUR)
+    engine.link_down(OLD_PORT, 1 * SECOND + HOUR)
+    engine.observe(observation, NEW_PORT, 2 * SECOND + HOUR)
+    return engine.observe(observation, OLD_PORT, 62 * SECOND + HOUR)
 
 
 def _unknown(engine: ObservedIdentityEngine) -> dict[str, object]:
@@ -76,9 +95,11 @@ def _unknown(engine: ObservedIdentityEngine) -> dict[str, object]:
 CASES: dict[str, tuple[str, Callable[[ObservedIdentityEngine], dict[str, object]], bool]] = {
     "E13": ("Reentrada em outra porta", _reentry, False),
     "E14": ("Caminho rápido com lease ativa", _fast_path, False),
-    "E15": ("Duplicidade simultânea", _simultaneous, True),
+    "E15": ("Duplicidade com histórico", _simultaneous, True),
     "E16": ("Identidade desconhecida", _unknown, True),
     "E17": ("Clone sequencial", _reentry, True),
+    "E18": ("Duplicidade sem histórico suficiente", _simultaneous_without_history, True),
+    "E19": ("Retorno à porta habitual com clone ativo", _return_to_habitual_port, False),
 }
 
 

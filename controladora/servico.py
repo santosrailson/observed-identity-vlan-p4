@@ -14,16 +14,18 @@ Pedidos aceitos, um JSON por linha:
   ``{"op": "deauthorize", "port": 1, "source_mac": "..."}``, enviados pelo
   autenticador 802.1X depois de ``{"op": "reset", "admission": "external"}``
 * ``{"op": "reset"}`` e ``{"op": "link_events", "enabled": false}``, usados
-  somente pelos testes
+  somente pelos testes; ``reset`` aceita ``minimum_history_ms``
 """
 
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import selectors
 import socket
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -119,8 +121,11 @@ class ControllerService:
             return {"events": events}
         if operation == "reset":
             self.link_events = True
+            options = {}
+            if "minimum_history_ms" in request:
+                options["minimum_history_ns"] = int(float(request["minimum_history_ms"]) * 1e6)
             external = request.get("admission") == "external"
-            self.enforcer.reset(ExternalSessions() if external else self.new_engine())
+            self.enforcer.reset(ExternalSessions() if external else self.new_engine(**options))
             self.events = []
             return {}
         if operation == "link_events":
@@ -196,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--device-config", type=Path, default=ROOT / "p4/build/identidade_observada.json")
     parser.add_argument("--topology", type=Path, default=ROOT / "avaliacao/bmv2/topologia.json")
     parser.add_argument("--listen", default="127.0.0.1:9560", help="endereço dos pedidos; mantenha em loopback")
-    parser.add_argument("--inventory-db", type=Path, help="inventário SQLite; sem ele, usa os perfis de laboratório")
+    parser.add_argument("--inventory-db", type=Path, help="inventário SQLite; sem ele, usa os perfis de laboratório em um inventário temporário")
     parser.add_argument("--interface-prefix", default="p4s", help="interface da porta N: prefixo seguido de N")
     args = parser.parse_args(argv)
 
@@ -205,10 +210,14 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("o serviço não tem autenticação e só pode escutar em 127.0.0.1")
     topology = Topology.load(args.topology)
 
-    def new_engine() -> ObservedIdentityEngine:
+    laboratory = tempfile.TemporaryDirectory(prefix="controladora-")
+    inventories = itertools.count()
+
+    def new_engine(**options: object) -> ObservedIdentityEngine:
         if args.inventory_db is not None:
-            return ObservedIdentityEngine(identity_store=SQLiteIdentityStore(args.inventory_db))
-        return ObservedIdentityEngine(profiles_from_devices(provision_lab_devices().values()))
+            return ObservedIdentityEngine(identity_store=SQLiteIdentityStore(args.inventory_db), **options)
+        store = SQLiteIdentityStore(Path(laboratory.name) / f"inventario-{next(inventories)}.sqlite3")
+        return ObservedIdentityEngine(profiles_from_devices(provision_lab_devices().values()), identity_store=store, **options)
 
     wait_for_switch(args.grpc_addr)
     switch = P4RuntimeSwitch(grpc_addr=args.grpc_addr, p4info=str(args.p4info), device_config=str(args.device_config))
@@ -220,6 +229,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         monitor.close()
         switch.close()
+        laboratory.cleanup()
     return 0
 
 

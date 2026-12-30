@@ -1,9 +1,9 @@
 evento,cenario,caso,exige_no_dispositivo,mensagens_eapol,mensagens_radius,acoes_humanas,medida,mediana_ms,p95_ms,resultado,repeticoes
-Reentrada,Identidade observada,C01,nada,0,0,0,readmissão,"6,38","7,77",Autorizado na porta nova,30
-Reentrada,802.1X/RADIUS,R01,suplicante e credencial,14,14,0,readmissão,"18,31","22,46",Autorizado na porta nova,30
-Clone simultâneo,Identidade observada,C04,nada,0,0,0,,,,Clone recusado; legítimo perde o acesso,30
+Reentrada,Identidade observada,C01,nada,0,0,0,readmissão,"6,74","7,65",Autorizado na porta nova,30
+Reentrada,802.1X/RADIUS,R01,suplicante e credencial,14,14,0,readmissão,"19,61","25,57",Autorizado na porta nova,30
+Clone simultâneo,Identidade observada,C04,nada,0,0,0,,,,Clone recusado; legítimo mantém o acesso,30
 Clone simultâneo,802.1X/RADIUS,R04,suplicante e credencial,10,8,0,,,,Clone recusado; legítimo mantém o acesso,30
-Clone sequencial,Identidade observada,C05,nada,0,0,0,,,,Clone aceito,30
-Clone sequencial,802.1X/RADIUS,R05,suplicante e credencial,10,8,0,,,,Clone recusado; legítimo volta a ter acesso,30
-Revogação,Identidade observada,C03,nada,0,0,1,retirada,"2,25","2,59",Acesso retirado,30
-Revogação,802.1X/RADIUS,R03,suplicante e credencial,0,4,1,retirada,"2,25","3,61",Acesso retirado,30
+Clone sequencial,Identidade observada,C05,nada,0,0,0,readmissão do legítimo,"10,85","12,47",Clone aceito até o legítimo voltar à porta habitual,30
+Clone sequencial,802.1X/RADIUS,R05,suplicante e credencial,10,8,0,readmissão do legítimo,"17,77","21,32",Clone recusado; legítimo volta a ter acesso,30
+Revogação,Identidade observada,C03,nada,0,0,1,retirada,"5,23","6,61",Acesso retirado,30
+Revogação,802.1X/RADIUS,R03,suplicante e credencial,0,4,1,retirada,"2,45","3,57",Acesso retirado,30

@@ -1,7 +1,7 @@
 {
   "teste": "funcional",
   "repeticoes": 30,
-  "codigo_sha256": "99eecfe93c76b5706b64c6589fbad8b3e7e46c877d3b7d0fbd2b776a8143ada9",
+  "codigo_sha256": "b85518f5b024f11d59d8e2f0d3263eff721b94e968d61b6795eb74cdd9369c7c",
   "entradas_no_switch": {
     "ObservedIdentityEgress.egress_vlan_membership": 4,
     "ObservedIdentityIngress.broadcast_flood": 3,
@@ -28,24 +28,24 @@
   "latencia_ms": {
     "access para access": {
       "n": 30,
-      "min": 1.007,
-      "p50": 1.234,
-      "p95": 1.523,
-      "max": 3.243
+      "min": 1.098,
+      "p50": 1.288,
+      "p95": 1.538,
+      "max": 1.639
     },
     "access para trunk": {
       "n": 30,
-      "min": 1.096,
-      "p50": 1.298,
-      "p95": 1.521,
-      "max": 1.741
+      "min": 1.162,
+      "p50": 1.382,
+      "p95": 1.622,
+      "max": 1.655
     },
     "trunk para access": {
       "n": 30,
-      "min": 1.001,
-      "p50": 1.263,
-      "p95": 1.485,
-      "max": 1.562
+      "min": 1.114,
+      "p50": 1.328,
+      "p95": 1.596,
+      "max": 1.822
     }
   },
   "aprovado": true

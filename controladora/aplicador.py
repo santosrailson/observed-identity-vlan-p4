@@ -2,7 +2,8 @@
 
 Depois de cada evento, o aplicador calcula as entradas desejadas, compara com
 as instaladas e envia somente a diferença. Assim, queda do enlace, expiração,
-colisão e revogação usam o mesmo caminho para retirar a autorização.
+clone, colisão e revogação usam o mesmo caminho para retirar a autorização. As
+conexões e os eventos são gravados em disco depois da atualização do switch.
 """
 
 from __future__ import annotations
@@ -122,7 +123,7 @@ class LeaseEnforcer:
         *,
         clock: Callable[[], int] = time.monotonic_ns,
     ) -> None:
-        self.engine = engine
+        self._use(engine)
         self.switch = switch
         self.topology = topology
         self.clock = clock
@@ -132,6 +133,11 @@ class LeaseEnforcer:
         self._base = base_entries(topology)
         for entry in self._base:
             switch.insert(entry)
+
+    def _use(self, engine: ObservedIdentityEngine | ExternalSessions) -> None:
+        self.engine = engine
+        if isinstance(engine, ObservedIdentityEngine):
+            engine.defer_writes = True
 
     def _desired(self) -> dict[TableEntry, None]:
         desired: dict[TableEntry, None] = {}
@@ -161,7 +167,10 @@ class LeaseEnforcer:
         for entry in added:
             self.switch.insert(entry)
             self._installed[entry] = None
-        return {"removed": len(removed), "added": len(added), "denied_ns": denied_ns, "applied_ns": self.clock()}
+        result = {"removed": len(removed), "added": len(added), "denied_ns": denied_ns, "applied_ns": self.clock()}
+        if isinstance(self.engine, ObservedIdentityEngine):
+            self.engine.flush_writes()
+        return result
 
     def observe(
         self, observation: FingerprintObservation, port: int, *, lease_ttl_ns: int | None = None
@@ -211,5 +220,5 @@ class LeaseEnforcer:
     def reset(self, engine: ObservedIdentityEngine | ExternalSessions) -> dict[str, object]:
         """Troca o motor por um novo, sem leases nem conflitos."""
 
-        self.engine = engine
+        self._use(engine)
         return {"switch": self.reconcile()}

@@ -11,8 +11,12 @@ Casos:
 * C01 mudança de porta: a lease sai da porta 1 e é recriada na porta 4
 * C02 expiração sem renovação
 * C03 revogação pelo operador
-* C04 clone simultâneo na porta 4
+* C04 clone simultâneo na porta 4, com a porta 1 habitual no histórico
 * C05 clone sequencial na porta 4 e retorno do dispositivo legítimo à porta 1
+* C06 clone simultâneo antes de haver histórico suficiente
+
+Em C04 e C05, o histórico é criado com uma conexão anterior de verdade na porta
+1. O tempo mínimo de histórico é reduzido para caber no teste.
 
 Os casos R01, R03, R04 e R05 repetem os eventos de mesmo número com 802.1X e
 FreeRADIUS reais (``dot1x.py``), no mesmo switch e com as mesmas sondas. Neles,
@@ -38,12 +42,38 @@ from avaliacao.bmv2.sondas import (  # noqa: E402
     INTERVAL_S, MIN_REFUSED, NEW_PORT, OLD_PORT, SETTLE_S, WINDOW_S, Probes, set_link,
 )  # fmt: skip
 
+# Tempo mínimo de histórico durante o teste (o padrão da controladora é de cinco
+# minutos) e duração da conexão anterior na porta habitual.
+MINIMUM_HISTORY_MS = 300
+HABIT_S = 0.4
+
+
 def _prepare(controller: Controller, **fields: object) -> dict[str, object]:
     controller.call("reset")
     lease = controller.observe(OLD_PORT, **fields)
     if not lease["accepted"]:
         raise RuntimeError(f"preparação recusada: {lease}")
     return lease
+
+
+def _prepare_with_history(controller: Controller) -> None:
+    """Conecta, desconecta e reconecta o dispositivo na porta habitual."""
+
+    controller.call("reset", minimum_history_ms=MINIMUM_HISTORY_MS)
+    for connection in range(2):
+        if not controller.observe(OLD_PORT)["accepted"]:
+            raise RuntimeError("a conexão que forma o histórico foi recusada")
+        if connection == 0:
+            time.sleep(HABIT_S)
+            _unplug(controller)
+            set_link(OLD_PORT, True)
+
+
+def _accepted_between(probes: Probes, port: int, start_ns: int, end_ns: int) -> tuple[int, int]:
+    """Sondas entregues e enviadas no intervalo, sem as que ainda estão a caminho."""
+
+    numbers = [index for index, moment in enumerate(probes.sent[port]) if start_ns <= moment < end_ns - 5_000_000]
+    return sum(index in probes.received[port] for index in numbers), len(numbers)
 
 
 def _unplug(controller: Controller) -> dict[str, float]:
@@ -68,13 +98,12 @@ def case_control(controller: Controller) -> dict[str, object]:
         time.sleep(WINDOW_S)
         end_ns = time.monotonic_ns()
         moved = controller.observe(NEW_PORT)
-    numbers = [index for index, moment in enumerate(probes.sent[OLD_PORT]) if back_ns <= moment < end_ns - 5_000_000]
-    accepted = sum(index in probes.received[OLD_PORT] for index in numbers)
+    accepted, sent = _accepted_between(probes, OLD_PORT, back_ns, end_ns)
     return {
         "sondas_aceitas_na_porta_antiga": accepted,
-        "sondas_enviadas_pela_porta_antiga": len(numbers),
+        "sondas_enviadas_pela_porta_antiga": sent,
         "reentrada_aceita": moved["accepted"],
-        "passou": accepted > 0.95 * len(numbers) and not moved["accepted"],
+        "passou": accepted > 0.95 * sent and not moved["accepted"],
     }
 
 
@@ -135,6 +164,28 @@ def case_revoke(controller: Controller) -> dict[str, object]:
 
 
 def case_simultaneous(controller: Controller) -> dict[str, object]:
+    _prepare_with_history(controller)
+    with Probes((OLD_PORT, NEW_PORT)) as probes:
+        time.sleep(SETTLE_S)
+        start_ns = time.monotonic_ns()
+        event = controller.observe(NEW_PORT)
+        answered_ns = time.monotonic_ns()
+        time.sleep(WINDOW_S)
+        end_ns = time.monotonic_ns()
+    clone = len(probes.received[NEW_PORT])
+    legitimate, sent = _accepted_between(probes, OLD_PORT, start_ns, end_ns)
+    return {
+        "decisao_ms": (answered_ns - start_ns) / 1e6,
+        "clone_aceito": event["accepted"],
+        "historico": event["history"],
+        "sondas_aceitas_do_clone": clone,
+        "sondas_aceitas_do_legitimo": legitimate,
+        "sondas_enviadas_pelo_legitimo": sent,
+        "passou": not event["accepted"] and event["history"] == ["clone_refused"] and clone == 0 and legitimate > 0.95 * sent,
+    }
+
+
+def case_undecided(controller: Controller) -> dict[str, object]:
     _prepare(controller)
     with Probes((OLD_PORT, NEW_PORT)) as probes:
         time.sleep(SETTLE_S)
@@ -152,7 +203,7 @@ def case_simultaneous(controller: Controller) -> dict[str, object]:
 
 
 def case_sequential(controller: Controller) -> dict[str, object]:
-    _prepare(controller)
+    _prepare_with_history(controller)
     with Probes((OLD_PORT, NEW_PORT)) as probes:
         time.sleep(SETTLE_S)
         _unplug(controller)
@@ -164,17 +215,23 @@ def case_sequential(controller: Controller) -> dict[str, object]:
         return_ns = time.monotonic_ns()
         returned = controller.observe(OLD_PORT)
         time.sleep(WINDOW_S)
-    legitimate, _ = probes.accepted_after(OLD_PORT, return_ns)
+        # O clone insiste na porta 4 e continua recusado.
+        insisted = controller.observe(NEW_PORT)
     return {
         "clone_aceito": clone["accepted"],
         "historico_do_clone": clone["history"],
         "admissao_do_clone_ms": probes.first_delivery_ms(NEW_PORT, clone_ns),
+        "retirada_ms": (returned["denied_ns"] - return_ns) / 1e6,
         "recusa_do_clone_apos_retorno_ms": probes.refusal_ms(NEW_PORT, return_ns),
+        "readmissao_do_legitimo_ms": probes.first_delivery_ms(OLD_PORT, return_ns),
         "legitimo_aceito_no_retorno": returned["accepted"],
-        "sondas_aceitas_do_legitimo_no_retorno": legitimate,
         "historico_do_retorno": returned["history"],
-        # O teste passa quando o limite declarado aparece como previsto.
-        "passou": clone["accepted"] and not returned["accepted"] and legitimate == 0,
+        "clone_aceito_apos_retorno": insisted["accepted"],
+        # A entrada do clone com o legítimo ausente é o limite declarado.
+        "passou": clone["accepted"]
+        and returned["accepted"]
+        and returned["history"] == ["clone_refused"]
+        and not insisted["accepted"],
     }
 
 
@@ -245,15 +302,14 @@ def radius_simultaneous(lab: Dot1xLab) -> dict[str, object]:
         end_ns = time.monotonic_ns()
         ports = lab.authorized_ports()
     clone = len(probes.received[NEW_PORT])
-    numbers = [index for index, moment in enumerate(probes.sent[OLD_PORT]) if start_ns <= moment < end_ns - 5_000_000]
-    legitimate = sum(index in probes.received[OLD_PORT] for index in numbers)
+    legitimate, sent = _accepted_between(probes, OLD_PORT, start_ns, end_ns)
     return {
         "clone_aceito": NEW_PORT in ports,
         "sondas_aceitas_do_clone": clone,
         "sondas_aceitas_do_legitimo": legitimate,
-        "sondas_enviadas_pelo_legitimo": len(numbers),
+        "sondas_enviadas_pelo_legitimo": sent,
         **lab.count(since, port=NEW_PORT),
-        "passou": ports == [OLD_PORT] and clone == 0 and legitimate > 0.95 * len(numbers),
+        "passou": ports == [OLD_PORT] and clone == 0 and legitimate > 0.95 * sent,
     }
 
 
@@ -291,8 +347,9 @@ CASES = {
     "C01": ("mudança de porta", case_move),
     "C02": ("expiração", case_expiry),
     "C03": ("revogação", case_revoke),
-    "C04": ("clone simultâneo", case_simultaneous),
+    "C04": ("clone simultâneo, com histórico", case_simultaneous),
     "C05": ("clone sequencial e retorno do legítimo", case_sequential),
+    "C06": ("clone simultâneo, sem histórico suficiente", case_undecided),
     "R01": ("802.1X: mudança de porta", radius_move),
     "R03": ("802.1X: revogação", radius_revoke),
     "R04": ("802.1X: clone simultâneo sem credencial", radius_simultaneous),
@@ -340,6 +397,8 @@ def run(repetitions: int, seed: int) -> dict[str, object]:
         "codigo_sha256": tested_code(),
         "programas_802_1x": versions(),
         "intervalo_entre_sondas_ms": INTERVAL_S * 1000,
+        "historico_minimo_ms": MINIMUM_HISTORY_MS,
+        "conexao_anterior_ms": HABIT_S * 1000,
         "casos": cases,
         "aprovado": all(bool(record["passou"]) for record in records),
         "registros": records,

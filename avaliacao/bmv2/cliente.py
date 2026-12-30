@@ -22,7 +22,7 @@ def tested_code() -> str:
         "avaliacao/bmv2/topologia.json",
         "avaliacao/bmv2/dot1x.py",
         "avaliacao/bmv2/radius/radiusd.conf",
-        *(f"controladora/{name}.py" for name in ("aplicador", "enlace", "motor", "plano_vlan", "servico", "sessoes")),
+        *(f"controladora/{name}.py" for name in ("aplicador", "enlace", "inventario", "motor", "plano_vlan", "servico", "sessoes")),
     )
 
 

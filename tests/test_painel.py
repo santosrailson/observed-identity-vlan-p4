@@ -106,6 +106,21 @@ class ControllerWebIntegrationTests(unittest.TestCase):
                 self.assertEqual(resolved.status_code, 200)
                 self.assertTrue(resolved.json()["resolved"])
 
+    def test_history_refuses_only_the_clone_and_is_visible_in_the_panel(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="controller-web-history-") as directory:
+            encoded_key = base64.b64encode(self.SERVER_KEY).decode("ascii")
+            app = self._app(Path(directory) / "controller.sqlite3")
+            with patch.dict(os.environ, {"CONTROLADORA_SERVER_KEY": encoded_key}, clear=False), TestClient(app) as client:
+                client.post("/api/inventory", json=self._enrollment_payload())
+                self.assertTrue(client.post("/api/observations", json=self._observation_payload(1)).json()["accepted"])
+                client.app.state.controller_service._engine.minimum_history_ns = 1
+                clone = client.post("/api/observations", json=self._observation_payload(3)).json()
+                self.assertEqual((clone["accepted"], clone["failure_reason"]), (False, "clone_refused_by_port_history"))
+                events = client.get("/api/events").json()
+                self.assertEqual(events["conflicts"], [])
+                self.assertEqual(events["history"][0]["event_type"], "clone_refused")
+                self.assertEqual([(item["port"], item["end_reason"]) for item in events["connections"]], [(1, None)])
+
     def test_status_change_revokes_lease_without_private_identifier(self) -> None:
         with tempfile.TemporaryDirectory(prefix="controller-web-status-") as directory:
             database = Path(directory) / "controller.sqlite3"

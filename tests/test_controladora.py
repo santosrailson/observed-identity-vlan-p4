@@ -28,6 +28,7 @@ from controladora.servico import ControllerService, serve
 from controladora.sessoes import ExternalSessions
 
 ROOT = Path(__file__).resolve().parents[1]
+HOUR = 3600 * 1_000_000_000
 TOPOLOGY = Topology.load(ROOT / "avaliacao" / "bmv2" / "topologia.json")
 P4_SOURCE = (ROOT / "p4" / "identidade_observada.p4").read_text(encoding="utf-8")
 
@@ -104,12 +105,71 @@ class EnforcerTests(unittest.TestCase):
         self.assertEqual(self.enforcer.expire()["leases_removed"], 1)
         self.assertEqual(self.switch.entries, self.base)
 
-    def test_simultaneous_clone_removes_the_original_and_never_installs_the_new(self) -> None:
+    def test_clone_refused_by_history_does_not_touch_the_switch(self) -> None:
+        self.enforcer.observe(self.observation, 1, lease_ttl_ns=2 * HOUR)
+        self.now += HOUR
+        self.switch.operations.clear()
+        self.assertFalse(self.enforcer.observe(self.observation, 4)["decision"]["accepted"])
+        self.assertEqual(self.switch.operations, [])
+        self.assertEqual(self.authorized_ports(), [1])
+
+    def test_return_to_the_habitual_port_replaces_the_clone_in_the_switch(self) -> None:
+        self.enforcer.observe(self.observation, 1, lease_ttl_ns=2 * HOUR)
+        self.now += HOUR
+        self.enforcer.link_down(1)
+        self.assertTrue(self.enforcer.observe(self.observation, 4)["decision"]["accepted"])
+        self.switch.operations.clear()
+        self.assertTrue(self.enforcer.observe(self.observation, 1)["decision"]["accepted"])
+        self.assertEqual((self.switch.operations[0][0], self.switch.operations[0][1].table), ("delete", IDENTITY_TABLE))
+        self.assertEqual(self.authorized_ports(), [1])
+
+    def test_connection_history_survives_a_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteIdentityStore(Path(directory) / "inventario.sqlite3")
+            enforcer = LeaseEnforcer(new_engine(identity_store=store), MemorySwitch(), TOPOLOGY, clock=lambda: self.now)
+            enforcer.observe(self.observation, 1, lease_ttl_ns=2 * HOUR)
+            self.now += HOUR
+            enforcer.link_down(1)
+            enforcer.observe(self.observation, 4)
+
+            restarted = ObservedIdentityEngine(identity_store=store)
+            self.assertEqual(restarted.port_time_ns(self.tag, 1, self.now), HOUR)
+            # A conexão que a parada interrompeu fica no registro, mas não soma tempo.
+            self.assertEqual(restarted.port_time_ns(self.tag, 4, self.now), 0)
+            reasons = [(row["port"], row["end_reason"]) for row in restarted.connection_report()]
+            self.assertEqual(reasons, [(4, "controller_restart"), (1, "link_down")])
+            restarted.observe(self.observation, 4, self.now)
+            self.assertEqual(restarted.observe(self.observation, 1, self.now + 1)["history_events"][0]["kept_port"], 1)
+
+    def test_switch_is_updated_before_the_log_is_written(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteIdentityStore(Path(directory) / "inventario.sqlite3")
+            enforcer = LeaseEnforcer(new_engine(identity_store=store), self.switch_after(store), TOPOLOGY)
+            enforcer.observe(self.observation, 1)
+            enforcer.link_down(1)
+            self.assertEqual(self.logged_at_removal, [None])
+            self.assertEqual(store.load_connections(limit=1)[0]["end_reason"], "link_down")
+
+    def switch_after(self, store: SQLiteIdentityStore) -> MemorySwitch:
+        """Switch que anota o estado do registro no momento da retirada."""
+
+        self.logged_at_removal: list[object] = []
+        test = self
+
+        class Observed(MemorySwitch):
+            def delete(self, entry) -> None:
+                if entry.table == IDENTITY_TABLE:
+                    test.logged_at_removal.append(store.load_connections(limit=1)[0]["end_reason"])
+                super().delete(entry)
+
+        return Observed()
+
+    def test_duplicate_without_history_removes_the_original_and_never_installs_the_new(self) -> None:
         self.enforcer.observe(self.observation, 1)
         self.assertFalse(self.enforcer.observe(self.observation, 4)["decision"]["accepted"])
         self.assertEqual(self.switch.entries, self.base)
 
-    def test_return_of_the_legitimate_device_contains_the_sequential_clone(self) -> None:
+    def test_return_without_history_blocks_both_ports(self) -> None:
         self.enforcer.observe(self.observation, 1)
         self.enforcer.link_down(1)
         self.assertTrue(self.enforcer.observe(self.observation, 4)["decision"]["accepted"])

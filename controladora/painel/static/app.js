@@ -36,9 +36,30 @@
     return `<span class="status-pill status-pill--${normalized}">${escapeHtml(label || status)}</span>`;
   }
 
+  function formatDuration(seconds) {
+    const total = Math.round(Number(seconds) || 0);
+    if (total < 60) return `${total} s`;
+    if (total < 3600) return `${Math.floor(total / 60)} min`;
+    return `${Math.floor(total / 3600)} h ${Math.floor((total % 3600) / 60)} min`;
+  }
+
+  function connectionEnd(connection) {
+    const labels = {
+      link_down: "queda do enlace",
+      expiry: "expiração",
+      revocation: "revogação",
+      clone_refused: "recusada como clone",
+      identity_collision: "colisão de identidade",
+      controller_restart: "parada da controladora",
+      replaced: "substituída",
+    };
+    return connection.end_reason ? labels[connection.end_reason] || connection.end_reason : "ativa";
+  }
+
   function eventName(type) {
     const labels = {
       port_change: "Mudança de porta correlacionada",
+      clone_refused: "Clone recusado pelo histórico",
       identity_collision: "Colisão de identidade contida",
       identity_collision_resolved: "Bloqueio resolvido pelo operador",
     };
@@ -50,6 +71,11 @@
       const previous = event.previous_connection || {};
       const next = event.new_connection || {};
       return `Ativo observado da porta ${escapeHtml(previous.port ?? "—")} para a porta ${escapeHtml(next.port ?? "—")}. A mobilidade continua sendo uma inferência, não prova criptográfica.`;
+    }
+    if (event.event_type === "clone_refused") {
+      const times = event.connected_time_s || {};
+      const place = (port) => `p${escapeHtml(port ?? "—")} (${escapeHtml(formatDuration(times[port]))} de conexão)`;
+      return `A porta habitual ${place(event.kept_port)} ficou com o acesso. A porta ${place(event.refused_port)} foi recusada e deve ser inspecionada.`;
     }
     if (event.event_type === "identity_collision") {
       return `Portas ${escapeHtml((event.ports || []).join(", ") || "—")} permaneceram bloqueadas até revisão humana.`;
@@ -227,8 +253,15 @@
         <button class="button button--secondary" type="button" data-resolve-conflict="${escapeHtml(conflict.conflict_id)}">Marcar como revisado</button>
       </article>`;
     }).join("") : `<p class="empty-copy">Nenhum bloqueio pendente. A controladora está livre para novas observações.</p>`;
+    if (data.connections) {
+      byId("connections-table").innerHTML = data.connections.length ? data.connections.map((item) => `<tr>
+        <td><code>${escapeHtml(item.fingerprint_tag_short)}</code></td><td><span class="port-pill">p${escapeHtml(item.port)}</span></td>
+        <td>${escapeHtml(formatDate(item.connected_at_utc))}</td><td>${item.disconnected_at_utc ? escapeHtml(formatDate(item.disconnected_at_utc)) : "—"}</td>
+        <td>${item.duration_ns === null ? "—" : escapeHtml(formatDuration(item.duration_ns / 1e9))}</td><td>${escapeHtml(connectionEnd(item))}</td>
+      </tr>`).join("") : emptyRow(6, "Nenhuma conexão registrada.");
+    }
     const history = data.history || [];
-    byId("events-history").innerHTML = history.length ? history.map(renderEvent).join("") : `<p class="empty-copy">Nenhum evento de mobilidade ou colisão registrado.</p>`;
+    byId("events-history").innerHTML = history.length ? history.map(renderEvent).join("") : `<p class="empty-copy">Nenhum evento de identidade registrado.</p>`;
   }
 
   function renderPolicy(policy) {

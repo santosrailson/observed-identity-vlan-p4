@@ -249,6 +249,7 @@
       form.reset();
       if (result.accepted) showToast(`Dispositivo reconhecido em p${port}: VLAN ${result.assigned_vlan}.`, "success");
       else if (result.pending_observation) showToast(`Novo dispositivo em p${port}: quarentena e aprovação pendente na controladora.`, "warning");
+      else if (result.failure_reason === "clone_refused_by_port_history") showToast(`p${port} foi recusada como possível clone. A porta habitual do dispositivo continua ativa.`, "error");
       else showToast(`Conexão em p${port} foi contida: ${String(result.failure_reason || "recusada").replaceAll("_", " ")}.`, "error");
       await loadSwitch({ quiet: true });
     } catch (reason) {

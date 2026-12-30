@@ -2,8 +2,8 @@
 
 A controladora precisa conservar a aprovação administrativa de um ativo sem
 gravar uma credencial no endpoint. Este adaptador é o inventário local da
-controladora: guarda perfis aprovados, conflitos ativos e o histórico mínimo
-de movimentos/colisões. O segredo ``K_servidor`` nunca é aceito, serializado ou
+controladora: guarda perfis aprovados, conexões aceitas, conflitos ativos e os
+eventos de identidade. O segredo ``K_servidor`` nunca é aceito, serializado ou
 gravado aqui; ele deve vir de uma variável de ambiente ou de um cofre de
 segredos no processo que executa o enrollment.
 
@@ -84,7 +84,7 @@ class SQLiteIdentityStore:
     transação que muda o inventário ou uma trilha de auditoria.
     """
 
-    SCHEMA_VERSION = "2"
+    SCHEMA_VERSION = "3"
     _ID_SUFFIX = re.compile(r"-(\d+)$")
     _FORBIDDEN_AUDIT_KEYS = {
         "server_key",
@@ -149,6 +149,23 @@ class SQLiteIdentityStore:
 
     CREATE INDEX IF NOT EXISTS identity_conflicts_status_idx
         ON identity_conflicts(status, detected_at_utc);
+
+    CREATE TABLE IF NOT EXISTS device_connections (
+        connection_seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        connection_id TEXT NOT NULL UNIQUE,
+        fingerprint_tag TEXT NOT NULL REFERENCES fingerprint_profiles(fingerprint_tag)
+            ON UPDATE CASCADE ON DELETE RESTRICT,
+        ingress_port INTEGER NOT NULL CHECK (ingress_port BETWEEN 1 AND 510),
+        source_mac TEXT NOT NULL,
+        vlan INTEGER NOT NULL,
+        connected_at_utc TEXT NOT NULL,
+        disconnected_at_utc TEXT,
+        duration_ns INTEGER,
+        end_reason TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS device_connections_place_idx
+        ON device_connections(fingerprint_tag, ingress_port);
 
     CREATE TABLE IF NOT EXISTS pending_identity_observations (
         pending_observation_id TEXT PRIMARY KEY,
@@ -265,7 +282,7 @@ class SQLiteIdentityStore:
                 )
             else:
                 current_version = str(row["value"])
-                if current_version not in {"1", self.SCHEMA_VERSION}:
+                if current_version not in {"1", "2", self.SCHEMA_VERSION}:
                     raise InventoryError(
                         f"schema SQLite incompatível: {current_version} (esperado {self.SCHEMA_VERSION})"
                     )
@@ -693,9 +710,83 @@ class SQLiteIdentityStore:
         )
 
     def record_history_event(self, event: Mapping[str, object]) -> None:
-        """Persiste um movimento ou evento de resolução sem conexões normais."""
+        """Persiste um evento de identidade."""
 
         self._write(lambda connection: self._insert_history(connection, event))
+
+    def open_connection(self, connection_record: Mapping[str, object]) -> None:
+        """Registra o início de uma conexão aceita."""
+
+        fields = ("connection_id", "fingerprint_tag", "port", "source_mac", "vlan", "connected_at_utc")
+        self._write(
+            lambda connection: connection.execute(
+                """
+                INSERT INTO device_connections(
+                    connection_id, fingerprint_tag, ingress_port, source_mac, vlan, connected_at_utc
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(connection_id) DO NOTHING
+                """,
+                tuple(connection_record[name] for name in fields),
+            )
+        )
+
+    def close_connection(self, connection_record: Mapping[str, object]) -> None:
+        """Registra o fim, a duração e a causa do encerramento."""
+
+        fields = ("disconnected_at_utc", "duration_ns", "end_reason", "connection_id")
+        self._write(
+            lambda connection: connection.execute(
+                """
+                UPDATE device_connections
+                SET disconnected_at_utc = ?, duration_ns = ?, end_reason = ?
+                WHERE connection_id = ? AND end_reason IS NULL
+                """,
+                tuple(connection_record[name] for name in fields),
+            )
+        )
+
+    def close_interrupted_connections(self) -> None:
+        """Encerra, sem somar tempo, o que ficou aberto na parada da controladora."""
+
+        self._write(
+            lambda connection: connection.execute(
+                "UPDATE device_connections SET end_reason = 'controller_restart' WHERE end_reason IS NULL"
+            )
+        )
+
+    def load_port_time(self) -> dict[tuple[str, int], int]:
+        """Tempo de conexão por dispositivo e porta, sem as conexões recusadas."""
+
+        rows = self._read(
+            lambda connection: list(
+                connection.execute(
+                    """
+                    SELECT fingerprint_tag, ingress_port, SUM(duration_ns) AS total
+                    FROM device_connections
+                    WHERE duration_ns IS NOT NULL AND end_reason <> 'clone_refused'
+                    GROUP BY fingerprint_tag, ingress_port
+                    """
+                )
+            )
+        )
+        return {(str(row["fingerprint_tag"]), int(row["ingress_port"])): int(row["total"]) for row in rows}
+
+    def load_connections(self, *, limit: int) -> list[dict[str, object]]:
+        """As últimas conexões, da mais antiga para a mais recente."""
+
+        rows = self._read(
+            lambda connection: list(
+                connection.execute(
+                    """
+                    SELECT connection_id, fingerprint_tag, ingress_port AS port, source_mac, vlan,
+                           connected_at_utc, disconnected_at_utc, duration_ns, end_reason
+                    FROM device_connections ORDER BY connection_seq DESC LIMIT ?
+                    """,
+                    (int(limit),),
+                )
+            )
+        )
+        return [dict(row) for row in reversed(rows)]
 
     def record_conflict(self, conflict: Mapping[str, object], history_event: Mapping[str, object]) -> None:
         """Grava lock e evidência de colisão na mesma transação."""
@@ -774,7 +865,7 @@ class SQLiteIdentityStore:
         return conflicts
 
     def load_history(self) -> list[dict[str, object]]:
-        """Carrega a trilha seletiva em ordem de inserção, sem tráfego normal."""
+        """Carrega os eventos de identidade em ordem de inserção."""
 
         def operation(connection: sqlite3.Connection) -> list[sqlite3.Row]:
             return list(connection.execute("SELECT payload_json FROM identity_history_events ORDER BY event_seq"))

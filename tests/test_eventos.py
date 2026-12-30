@@ -8,13 +8,15 @@ from avaliacao import eventos
 class EventModelTests(unittest.TestCase):
     def test_each_case_has_one_expected_decision_in_every_block(self) -> None:
         records = eventos.run(blocks=6, seed=71)
-        self.assertEqual(len(records), 6 * 5)
+        self.assertEqual(len(records), 6 * 7)
         expected = {
             "E13": ("autoriza", "4", "port_change", 0),
             "E14": ("autoriza", "1", "", 0),
-            "E15": ("drop", "", "identity_collision", 0),
+            "E15": ("drop", "1", "clone_refused", 0),
             "E16": ("quarantine", "", "", 0),
             "E17": ("autoriza", "4", "port_change", 1),
+            "E18": ("drop", "", "identity_collision", 0),
+            "E19": ("autoriza", "1", "port_change clone_refused", 0),
         }
         for record in records:
             observed = (record["decisao"], record["portas_autorizadas"], record["historico"], record["falsa_aceitacao"])
