@@ -16,20 +16,27 @@ Quando a *lease* deixa de valer, a controladora retira a entrada do *switch*.
 Isso acontece na queda do enlace, na expiração, na revogação e quando a porta
 perde a disputa com a porta habitual do dispositivo.
 
-### Como o clone é recusado
+### Como o histórico limita o clone
 
 A controladora registra cada conexão aceita: dispositivo, porta, início, fim e
-causa do encerramento. Se o mesmo dispositivo aparecer em duas portas, ela
-compara o tempo de conexão acumulado em cada uma:
+causa do encerramento. Com isso, ela aprende qual é a porta habitual, sem que o
+operador precise defini-la:
 
 | Situação | Decisão |
 | --- | --- |
-| A porta ativa é a habitual | ela mantém o acesso e a porta nova é recusada |
+| O dispositivo tem porta habitual e aparece em outra | acesso provisório, só aos destinos essenciais, com alerta ao operador |
+| Ele aparece em duas portas, e a ativa é a habitual | ela mantém o acesso e a porta nova é recusada |
 | O clone entrou primeiro e o dispositivo volta à porta habitual | a porta habitual recebe o acesso e o clone o perde |
 | O histórico não decide | as duas portas ficam bloqueadas até a revisão do operador |
 
 Uma porta é habitual quando soma pelo menos cinco minutos de conexão e o dobro
-do tempo da outra. Os dois valores são configuráveis.
+do tempo da outra. As conexões recentes pesam mais, já que o tempo perde metade
+do peso a cada sete dias.
+
+O acesso provisório vira completo quando o operador aprova a mudança ou depois
+de um dia de conexão sem conflito. Os destinos essenciais ficam em
+[`topologia.json`](avaliacao/bmv2/topologia.json), e todos os prazos são
+configuráveis.
 
 ![Arquitetura: a controladora decide e o switch P4 aplica a lease](docs/figuras/arquitetura.png)
 
@@ -47,13 +54,16 @@ completas estão em [`resultados/`](resultados/README.md).
 | --- | --- |
 | Os quadros autorizados chegam? | 5 entregas esperadas, 30/30 em cada uma |
 | Os quadros proibidos vazam? | 5 casos, 0/30 em cada um |
-| Depois da mudança de porta, a porta antiga ainda aceita quadros? | 0 de 9.361 sondas |
+| Depois da mudança de porta, a porta antiga ainda aceita quadros? | 0 de 9.389 sondas |
 | E se a controladora ignorar a queda do enlace? | 7.348 de 7.348 sondas aceitas |
-| Em quanto tempo a autorização sai do *switch*? | medianas de 2,33 a 6,23 ms, conforme o evento |
-| Em quanto tempo a porta nova funciona após a observação? | mediana de 6,74 ms |
-| O clone simultâneo recebe acesso? | não, 0 sondas aceitas, e o legítimo mantém o acesso (7.482 de 7.482 sondas) |
+| Em quanto tempo a autorização sai do *switch*? | medianas de 2,55 a 6,69 ms, conforme o evento |
+| Em quanto tempo a porta nova funciona após a observação? | mediana de 7,67 ms |
+| O clone simultâneo recebe acesso? | não, 0 sondas aceitas, e o legítimo mantém o acesso (7.492 de 7.492 sondas) |
 | E se ainda não houver histórico suficiente? | o clone é recusado, mas o legítimo também é bloqueado |
-| O clone sequencial recebe acesso? | **sim, 30/30**, até o dispositivo legítimo voltar à porta habitual |
+| O clone sequencial recebe acesso? | **sim, 30/30**, mas só ao destino essencial, até o legítimo voltar à porta habitual |
+| O acesso provisório alcança outro destino da VLAN? | 0 de 7.901 sondas antes da aprovação e 0 de 6.011 antes do prazo |
+| Em quanto tempo o acesso completo começa? | medianas de 5,75 ms após a aprovação e 5,80 ms após o prazo |
+| Depois de uma mudança, um clone na porta antiga é favorecido? | não, se o histórico recente já for da porta nova (7.495 de 7.495 sondas do legítimo) |
 
 ![Tempo até a retirada da lease, um ponto por repetição](resultados/figuras/retirada_da_lease.png)
 
@@ -72,8 +82,8 @@ usada pela *lease*. Muda só quem decide a autorização.
 | Exigência no dispositivo | nenhuma | suplicante e credencial |
 | Reentrada | acesso, 0 mensagens de autenticação | acesso, 28 mensagens (EAPOL e RADIUS) |
 | Clone simultâneo | recusado pelo histórico, e o legítimo mantém o acesso | recusado, e o legítimo mantém o acesso |
-| Clone sequencial | **aceito, 30/30**, até o legítimo voltar à porta habitual | recusado, 30/30 |
-| Revogação | mediana de 5,23 ms, com a gravação em disco | mediana de 2,45 ms |
+| Clone sequencial | **aceito, 30/30**, só no destino essencial, até o legítimo voltar | recusado, 30/30 |
+| Revogação | mediana de 5,37 ms, com a gravação em disco | mediana de 2,44 ms |
 
 ![Tempos medidos nos dois cenários](resultados/figuras/comparacao.png)
 
@@ -91,13 +101,13 @@ Os testes e o modelo de eventos exigem Python 3.10 ou superior:
 python3 -m pip install -r requirements.txt
 python3 -m unittest discover -s tests -t .
 
-python3 -m avaliacao.eventos      # casos E13 a E19
+python3 -m avaliacao.eventos      # casos E13 a E22
 python3 -m avaliacao.relatorio    # tabelas e gráficos em resultados/
 ```
 
 O teste no BMv2 exige Docker com Compose. Ele compila o programa P4, inicia o
 *switch*, a controladora e o cenário 802.1X e executa os casos em cerca de
-treze minutos:
+quinze minutos:
 
 ```bash
 bash avaliacao/bmv2/executar.sh
@@ -108,12 +118,13 @@ O painel web é uma demonstração opcional do inventário e do motor. Ele não
 escreve no *switch*:
 
 ```bash
-python3 -m controladora.painel --demo --minimum-history-seconds 10
+python3 -m controladora.painel --demo --minimum-history-seconds 10 --probation-seconds 60
 # http://127.0.0.1:8080
 ```
 
-A opção `--minimum-history-seconds 10` permite ver a regra do histórico sem
-esperar cinco minutos. A página de eventos mostra o registro de conexões.
+As duas opções reduzem o tempo mínimo de histórico e o acesso provisório para a
+demonstração. A página de *leases* permite aprovar uma mudança de porta, e a de
+eventos mostra o registro de conexões.
 
 ## Organização
 
@@ -130,7 +141,8 @@ esperar cinco minutos. A página de eventos mostra o registro de conexões.
 
 1. [`motor.py`](controladora/motor.py) decide. A admissão exige o MAC e pelo
    menos dois dos outros três sinais, com pontuação mínima de 0,80. Se
-   houver duplicidade, o histórico de conexões escolhe a porta.
+   houver duplicidade, o histórico de conexões escolhe a porta. Em uma porta
+   incomum, a *lease* é provisória.
 2. [`plano_vlan.py`](controladora/plano_vlan.py) calcula as entradas que as
    *leases* atuais exigem.
 3. [`aplicador.py`](controladora/aplicador.py) compara essas entradas com as
@@ -138,7 +150,7 @@ esperar cinco minutos. A página de eventos mostra o registro de conexões.
    sair e a última a entrar. As conexões são gravadas depois, em
    [`inventario.py`](controladora/inventario.py).
 4. [`servico.py`](controladora/servico.py) chama esses passos a cada
-   observação, queda de enlace, prazo vencido ou revogação.
+   observação, queda de enlace, prazo vencido, aprovação ou revogação.
 
 No programa [`identidade_observada.p4`](p4/identidade_observada.p4), todas as
 tabelas descartam por padrão. Portas *access* recusam quadros marcados, e a
@@ -151,10 +163,13 @@ cada execução.
 ## Limites
 
 - **Clone sequencial.** Quem copia os quatro sinais e espera a queda do enlace é
-  tratado como uma mudança legítima de porta.
-- **O histórico mostra hábito, não identidade.** Um clone conectado por muito
-  tempo na ausência do dispositivo também acumula histórico. Se o dispositivo
-  mudou de porta há pouco tempo, um clone na porta antiga seria favorecido.
+  tratado como uma mudança legítima de porta. O acesso provisório limita o
+  alcance, mas um clone conectado durante todo o prazo também é liberado.
+- **O histórico mostra hábito, não identidade.** Sem porta habitual, o
+  dispositivo e o seu clone recebem acesso completo. Depois de uma mudança
+  liberada por prazo, a porta antiga continua favorecida por alguns dias.
+- **Mudança legítima.** O dispositivo que muda de porta também passa pelo acesso
+  provisório, a menos que o operador aprove a mudança.
 - **Bloqueio sem histórico.** Quando o histórico não decide, o dispositivo
   legítimo também perde o acesso até a revisão do operador.
 - **Coleta dos sinais.** No protótipo, os sinais são fornecidos à controladora.

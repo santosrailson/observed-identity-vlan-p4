@@ -390,6 +390,19 @@ def create_app(
         LOGGER.info("link-down processado pelo painel: client=%s port=%s", _request_client(request), payload.port)
         return result
 
+    @app.post("/api/leases/{fingerprint_tag}/approve", response_class=JSONResponse)
+    def approve_port(
+        fingerprint_tag: str,
+        request: Request,
+        _: dict[str, object] = Depends(require_operator_write),
+    ) -> dict[str, object]:
+        try:
+            result = service.approve_port(fingerprint_tag)
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        LOGGER.info("acesso completo liberado pelo painel: client=%s", _request_client(request))
+        return result
+
     @app.post("/api/conflicts/{conflict_id}/resolve", response_class=JSONResponse)
     def resolve_conflict(
         conflict_id: str,

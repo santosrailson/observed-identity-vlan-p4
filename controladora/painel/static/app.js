@@ -28,6 +28,7 @@
 
   function leaseStateLabel(lease) {
     if (lease.state !== "active") return "Expirada";
+    if (lease.access === "provisional") return "Provisória";
     return lease.retention === "link_down" ? "Ativa · enlace" : "Ativa";
   }
 
@@ -58,6 +59,8 @@
 
   function eventName(type) {
     const labels = {
+      provisional_access: "Acesso provisório em porta incomum",
+      access_released: "Acesso completo liberado",
       port_change: "Mudança de porta correlacionada",
       clone_refused: "Clone recusado pelo histórico",
       identity_collision: "Colisão de identidade contida",
@@ -67,6 +70,13 @@
   }
 
   function eventDescription(event) {
+    if (event.event_type === "provisional_access") {
+      return `O dispositivo costuma usar a porta p${escapeHtml(event.habitual_port ?? "—")} e apareceu na p${escapeHtml(event.port ?? "—")}. Ele alcança só os destinos essenciais até a liberação.`;
+    }
+    if (event.event_type === "access_released") {
+      const cause = event.decision === "operator_approval" ? "pelo operador" : "ao fim do período provisório";
+      return `A porta p${escapeHtml(event.port ?? "—")} foi liberada ${cause}.`;
+    }
     if (event.event_type === "port_change") {
       const previous = event.previous_connection || {};
       const next = event.new_connection || {};
@@ -74,7 +84,7 @@
     }
     if (event.event_type === "clone_refused") {
       const times = event.connected_time_s || {};
-      const place = (port) => `p${escapeHtml(port ?? "—")} (${escapeHtml(formatDuration(times[port]))} de conexão)`;
+      const place = (port) => `p${escapeHtml(port ?? "—")} (${escapeHtml(formatDuration(times[port]))} no histórico)`;
       return `A porta habitual ${place(event.kept_port)} ficou com o acesso. A porta ${place(event.refused_port)} foi recusada e deve ser inspecionada.`;
     }
     if (event.event_type === "identity_collision") {
@@ -227,7 +237,7 @@
       <td><span class="tag-cell" title="${escapeHtml(lease.fingerprint_tag)}">${escapeHtml(lease.fingerprint_tag_short)}</span></td>
       <td>${escapeHtml(formatDate(lease.connected_at_utc))}</td>
       <td><span class="ttl-pill">${escapeHtml(leaseValidity(lease))}</span></td>
-      <td>${lease.state === "active" ? `<span class="status-pill status-pill--approved">${escapeHtml(leaseStateLabel(lease))}</span>` : `<span class="status-pill status-pill--suspended">${escapeHtml(leaseStateLabel(lease))}</span>`}</td>
+      <td>${lease.access === "provisional" ? `<span class="status-pill status-pill--suspended">${escapeHtml(leaseStateLabel(lease))}</span> <button class="row-action" type="button" data-approve-port="${escapeHtml(lease.fingerprint_tag)}">Liberar acesso</button>` : lease.state === "active" ? `<span class="status-pill status-pill--approved">${escapeHtml(leaseStateLabel(lease))}</span>` : `<span class="status-pill status-pill--suspended">${escapeHtml(leaseStateLabel(lease))}</span>`}</td>
     </tr>`).join("") : emptyRow(7, "Nenhuma lease ativa no fast path.");
   }
 
@@ -496,6 +506,21 @@
     } finally { button.disabled = false; }
   }
 
+  async function approvePort(button) {
+    const tag = button.dataset.approvePort;
+    if (!tag || !window.confirm("Confirma que o dispositivo mudou mesmo de porta? O histórico nas portas anteriores deixa de contar.")) return;
+    button.disabled = true;
+    try {
+      const result = await api(`/api/leases/${encodeURIComponent(tag)}/approve`, { method: "POST", body: "{}" });
+      announceLabChange("approve-port");
+      showToast(`Acesso completo liberado na porta p${result.port}.`, "success");
+      await loadDashboard({ quiet: true });
+      renderLeases(state.dashboard || {});
+    } catch (reason) {
+      showToast(reason instanceof Error ? reason.message : "Não foi possível liberar o acesso.", "error");
+    } finally { button.disabled = false; }
+  }
+
   async function resolveConflict(button) {
     const conflictId = button.dataset.resolveConflict;
     if (!conflictId || !window.confirm("Confirma que o bloqueio foi revisado? Uma nova observação ainda será exigida para liberar tráfego.")) return;
@@ -528,6 +553,8 @@
     document.addEventListener("click", (event) => {
       const statusButton = event.target.closest("[data-status-action]");
       if (statusButton) changeProfileStatus(statusButton);
+      const approveButton = event.target.closest("[data-approve-port]");
+      if (approveButton) approvePort(approveButton);
       const conflictButton = event.target.closest("[data-resolve-conflict]");
       if (conflictButton) resolveConflict(conflictButton);
       const pendingButton = event.target.closest("[data-pending-approval-id]");

@@ -20,9 +20,11 @@ PORT_ROLE_TABLE = f"{INGRESS}.ingress_port_role"
 VLAN_ALLOW_TABLE = f"{INGRESS}.vlan_allow"
 FORWARD_TABLE = f"{INGRESS}.l2_forward"
 BROADCAST_TABLE = f"{INGRESS}.broadcast_flood"
+ESSENTIAL_TABLE = f"{INGRESS}.essential_destination"
 MEMBERSHIP_TABLE = f"{EGRESS}.egress_vlan_membership"
 
 MULTICAST_GROUP_BASE = 1000
+PROVISIONAL_GROUP_BASE = 2000
 
 
 @dataclass(frozen=True)
@@ -47,6 +49,8 @@ class StaticHost:
     port: int
     vlan: int
     mac: str
+    # Continua acessível a um dispositivo com acesso provisório.
+    essential: bool = False
 
 
 @dataclass(frozen=True)
@@ -80,7 +84,7 @@ class Topology:
             trunk_port=int(document["trunk_port"]),
             trunk_vlans=tuple(int(vlan) for vlan in document["trunk_vlans"]),
             static_hosts=tuple(
-                StaticHost(str(host["name"]), int(host["port"]), int(host["vlan"]), normalize_mac(host["mac"]))
+                StaticHost(str(host["name"]), int(host["port"]), int(host["vlan"]), normalize_mac(host["mac"]), bool(host.get("essential", False)))
                 for host in document["static_hosts"]
             ),
         )
@@ -122,12 +126,16 @@ def _membership(port: int, vlan: int, *, trunk: bool) -> TableEntry:
     )
 
 
-def _broadcast(vlan: int, ingress_port: int) -> TableEntry:
+def _broadcast(vlan: int, ingress_port: int, *, provisional: bool = False) -> TableEntry:
     return _entry(
         BROADCAST_TABLE,
-        {"meta.assigned_vlan": vlan, "standard_metadata.ingress_port": ingress_port},
+        {
+            "meta.assigned_vlan": vlan,
+            "standard_metadata.ingress_port": ingress_port,
+            "meta.provisional": int(provisional),
+        },
         f"{INGRESS}.flood_vlan",
-        multicast_group=MULTICAST_GROUP_BASE + ingress_port,
+        multicast_group=(PROVISIONAL_GROUP_BASE if provisional else MULTICAST_GROUP_BASE) + ingress_port,
     )
 
 
@@ -136,13 +144,18 @@ def multicast_groups(topology: Topology) -> dict[int, tuple[int, ...]]:
 
     O grupo não conhece VLANs. Quem retira as cópias destinadas a portas de
     outra VLAN é a tabela de participação no egresso, que só aceita portas com
-    lease ativa, destinos fixos ou VLANs permitidas no trunk.
+    lease ativa, destinos fixos ou VLANs permitidas no trunk. O grupo
+    provisório de cada porta access contém só as portas de destinos essenciais.
     """
 
-    return {
+    essential = sorted({host.port for host in topology.static_hosts if host.essential})
+    groups = {
         MULTICAST_GROUP_BASE + ingress: tuple(port for port in topology.ports if port != ingress)
         for ingress in topology.ports
     }
+    for ingress in topology.access_ports:
+        groups[PROVISIONAL_GROUP_BASE + ingress] = tuple(port for port in essential if port != ingress)
+    return groups
 
 
 def base_entries(topology: Topology) -> tuple[TableEntry, ...]:
@@ -166,12 +179,20 @@ def base_entries(topology: Topology) -> tuple[TableEntry, ...]:
         entries.append(_broadcast(vlan, trunk))
     for host in topology.static_hosts:
         entries.append(_forward(host.vlan, host.mac, host.port))
+        if host.essential:
+            entries.append(
+                _entry(
+                    ESSENTIAL_TABLE,
+                    {"meta.assigned_vlan": host.vlan, "hdr.ethernet.dst_addr": mac_to_p4(host.mac)},
+                    f"{INGRESS}.permit_essential",
+                )
+            )
         if host.port != trunk:
             entries.append(_membership(host.port, host.vlan, trunk=False))
     return tuple(dict.fromkeys(entries))
 
 
-def lease_entries(*, port: int, source_mac: str, vlan: int) -> tuple[TableEntry, ...]:
+def lease_entries(*, port: int, source_mac: str, vlan: int, provisional: bool = False) -> tuple[TableEntry, ...]:
     """Entradas que existem somente enquanto a lease está ativa.
 
     A entrada de identidade é a última: ela é instalada depois das demais e
@@ -183,11 +204,11 @@ def lease_entries(*, port: int, source_mac: str, vlan: int) -> tuple[TableEntry,
     return (
         _forward(vlan, source_mac, port),
         _membership(port, vlan, trunk=False),
-        _broadcast(vlan, port),
+        _broadcast(vlan, port, provisional=provisional),
         _entry(
             IDENTITY_TABLE,
             {"standard_metadata.ingress_port": port, "hdr.ethernet.src_addr": mac_to_p4(source_mac)},
-            f"{INGRESS}.authorize_access_vlan",
+            f"{INGRESS}.{'authorize_provisional_vlan' if provisional else 'authorize_access_vlan'}",
             vlan_id=vlan,
         ),
     )

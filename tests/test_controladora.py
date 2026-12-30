@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import socket
+import sqlite3
 import struct
 import tempfile
 import threading
@@ -39,8 +41,9 @@ def new_engine(**options: object) -> ObservedIdentityEngine:
 
 class PlanTests(unittest.TestCase):
     def test_every_table_and_action_exists_in_the_p4_program(self) -> None:
-        entries = (*base_entries(TOPOLOGY), *lease_entries(port=1, source_mac="02:00:00:00:00:01", vlan=10))
-        self.assertEqual(len(entries), 18)
+        lease = {"port": 1, "source_mac": "02:00:00:00:00:01", "vlan": 10}
+        entries = (*base_entries(TOPOLOGY), *lease_entries(**lease), *lease_entries(**lease, provisional=True))
+        self.assertEqual(len(entries), 23)
         for entry in entries:
             self.assertIn(f"table {entry.table.rpartition('.')[2]} ", P4_SOURCE)
             self.assertIn(f"action {entry.action.rpartition('.')[2]}(", P4_SOURCE)
@@ -50,7 +53,11 @@ class PlanTests(unittest.TestCase):
 
     def test_broadcast_group_never_returns_to_the_ingress_port(self) -> None:
         for group, ports in multicast_groups(TOPOLOGY).items():
-            self.assertNotIn(group - 1000, ports)
+            self.assertNotIn(group % 1000, ports)
+
+    def test_provisional_broadcast_reaches_only_essential_ports(self) -> None:
+        groups = multicast_groups(TOPOLOGY)
+        self.assertEqual((groups[2001], groups[2002], groups[2004]), ((2,), (), (2,)))
 
     def test_invalid_topologies_are_rejected(self) -> None:
         host = StaticHost("x", 1, 10, "02:00:00:00:00:09")
@@ -133,13 +140,77 @@ class EnforcerTests(unittest.TestCase):
             enforcer.observe(self.observation, 4)
 
             restarted = ObservedIdentityEngine(identity_store=store)
-            self.assertEqual(restarted.port_time_ns(self.tag, 1, self.now), HOUR)
+            self.assertAlmostEqual(restarted.port_time_ns(self.tag, 1, self.now) / HOUR, 1, places=2)
             # A conexão que a parada interrompeu fica no registro, mas não soma tempo.
             self.assertEqual(restarted.port_time_ns(self.tag, 4, self.now), 0)
             reasons = [(row["port"], row["end_reason"]) for row in restarted.connection_report()]
             self.assertEqual(reasons, [(4, "controller_restart"), (1, "link_down")])
             restarted.observe(self.observation, 4, self.now)
             self.assertEqual(restarted.observe(self.observation, 1, self.now + 1)["history_events"][0]["kept_port"], 1)
+
+    def test_probation_and_approval_survive_a_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteIdentityStore(Path(directory) / "inventario.sqlite3")
+            enforcer = LeaseEnforcer(new_engine(identity_store=store), MemorySwitch(), TOPOLOGY, clock=lambda: self.now)
+            self.move(enforcer)
+            self.now += HOUR
+            enforcer.link_down(4)
+
+            restarted = ObservedIdentityEngine(identity_store=store)
+            self.assertEqual(restarted.observe(self.observation, 4, self.now)["access"], "provisional")
+            self.assertEqual(restarted.next_promotion_ns(), self.now + 23 * HOUR)
+            restarted.approve_port(self.tag, self.now + 1)
+            restarted.link_down(4, self.now + 2)
+
+            again = ObservedIdentityEngine(identity_store=store)
+            self.assertEqual(again.port_time_ns(self.tag, 1, self.now), 0)
+            self.assertAlmostEqual(again.port_time_ns(self.tag, 4, self.now) / HOUR, 1, places=2)
+            self.assertEqual(again.observe(self.observation, 4, self.now)["access"], "full")
+
+    def test_inventory_from_the_previous_version_is_migrated(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "inventario.sqlite3"
+            enforcer = LeaseEnforcer(new_engine(identity_store=SQLiteIdentityStore(path)), MemorySwitch(), TOPOLOGY, clock=lambda: self.now)
+            self.move(enforcer)
+            self.now += HOUR
+            enforcer.observe(self.observation, 1)  # recusa o clone da porta 4
+            with contextlib.closing(sqlite3.connect(path)) as connection, connection:
+                connection.execute("ALTER TABLE device_connections DROP COLUMN counts_as")
+                connection.execute("UPDATE controller_metadata SET value = '3' WHERE key = 'schema_version'")
+
+            migrated = ObservedIdentityEngine(identity_store=SQLiteIdentityStore(path))
+            self.assertAlmostEqual(migrated.port_time_ns(self.tag, 1, self.now) / HOUR, 1, places=2)
+            self.assertEqual(migrated.port_time_ns(self.tag, 4, self.now), 0)
+
+    def move(self, enforcer: LeaseEnforcer) -> dict[str, object]:
+        """Uma hora na porta 1 e, em seguida, conexão na porta 4."""
+
+        enforcer.observe(self.observation, 1, lease_ttl_ns=2 * HOUR)
+        self.now += HOUR
+        enforcer.link_down(1)
+        return enforcer.observe(self.observation, 4, lease_ttl_ns=100 * HOUR)
+
+    def identity_actions(self) -> list[str]:
+        return [entry.action.rpartition(".")[2] for entry in self.switch.entries.values() if entry.table == IDENTITY_TABLE]
+
+    def test_provisional_lease_is_released_without_interrupting_the_access(self) -> None:
+        for release in ("approval", "probation"):
+            with self.subTest(release):
+                self.setUp()
+                self.move(self.enforcer)
+                self.assertEqual(self.identity_actions(), ["authorize_provisional_vlan"])
+                self.switch.operations.clear()
+                if release == "approval":
+                    self.enforcer.approve_port(self.tag)
+                else:
+                    self.now += 24 * HOUR + 1
+                    self.enforcer.expire()
+                self.assertEqual(self.identity_actions(), ["authorize_access_vlan"])
+                # Nenhum instante sem regra de identidade.
+                changed = [name for name, entry in self.switch.operations if entry.table == IDENTITY_TABLE]
+                self.assertEqual(changed, ["modify"])
+                self.enforcer.link_down(4)
+                self.assertEqual(self.switch.entries, self.base)
 
     def test_switch_is_updated_before_the_log_is_written(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

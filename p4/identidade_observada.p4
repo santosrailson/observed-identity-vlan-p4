@@ -12,6 +12,9 @@
  * removida para access. O encaminhamento L2 é sempre indexado por
  * (VLAN, MAC de destino), impedindo que uma entrada de outra VLAN seja usada.
  *
+ * Em uma porta incomum para o dispositivo, a lease é provisória: ele alcança
+ * somente os destinos essenciais da VLAN até a controladora liberar o restante.
+ *
  * O pseudônimo, o UUID privado, o histórico e a chave do servidor nunca
  * entram no pacote nem na tabela P4. Este P4 aplica a decisão da controladora; não
  * autentica por si só o dispositivo.
@@ -46,6 +49,7 @@ struct metadata {
     bit<1> ingress_role_known;
     bit<1> ingress_is_trunk;
     bit<1> ingress_admitted;
+    bit<1> provisional;
 }
 
 parser ObservedIdentityParser(
@@ -59,6 +63,7 @@ parser ObservedIdentityParser(
         meta.ingress_role_known = 0;
         meta.ingress_is_trunk = 0;
         meta.ingress_admitted = 0;
+        meta.provisional = 0;
         transition parse_ethernet;
     }
 
@@ -104,6 +109,14 @@ control ObservedIdentityIngress(
         meta.ingress_admitted = 1;
     }
 
+    action authorize_provisional_vlan(bit<12> vlan_id) {
+        meta.assigned_vlan = vlan_id;
+        meta.ingress_admitted = 1;
+        meta.provisional = 1;
+    }
+
+    action permit_essential() { }
+
     action permit_vlan() {
         meta.ingress_admitted = 1;
     }
@@ -140,6 +153,7 @@ control ObservedIdentityIngress(
         }
         actions = {
             authorize_access_vlan;
+            authorize_provisional_vlan;
             drop;
         }
         size = 1024;
@@ -161,6 +175,20 @@ control ObservedIdentityIngress(
         default_action = drop();
     }
 
+    // Destinos que uma lease provisória alcança em cada VLAN.
+    table essential_destination {
+        key = {
+            meta.assigned_vlan : exact;
+            hdr.ethernet.dst_addr : exact;
+        }
+        actions = {
+            permit_essential;
+            drop;
+        }
+        size = 256;
+        default_action = drop();
+    }
+
     // Comutação conhecida e isolada por VLAN. Unknown unicast falha fechado.
     table l2_forward {
         key = {
@@ -176,11 +204,13 @@ control ObservedIdentityIngress(
     }
 
     // ARP/broadcast é replicado somente para as portas da mesma VLAN e nunca
-    // volta à porta de origem: o controlador cria um grupo por VLAN/ingresso.
+    // volta à porta de origem. A lease provisória usa um grupo só com as portas
+    // dos destinos essenciais, o suficiente para ARP e DHCP.
     table broadcast_flood {
         key = {
             meta.assigned_vlan : exact;
             standard_metadata.ingress_port : exact;
+            meta.provisional : exact;
         }
         actions = {
             flood_vlan;
@@ -213,7 +243,7 @@ control ObservedIdentityIngress(
             if (meta.ingress_admitted == 1) {
                 if (hdr.ethernet.dst_addr == BROADCAST_MAC) {
                     broadcast_flood.apply();
-                } else {
+                } else if (meta.provisional == 0 || essential_destination.apply().hit) {
                     l2_forward.apply();
                 }
             }

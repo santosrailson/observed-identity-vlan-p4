@@ -14,8 +14,11 @@ from avaliacao.bmv2 import quadros
 from avaliacao.bmv2.cliente import lab_signals
 
 OLD_PORT, NEW_PORT = 1, 4
-OUTPUT = "p4h2"
-RESOURCE = "02:00:00:00:02:02"
+# Destino essencial, alcançado também com acesso provisório, e um destino comum
+# da mesma VLAN, atrás do trunk.
+ESSENTIAL, OTHER = ("p4h2", "02:00:00:00:02:02"), ("p4h3", "02:00:00:00:03:03")
+# As sondas da porta p para o destino comum usam a série p + OTHER_SERIES.
+OTHER_SERIES = 100
 INTERVAL_S = 0.001
 SETTLE_S = 0.05
 WINDOW_S = 0.25
@@ -42,20 +45,26 @@ def set_link(port: int, up: bool) -> None:
 
 @dataclass
 class Probes:
-    """Sondas contínuas de um conjunto de portas e recepção no recurso local."""
+    """Sondas contínuas de um conjunto de portas para o destino essencial.
+
+    As portas em ``other_ports`` também enviam sondas para o destino comum.
+    """
 
     ports: tuple[int, ...]
+    other_ports: tuple[int, ...] = ()
     sent: dict[int, list[int]] = field(default_factory=dict)
     received: dict[int, dict[int, int]] = field(default_factory=dict)
 
     def __enter__(self) -> "Probes":
         self._stop = threading.Event()
         self._run = f"{time.monotonic_ns():x}"
-        self._receiver = quadros.open_receiver(OUTPUT)
+        self._receivers = [quadros.open_receiver(ESSENTIAL[0])]
+        if self.other_ports:
+            self._receivers.append(quadros.open_receiver(OTHER[0]))
         self._threads = [threading.Thread(target=self._receive, daemon=True)]
-        for port in self.ports:
-            self.sent[port], self.received[port] = [], {}
-            self._threads.append(threading.Thread(target=self._send, args=(port,), daemon=True))
+        for series in (*self.ports, *(port + OTHER_SERIES for port in self.other_ports)):
+            self.sent[series], self.received[series] = [], {}
+            self._threads.append(threading.Thread(target=self._send, args=(series,), daemon=True))
         for thread in self._threads:
             thread.start()
         return self
@@ -64,16 +73,18 @@ class Probes:
         self._stop.set()
         for thread in self._threads:
             thread.join()
-        self._receiver.close()
+        for receiver in self._receivers:
+            receiver.close()
 
-    def _send(self, port: int) -> None:
+    def _send(self, series: int) -> None:
+        port, destination = (series - OTHER_SERIES, OTHER[1]) if series > OTHER_SERIES else (series, ESSENTIAL[1])
         source = lab_signals()["source_mac"]
         sender = quadros.open_sender(interface_of(port))
-        sent = self.sent[port]
+        sent = self.sent[series]
         following = time.monotonic()
         try:
             while not self._stop.is_set():
-                frame = quadros.build(source, RESOURCE, f"{self._run}/{port}/{len(sent)}/".encode())
+                frame = quadros.build(source, destination, f"{self._run}/{series}/{len(sent)}/".encode())
                 try:
                     sender.send(frame)
                     # Marcado depois do envio: se o processo for interrompido
@@ -93,12 +104,11 @@ class Probes:
         while limit is None or time.monotonic() < limit:
             if limit is None and self._stop.is_set():
                 limit = time.monotonic() + 0.03
-            if not select.select([self._receiver], [], [], 0.005)[0]:
-                continue
-            moment = time.monotonic_ns()
-            parts = quadros.receive(self._receiver).payload.split(b"/")
-            if len(parts) >= 4 and parts[0].decode(errors="ignore") == self._run:
-                self.received[int(parts[1])].setdefault(int(parts[2]), moment)
+            for receiver in select.select(self._receivers, [], [], 0.005)[0]:
+                moment = time.monotonic_ns()
+                parts = quadros.receive(receiver).payload.split(b"/")
+                if len(parts) >= 4 and parts[0].decode(errors="ignore") == self._run:
+                    self.received[int(parts[1])].setdefault(int(parts[2]), moment)
 
     def accepted_after(self, port: int, since_ns: int) -> tuple[int, int]:
         """Sondas aceitas e enviadas pela porta a partir de um instante."""

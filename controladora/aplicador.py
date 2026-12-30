@@ -11,7 +11,7 @@ from __future__ import annotations
 import time
 from typing import Callable, Iterable, Mapping, Protocol
 
-from .motor import FingerprintObservation, ObservedIdentityEngine
+from .motor import PROVISIONAL, FingerprintObservation, ObservedIdentityEngine
 from .plano_vlan import IDENTITY_TABLE, TableEntry, Topology, base_entries, lease_entries, multicast_groups, validate_vlan
 from .sessoes import ExternalSessions
 
@@ -20,6 +20,8 @@ class Switch(Protocol):
     def insert_group(self, group_id: int, ports: tuple[int, ...]) -> None: ...
 
     def insert(self, entry: TableEntry) -> None: ...
+
+    def modify(self, entry: TableEntry) -> None: ...
 
     def delete(self, entry: TableEntry) -> None: ...
 
@@ -42,6 +44,12 @@ class MemorySwitch:
             raise RuntimeError(f"entrada já existe: {entry}")
         self.entries[entry.key] = entry
         self.operations.append(("insert", entry))
+
+    def modify(self, entry: TableEntry) -> None:
+        if entry.key not in self.entries:
+            raise RuntimeError(f"entrada ausente: {entry}")
+        self.entries[entry.key] = entry
+        self.operations.append(("modify", entry))
 
     def delete(self, entry: TableEntry) -> None:
         if entry.key not in self.entries:
@@ -83,6 +91,9 @@ class P4RuntimeSwitch:
     def insert(self, entry: TableEntry) -> None:
         self._table_entry(entry).insert()
 
+    def modify(self, entry: TableEntry) -> None:
+        self._table_entry(entry).modify()
+
     def delete(self, entry: TableEntry) -> None:
         self._table_entry(entry).delete()
 
@@ -104,6 +115,7 @@ class P4RuntimeSwitch:
             plano_vlan.PORT_ROLE_TABLE,
             plano_vlan.VLAN_ALLOW_TABLE,
             plano_vlan.FORWARD_TABLE,
+            plano_vlan.ESSENTIAL_TABLE,
             plano_vlan.BROADCAST_TABLE,
             plano_vlan.MEMBERSHIP_TABLE,
         }
@@ -143,7 +155,12 @@ class LeaseEnforcer:
         desired: dict[TableEntry, None] = {}
         base = set(self._base)
         for lease in self.engine.lease_report():
-            for entry in lease_entries(port=int(lease["port"]), source_mac=str(lease["source_mac"]), vlan=int(lease["vlan"])):
+            for entry in lease_entries(
+                port=int(lease["port"]),
+                source_mac=str(lease["source_mac"]),
+                vlan=int(lease["vlan"]),
+                provisional=lease.get("access") == PROVISIONAL,
+            ):
                 if entry not in base:
                     desired[entry] = None
         return desired
@@ -153,10 +170,16 @@ class LeaseEnforcer:
         return sorted(entries, key=lambda entry: entry.table != IDENTITY_TABLE)
 
     def reconcile(self) -> dict[str, int]:
-        """Retira o que não tem mais lease e depois instala o que falta."""
+        """Retira o que não tem mais lease e depois instala o que falta.
+
+        Quando só a ação muda, como na liberação de uma lease provisória, a
+        entrada é alterada no lugar e o acesso não é interrompido.
+        """
 
         desired = self._desired()
-        removed = self._identity_first(entry for entry in self._installed if entry not in desired)
+        kept = {entry.key for entry in desired}
+        replaced = {entry.key: entry for entry in self._installed if entry not in desired and entry.key in kept}
+        removed = self._identity_first(entry for entry in self._installed if entry.key not in kept)
         added = self._identity_first(entry for entry in desired if entry not in self._installed)[::-1]
         denied_ns = 0
         for entry in removed:
@@ -165,7 +188,12 @@ class LeaseEnforcer:
             if entry.table == IDENTITY_TABLE:
                 denied_ns = self.clock()
         for entry in added:
-            self.switch.insert(entry)
+            previous = replaced.get(entry.key)
+            if previous is None:
+                self.switch.insert(entry)
+            else:
+                self.switch.modify(entry)
+                del self._installed[previous]
             self._installed[entry] = None
         result = {"removed": len(removed), "added": len(added), "denied_ns": denied_ns, "applied_ns": self.clock()}
         if isinstance(self.engine, ObservedIdentityEngine):
@@ -195,6 +223,12 @@ class LeaseEnforcer:
             fingerprint_tag, reason="operator_revocation", now_ns=self.clock()
         )
         return {"leases_removed": result["removed_leases"], "switch": self.reconcile()}
+
+    def approve_port(self, fingerprint_tag: str) -> dict[str, object]:
+        """Libera o acesso completo da lease provisória, a pedido do operador."""
+
+        event = self.engine.approve_port(fingerprint_tag, self.clock())
+        return {"port": event["port"], "switch": self.reconcile()}
 
     def expire(self) -> dict[str, object]:
         before = len(self.engine.leases)

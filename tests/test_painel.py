@@ -121,6 +121,25 @@ class ControllerWebIntegrationTests(unittest.TestCase):
                 self.assertEqual(events["history"][0]["event_type"], "clone_refused")
                 self.assertEqual([(item["port"], item["end_reason"]) for item in events["connections"]], [(1, None)])
 
+    def test_provisional_access_is_shown_and_released_by_the_operator(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="controller-web-provisional-") as directory:
+            encoded_key = base64.b64encode(self.SERVER_KEY).decode("ascii")
+            app = self._app(Path(directory) / "controller.sqlite3")
+            with patch.dict(os.environ, {"CONTROLADORA_SERVER_KEY": encoded_key}, clear=False), TestClient(app) as client:
+                client.post("/api/inventory", json=self._enrollment_payload())
+                client.app.state.controller_service._engine.minimum_history_ns = 1
+                client.post("/api/observations", json=self._observation_payload(1))
+                client.post("/api/link-down", json={"port": 1})
+                moved = client.post("/api/observations", json=self._observation_payload(3)).json()
+                self.assertEqual((moved["accepted"], moved["access"]), (True, "provisional"))
+                lease = client.get("/api/leases").json()["leases"][0]
+                self.assertEqual((lease["port"], lease["access"]), (3, "provisional"))
+                approve = f"/api/leases/{quote(lease['fingerprint_tag'], safe='')}/approve"
+                self.assertEqual(client.post(approve, json={}).json()["port"], 3)
+                self.assertEqual(client.get("/api/leases").json()["leases"][0]["access"], "full")
+                self.assertEqual(client.post(approve, json={}).status_code, 409)
+                self.assertEqual(client.get("/api/events").json()["history"][0]["event_type"], "access_released")
+
     def test_status_change_revokes_lease_without_private_identifier(self) -> None:
         with tempfile.TemporaryDirectory(prefix="controller-web-status-") as directory:
             database = Path(directory) / "controller.sqlite3"

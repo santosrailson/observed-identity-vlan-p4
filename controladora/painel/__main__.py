@@ -35,6 +35,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--device-config", type=Path, default=DEFAULT_DEVICE_CONFIG)
     parser.add_argument("--lease-ttl-seconds", type=int, default=300)
     parser.add_argument("--minimum-history-seconds", type=int, default=300, help="tempo de conexão que torna uma porta habitual")
+    parser.add_argument("--probation-seconds", type=int, default=86_400, help="tempo de conexão que libera uma porta incomum")
+    parser.add_argument("--half-life-seconds", type=int, default=604_800, help="tempo em que uma conexão perde metade do peso")
     parser.add_argument("--server-key-env", default="CONTROLADORA_SERVER_KEY")
     parser.add_argument("--admin-password-env", default="PAINEL_ADMIN_PASSWORD")
     parser.add_argument("--session-secret-env", default="PAINEL_SESSION_SECRET")
@@ -66,6 +68,8 @@ def main(argv: list[str] | None = None) -> int:
         server_key_environment=args.server_key_env,
         lease_ttl_s=args.lease_ttl_seconds,
         minimum_history_s=args.minimum_history_seconds,
+        probation_s=args.probation_seconds,
+        half_life_s=args.half_life_seconds,
         p4runtime_address=args.p4runtime_address,
         p4info_path=args.p4info,
         device_config_path=args.device_config,

@@ -35,3 +35,6 @@ class ExternalSessions:
 
     def next_expiry_ns(self) -> int | None:
         return None
+
+    def next_promotion_ns(self) -> int | None:
+        return None

@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import os
 import socket
 import time
@@ -38,6 +39,12 @@ QUARANTINE_VLAN = 999
 # ao menos este múltiplo do tempo da outra porta.
 MINIMUM_HISTORY_NS = 300_000_000_000
 HISTORY_FACTOR = 2
+# O tempo de conexão perde metade do peso a cada sete dias.
+HALF_LIFE_NS = 7 * 86_400_000_000_000
+# Tempo de conexão, sem conflito, que libera o acesso completo em uma porta
+# incomum sem a ação do operador.
+PROBATION_NS = 86_400_000_000_000
+FULL, PROVISIONAL = "full", "provisional"
 FINGERPRINT_TAG_VERSION = "v1"
 # Chave determinística e exclusivamente didática. Uma implantação deve receber
 # a chave de um gerenciador de segredos durante o enrollment, nunca reutilizar
@@ -257,6 +264,11 @@ class ObservedIdentityEngine:
     clone (``clone_refused``). Se o histórico não decidir, as duas ficam
     bloqueadas até a revisão do operador (``identity_collision``).
 
+    Um dispositivo com porta habitual que aparece em outra recebe uma lease
+    provisória, limitada aos destinos essenciais. O acesso completo depende da
+    aprovação do operador ou de um período de conexão sem conflito. O tempo
+    provisório não vira histórico antes disso, e o histórico recente pesa mais.
+
     O histórico mostra o hábito do dispositivo e não prova quem ele é. Uma
     mudança com a porta antiga desligada também continua sendo uma inferência:
     pode ser mobilidade legítima ou clone sequencial, e é marcada como tal.
@@ -282,6 +294,8 @@ class ObservedIdentityEngine:
         identity_store: SQLiteIdentityStore | None = None,
         minimum_history_ns: int = MINIMUM_HISTORY_NS,
         history_factor: float = HISTORY_FACTOR,
+        half_life_ns: int = HALF_LIFE_NS,
+        probation_ns: int = PROBATION_NS,
     ) -> None:
         if not 0 < confidence_threshold <= 1:
             raise ValueError("confidence_threshold deve estar entre 0 e 1")
@@ -291,8 +305,8 @@ class ObservedIdentityEngine:
             raise ValueError("lease_ttl_ns deve ser positivo")
         if movement_correlation_window_ns <= 0:
             raise ValueError("movement_correlation_window_ns deve ser positivo")
-        if minimum_history_ns <= 0 or history_factor <= 1:
-            raise ValueError("o histórico exige tempo mínimo positivo e fator maior que 1")
+        if min(minimum_history_ns, half_life_ns, probation_ns) <= 0 or history_factor <= 1:
+            raise ValueError("o histórico exige tempos positivos e fator maior que 1")
 
         # A base é a fonte de verdade para um controlador persistente. Perfis
         # fornecidos junto ao store são somente bootstrap explícito do
@@ -338,14 +352,20 @@ class ObservedIdentityEngine:
         self.last_link_down_operations: list[dict[str, object]] = []
         self.minimum_history_ns = int(minimum_history_ns)
         self.history_factor = float(history_factor)
+        self.half_life_ns = int(half_life_ns)
+        self.probation_ns = int(probation_ns)
         # Conexões abertas e tempo já encerrado por dispositivo e porta. O que
         # estava aberto quando a controladora parou não soma tempo.
         self._open_connections: dict[tuple[int, str], dict[str, object]] = {}
-        self._port_time_ns: dict[tuple[str, int], int] = {}
+        # Tempo ponderado e instante em que ele foi calculado. O instante fica
+        # vazio até o primeiro uso, pois o relógio monotônico muda no reinício.
+        self._habit: dict[tuple[str, int], tuple[float, int | None]] = {}
+        self._probation: dict[tuple[str, int], int] = {}
         self._recent_connections: deque[dict[str, object]] = deque(maxlen=200)
         if identity_store is not None:
             identity_store.close_interrupted_connections()
-            self._port_time_ns = identity_store.load_port_time()
+            habit, self._probation = identity_store.load_port_time(weight=self._weighted_ns)
+            self._habit = {place: (value, None) for place, value in habit.items()}
             self._recent_connections.extend(identity_store.load_connections(limit=200))
         # Um clone que insiste gera um único evento até a porta cair ou a
         # conexão mantida terminar.
@@ -462,6 +482,7 @@ class ObservedIdentityEngine:
             "port": key[0],
             "source_mac": key[1],
             "vlan": int(lease["vlan"]),
+            "counts_as": "probation" if lease["access"] == PROVISIONAL else "habit",
             "connected_at_ns": int(lease["connected_at_ns"]),
             "connected_at_utc": str(lease["connected_at_utc"]),
             "disconnected_at_utc": None,
@@ -480,10 +501,15 @@ class ObservedIdentityEngine:
             return
         duration_ns = max(0, ended_ns - int(connection["connected_at_ns"]))
         connection.update(disconnected_at_utc=_utc_now(), duration_ns=duration_ns, end_reason=reason)
-        # O tempo de uma conexão recusada como clone não vira hábito.
-        if reason != "clone_refused":
-            place = (str(connection["fingerprint_tag"]), key[0])
-            self._port_time_ns[place] = self._port_time_ns.get(place, 0) + duration_ns
+        place = (str(connection["fingerprint_tag"]), key[0])
+        if reason == "clone_refused":
+            # O tempo de um clone não vira hábito nem adianta a liberação.
+            connection["counts_as"] = "none"
+            self._probation.pop(place, None)
+        elif connection["counts_as"] == "probation":
+            self._probation[place] = self._probation.get(place, 0) + duration_ns
+        else:
+            self._add_habit(place, self._weighted_ns(duration_ns), ended_ns)
         if self.identity_store is not None:
             store, closed = self.identity_store, dict(connection)
             self._persist(lambda: store.close_connection(closed))
@@ -497,15 +523,109 @@ class ObservedIdentityEngine:
         self._refused = {item for item in self._refused if item[0] != tag}
         return lease
 
-    def port_time_ns(self, fingerprint_tag: str, port: int, now_ns: int) -> int:
-        """Tempo de conexão do dispositivo na porta, com a conexão atual."""
+    def _weighted_ns(self, duration_ns: float, age_ns: float = 0) -> float:
+        """Tempo de uma conexão encerrada há ``age_ns``, com mais peso no recente."""
 
-        current = sum(
+        half_life = self.half_life_ns
+        return half_life / math.log(2) * -math.expm1(-math.log(2) * duration_ns / half_life) * 0.5 ** (max(0, age_ns) / half_life)
+
+    def _closed_habit(self, place: tuple[str, int], now_ns: int) -> float:
+        value, moment = self._habit.get(place, (0.0, None))
+        if moment is None:
+            self._habit[place] = (value, now_ns)
+            return value
+        return value * 0.5 ** (max(0, now_ns - moment) / self.half_life_ns)
+
+    def _add_habit(self, place: tuple[str, int], value: float, now_ns: int) -> None:
+        self._habit[place] = (self._closed_habit(place, now_ns) + value, now_ns)
+
+    def _open_time_ns(self, place: tuple[str, int], counts_as: str, now_ns: int) -> int:
+        return sum(
             max(0, now_ns - int(connection["connected_at_ns"]))
             for key, connection in self._open_connections.items()
-            if key[0] == port and connection["fingerprint_tag"] == fingerprint_tag
+            if (connection["fingerprint_tag"], key[0]) == place and connection["counts_as"] == counts_as
         )
-        return self._port_time_ns.get((fingerprint_tag, port), 0) + current
+
+    def port_time_ns(self, fingerprint_tag: str, port: int, now_ns: int) -> float:
+        """Tempo ponderado do dispositivo na porta, com a conexão atual."""
+
+        place = (fingerprint_tag, port)
+        return self._closed_habit(place, now_ns) + self._weighted_ns(self._open_time_ns(place, "habit", now_ns))
+
+    def _access_for(self, fingerprint_tag: str, port: int, now_ns: int) -> tuple[str, int | None]:
+        """Tipo de acesso na porta e a porta habitual que justifica a restrição."""
+
+        others = {place[1] for place in self._habit if place[0] == fingerprint_tag} - {port}
+        if not others:
+            return FULL, None
+        longest, habitual = max((self.port_time_ns(fingerprint_tag, other, now_ns), other) for other in others)
+        own = self.port_time_ns(fingerprint_tag, port, now_ns)
+        if longest < self.minimum_history_ns or longest < self.history_factor * own:
+            return FULL, None
+        # Uma porta já liberada continua conhecida enquanto o histórico dela
+        # tiver o peso do período provisório ou do tempo mínimo.
+        if own >= min(self.probation_ns, self.minimum_history_ns):
+            return FULL, None
+        return PROVISIONAL, habitual
+
+    def _promotion_deadline_ns(self, key: tuple[int, str], connection: Mapping[str, object]) -> int:
+        spent = self._probation.get((str(connection["fingerprint_tag"]), key[0]), 0)
+        return int(connection["connected_at_ns"]) + max(0, self.probation_ns - spent)
+
+    def next_promotion_ns(self) -> int | None:
+        """Instante em que a próxima lease provisória ganha acesso completo."""
+
+        return min(
+            (
+                self._promotion_deadline_ns(key, connection)
+                for key, connection in self._open_connections.items()
+                if connection["counts_as"] == "probation"
+            ),
+            default=None,
+        )
+
+    def _promote(self, key: tuple[int, str], now_ns: int, decision: str) -> dict[str, object]:
+        """Libera o acesso completo e converte o tempo provisório em histórico."""
+
+        connection = self._open_connections[key]
+        tag, port = str(connection["fingerprint_tag"]), key[0]
+        approved = decision == "operator_approval"
+        if approved:
+            # O operador confirmou a mudança: o hábito nas outras portas acabou.
+            for place in [place for place in self._habit if place[0] == tag and place[1] != port]:
+                del self._habit[place]
+        self._add_habit((tag, port), self._weighted_ns(self._probation.pop((tag, port), 0)), now_ns)
+        connection["counts_as"] = "habit"
+        self.leases[key]["access"] = FULL
+        if self.identity_store is not None:
+            store = self.identity_store
+            self._persist(lambda: store.release_port(tag, port, forget_others=approved))
+        return self._append_history(
+            {
+                "event_type": "access_released",
+                "severity": "informational",
+                "fingerprint_tag": tag,
+                "source_mac": key[1],
+                "port": port,
+                "decision": decision,
+                "observed_at_ns": now_ns,
+                "observed_at_utc": _utc_now(),
+            }
+        )
+
+    def _promote_due(self, now_ns: int) -> None:
+        for key, connection in list(self._open_connections.items()):
+            if connection["counts_as"] == "probation" and now_ns > self._promotion_deadline_ns(key, connection):
+                self._promote(key, now_ns, "probation_completed")
+
+    def approve_port(self, fingerprint_tag: str, now_ns: int) -> dict[str, object]:
+        """O operador confirma que o dispositivo mudou mesmo de porta."""
+
+        self._expire(now_ns)
+        for key, connection in self._open_connections.items():
+            if connection["fingerprint_tag"] == fingerprint_tag and connection["counts_as"] == "probation":
+                return self._promote(key, now_ns, "operator_approval")
+        raise ValueError("o dispositivo não tem uma lease provisória ativa")
 
     def _habitual_port(self, fingerprint_tag: str, ports: Iterable[int], now_ns: int) -> int | None:
         """Porta que o histórico favorece, ou ``None`` quando ele não decide."""
@@ -602,6 +722,7 @@ class ObservedIdentityEngine:
             if now_ns > int(lease["expires_ns"]):
                 self._end_lease(key, int(lease["expires_ns"]), "expiry")
                 expired += 1
+        self._promote_due(now_ns)
         self._expire_pending_departures(now_ns)
         return expired
 
@@ -994,12 +1115,16 @@ class ObservedIdentityEngine:
         if existing_same_key is not None and existing_same_key["fingerprint_tag"] == fingerprint_tag:
             connected_at_ns = int(existing_same_key["connected_at_ns"])
             connected_at_utc = str(existing_same_key["connected_at_utc"])
+            access, habitual_port = str(existing_same_key["access"]), None
+        else:
+            access, habitual_port = self._access_for(fingerprint_tag, port, now_ns)
         retain_while_link_up = bool(link_bound) or bool(existing_same_key and existing_same_key.get("link_bound", False))
         lease = {
             "fingerprint_tag": fingerprint_tag,
             "port": port,
             "source_mac": observed.source_mac,
             "vlan": profile.vlan,
+            "access": access,
             "connected_at_ns": connected_at_ns,
             "connected_at_utc": connected_at_utc,
             "expires_ns": now_ns + ttl_ns,
@@ -1008,6 +1133,23 @@ class ObservedIdentityEngine:
         }
         self.leases[key] = lease
         self._open_connection(lease)
+        if habitual_port is not None:
+            history_events.append(
+                self._append_history(
+                    {
+                        "event_type": "provisional_access",
+                        "severity": "high",
+                        "fingerprint_tag": fingerprint_tag,
+                        "source_mac": observed.source_mac,
+                        "port": port,
+                        "habitual_port": habitual_port,
+                        "observed_at_ns": now_ns,
+                        "observed_at_utc": connected_at_utc,
+                        "verification": "port_history_shows_habit_not_proof_of_identity",
+                        "operator_action": "approve the new port or inspect it",
+                    }
+                )
+            )
         history_events += self._consume_port_change(
             fingerprint_tag=fingerprint_tag,
             lease=lease,
@@ -1018,6 +1160,7 @@ class ObservedIdentityEngine:
             "action": "allow",
             "fingerprint_tag": fingerprint_tag,
             "assigned_vlan": profile.vlan,
+            "access": access,
             "recommended_quarantine_vlan": None,
             "confidence": match.confidence,
             "signal_matches": dict(match.signal_matches),
@@ -1045,6 +1188,7 @@ class ObservedIdentityEngine:
                     "source_mac": observed.source_mac,
                     "fingerprint_tag_server_side": fingerprint_tag,
                     "vlan": profile.vlan,
+                    "access": access,
                 }
             ],
             "p4_enforcement": {

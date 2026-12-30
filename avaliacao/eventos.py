@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Modelo de eventos do motor de identidade (casos E13 a E19).
+"""Modelo de eventos do motor de identidade (casos E13 a E22).
 
-Cada bloco executa os sete casos em ordem aleatória, cada um com um motor
+Cada bloco executa os dez casos em ordem aleatória, cada um com um motor
 novo e relógio virtual. O motor é determinístico: os blocos verificam se a
 decisão se mantém em qualquer ordem e não produzem uma distribuição de tempos.
 """
@@ -32,7 +32,8 @@ SEED = 20260909
 OLD_PORT, NEW_PORT = 1, 4
 SECOND = 1_000_000_000
 HOUR = 3600 * SECOND
-FIELDS = ("bloco", "ordem", "caso", "decisao", "motivo", "vlan", "portas_autorizadas", "historico", "falsa_aceitacao")
+DAY = 24 * HOUR
+FIELDS = ("bloco", "ordem", "caso", "decisao", "motivo", "vlan", "portas_autorizadas", "acesso", "historico", "falsa_aceitacao")
 
 
 def new_engine() -> ObservedIdentityEngine:
@@ -80,6 +81,31 @@ def _return_to_habitual_port(engine: ObservedIdentityEngine) -> dict[str, object
     return engine.observe(observation, OLD_PORT, 62 * SECOND + HOUR)
 
 
+def _move_from_habitual_port(engine: ObservedIdentityEngine) -> dict[str, object]:
+    """Uma hora na porta antiga e, em seguida, conexão na porta nova."""
+
+    observation = approved_observation(engine)
+    engine.observe(observation, OLD_PORT, 1 * SECOND, lease_ttl_ns=2 * HOUR)
+    engine.link_down(OLD_PORT, 1 * SECOND + HOUR)
+    return engine.observe(observation, NEW_PORT, 2 * SECOND + HOUR, lease_ttl_ns=60 * DAY)
+
+
+def _approved_move(engine: ObservedIdentityEngine) -> dict[str, object]:
+    decision = _move_from_habitual_port(engine)
+    engine.approve_port(lab_fingerprint_tag("pc-01"), 62 * SECOND + HOUR)
+    return decision
+
+
+def _recent_history(engine: ObservedIdentityEngine) -> dict[str, object]:
+    """Trinta dias na porta antiga, quinze na nova e um clone na antiga."""
+
+    observation = approved_observation(engine)
+    engine.observe(observation, OLD_PORT, 1 * SECOND, lease_ttl_ns=60 * DAY)
+    engine.link_down(OLD_PORT, 30 * DAY)
+    engine.observe(observation, NEW_PORT, 30 * DAY, lease_ttl_ns=60 * DAY)
+    return engine.observe(observation, OLD_PORT, 45 * DAY)
+
+
 def _unknown(engine: ObservedIdentityEngine) -> dict[str, object]:
     unknown = FingerprintObservation(
         source_mac=provision_lab_devices()["attacker-01"].mac,
@@ -100,6 +126,9 @@ CASES: dict[str, tuple[str, Callable[[ObservedIdentityEngine], dict[str, object]
     "E17": ("Clone sequencial", _reentry, True),
     "E18": ("Duplicidade sem histórico suficiente", _simultaneous_without_history, True),
     "E19": ("Retorno à porta habitual com clone ativo", _return_to_habitual_port, False),
+    "E20": ("Mudança a partir da porta habitual", _move_from_habitual_port, False),
+    "E21": ("Mudança aprovada pelo operador", _approved_move, False),
+    "E22": ("Duplicidade na porta antiga, com hábito recente na nova", _recent_history, True),
 }
 
 
@@ -122,6 +151,7 @@ def run(blocks: int = 30, seed: int = SEED) -> list[dict[str, object]]:
                     "motivo": decision.get("failure_reason") or "",
                     "vlan": decision.get("assigned_vlan") or "",
                     "portas_autorizadas": " ".join(str(lease["port"]) for lease in engine.lease_report()),
+                    "acesso": " ".join(str(lease["access"]) for lease in engine.lease_report()),
                     "historico": " ".join(str(event["event_type"]) for event in engine.history),
                     "falsa_aceitacao": int(accepted and illegitimate),
                 }

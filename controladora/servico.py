@@ -9,12 +9,14 @@ Pedidos aceitos, um JSON por linha:
 
 * ``{"op": "observe", "port": 1, "signals": {...}, "ttl_ms": 300}``
 * ``{"op": "revoke", "tag": "ft:v1:..."}``
+* ``{"op": "approve", "tag": "ft:v1:..."}``, que libera uma lease provisória
 * ``{"op": "state"}``, ``{"op": "events"}`` e ``{"op": "shutdown"}``
 * ``{"op": "authorize", "port": 1, "source_mac": "...", "vlan": 10}`` e
   ``{"op": "deauthorize", "port": 1, "source_mac": "..."}``, enviados pelo
   autenticador 802.1X depois de ``{"op": "reset", "admission": "external"}``
 * ``{"op": "reset"}`` e ``{"op": "link_events", "enabled": false}``, usados
-  somente pelos testes; ``reset`` aceita ``minimum_history_ms``
+  somente pelos testes; ``reset`` aceita ``minimum_history_ms``,
+  ``probation_ms`` e ``half_life_ms``
 """
 
 from __future__ import annotations
@@ -64,15 +66,20 @@ class ControllerService:
             detected_ns = time.monotonic_ns()
             self._log("link_down", detected_ns, self.enforcer.link_down(port), port=port)
 
+    def _next_deadline(self) -> tuple[int, str] | None:
+        engine = self.enforcer.engine
+        deadlines = ((engine.next_expiry_ns(), "expiry"), (engine.next_promotion_ns(), "promotion"))
+        return min(((moment, cause) for moment, cause in deadlines if moment is not None), default=None)
+
     def on_timer(self) -> None:
-        deadline = self.enforcer.engine.next_expiry_ns()
-        if deadline is not None and time.monotonic_ns() > deadline:
+        deadline = self._next_deadline()
+        if deadline is not None and time.monotonic_ns() > deadline[0]:
             detected_ns = time.monotonic_ns()
-            self._log("expiry", detected_ns, self.enforcer.expire(), deadline_ns=deadline)
+            self._log(deadline[1], detected_ns, self.enforcer.expire(), deadline_ns=deadline[0])
 
     def timeout_s(self) -> float | None:
-        deadline = self.enforcer.engine.next_expiry_ns()
-        return None if deadline is None else max(0.0, (deadline - time.monotonic_ns()) / 1e9)
+        deadline = self._next_deadline()
+        return None if deadline is None else max(0.0, (deadline[0] - time.monotonic_ns()) / 1e9)
 
     def handle(self, request: dict[str, object]) -> dict[str, object]:
         received_ns = time.monotonic_ns()
@@ -96,12 +103,15 @@ class ControllerService:
                 "accepted": decision["accepted"],
                 "reason": decision["failure_reason"],
                 "vlan": decision["assigned_vlan"],
+                "access": decision.get("access"),
                 "tag": decision["fingerprint_tag"],
                 "history": [item["event_type"] for item in decision["history_events"]],
                 "expires_ns": self.enforcer.engine.next_expiry_ns(),
             }
         if operation == "revoke":
             return self._log("revoke", received_ns, self.enforcer.revoke(str(request["tag"])))
+        if operation == "approve":
+            return self._log("approve", received_ns, self.enforcer.approve_port(str(request["tag"])))
         if operation in ("authorize", "deauthorize"):
             port, source_mac = int(request["port"]), str(request["source_mac"])
             if operation == "authorize":
@@ -122,8 +132,9 @@ class ControllerService:
         if operation == "reset":
             self.link_events = True
             options = {}
-            if "minimum_history_ms" in request:
-                options["minimum_history_ns"] = int(float(request["minimum_history_ms"]) * 1e6)
+            for name in ("minimum_history", "probation", "half_life"):
+                if f"{name}_ms" in request:
+                    options[f"{name}_ns"] = int(float(request[f"{name}_ms"]) * 1e6)
             external = request.get("admission") == "external"
             self.enforcer.reset(ExternalSessions() if external else self.new_engine(**options))
             self.events = []

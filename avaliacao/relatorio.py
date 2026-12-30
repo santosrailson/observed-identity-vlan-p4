@@ -32,7 +32,7 @@ OUTCOMES = {
     "R01": "Autorizado na porta nova",
     "C04": "Clone recusado; legítimo mantém o acesso",
     "R04": "Clone recusado; legítimo mantém o acesso",
-    "C05": "Clone aceito até o legítimo voltar à porta habitual",
+    "C05": "Clone aceito só no destino essencial, até o legítimo voltar à porta habitual",
     "R05": "Clone recusado; legítimo volta a ter acesso",
     "C03": "Acesso retirado",
     "R03": "Acesso retirado",
@@ -59,16 +59,24 @@ MEASURES = {
     "readmissao_do_legitimo_ms": "readmissão do legítimo",
     "admissao_do_clone_ms": "admissão do clone",
     "recusa_do_clone_apos_retorno_ms": "recusa do clone após o retorno",
+    "acesso_essencial_ms": "acesso ao destino essencial",
+    "confirmacao_da_liberacao_ms": "liberação confirmada",
+    "acesso_completo_ms": "acesso completo após a liberação",
 }
 PROBES = {
     "sondas_aceitas_na_porta_antiga": "porta antiga",
     "sondas_aceitas_na_porta_nova_antes_da_lease": "porta nova antes da lease",
     "sondas_aceitas_do_clone": "clone",
     "sondas_aceitas_do_legitimo": "legítimo durante a tentativa",
+    "sondas_do_clone_aceitas_no_outro_destino": "clone, em outro destino",
+    "sondas_aceitas_no_outro_destino_antes": "outro destino antes da liberação",
+    "sondas_aceitas_no_essencial": "destino essencial",
 }
 SENT = {
     "sondas_aceitas_na_porta_antiga": "sondas_enviadas_pela_porta_antiga",
     "sondas_aceitas_do_legitimo": "sondas_enviadas_pelo_legitimo",
+    "sondas_aceitas_no_outro_destino_antes": "sondas_enviadas_ao_outro_destino_antes",
+    "sondas_aceitas_no_essencial": "sondas_enviadas_ao_essencial",
 }
 BLUE, ORANGE = "#257de0", "#f47230"
 INK, MUTED, GRID = "#191919", "#666666", "#e4e4e4"
@@ -102,6 +110,7 @@ def events_table(records: Sequence[Mapping[str, str]]) -> list[dict[str, object]
                 "nome": name,
                 "decisao": constant(rows, "decisao"),
                 "portas_autorizadas": constant(rows, "portas_autorizadas"),
+                "acesso": constant(rows, "acesso"),
                 "historico": constant(rows, "historico"),
                 "falsas_aceitacoes": sum(int(row["falsa_aceitacao"]) for row in rows),
                 "blocos": len(rows),
@@ -227,6 +236,7 @@ def report(
 ) -> str:
     repetitions = functional["repeticoes"]
     cases = lifecycle["casos"]
+    recent = lifecycle["historico_recente"]
     lifecycle_rows = []
     for case, data in cases.items():
         times = "; ".join(f"{name} {_interval(data[key])}" for key, name in MEASURES.items() if key in data)
@@ -255,9 +265,11 @@ def report(
         "Tempos em ms, mediana e P95 entre parênteses. *Retirada* termina quando o switch confirma a remoção da "
         "entrada. *Recusa* e *readmissão* são vistas pelas sondas, enviadas a cada "
         f"{lifecycle['intervalo_entre_sondas_ms']:.0f} ms. *Conforme previsto* inclui a entrada do clone em C05 "
-        "enquanto o legítimo está ausente, que é um limite declarado da proposta. Em C04 e C05, uma conexão anterior de "
+        "enquanto o legítimo está ausente, que é um limite declarado da proposta. Em C04, C05, C07 e C08, uma conexão anterior de "
         f"{lifecycle['conexao_anterior_ms']:.0f} ms forma o histórico, com tempo mínimo reduzido de cinco minutos para "
-        f"{lifecycle['historico_minimo_ms']} ms. Conexões, eventos e revogações são gravados em SQLite.",
+        f"{lifecycle['historico_minimo_ms']} ms. O acesso provisório é reduzido de um dia para {lifecycle['periodo_provisorio_ms']} ms em C08. "
+        f"Em C09, a porta antiga soma {recent['porta_antiga_ms']:.0f} ms e a nova, {recent['porta_nova_ms']:.0f} ms, com meia-vida de "
+        f"{recent['half_life_ms']} ms no lugar de sete dias. Conexões, eventos e revogações são gravados em SQLite.",
         markdown(("Caso", "Evento", "Conforme previsto", "Tempos", "Sondas aceitas"), lifecycle_rows),
         "![Retirada da lease no BMv2](figuras/retirada_da_lease.png)",
         "## BMv2: comparação com 802.1X/RADIUS",
@@ -282,10 +294,11 @@ def report(
         "![Tempos nos dois cenários](figuras/comparacao.png)",
         "## Modelo de eventos do motor",
         markdown(
-            ("Caso", "Evento", "Decisão", "Portas autorizadas", "Histórico", "Falsa aceitação"),
+            ("Caso", "Evento", "Decisão", "Portas autorizadas", "Acesso", "Histórico", "Falsa aceitação"),
             [
                 (
                     row["caso"], row["nome"], row["decisao"], row["portas_autorizadas"] or "nenhuma",
+                    {"full": "completo", "provisional": "provisório"}.get(str(row["acesso"]), "–"),
                     f"`{row['historico']}`" if row["historico"] else "–", f"{row['falsas_aceitacoes']}/{row['blocos']}",
                 )
                 for row in events

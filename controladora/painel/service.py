@@ -22,7 +22,9 @@ from controladora.motor import (
     FingerprintObservation,
     FingerprintProfile,
     LAB_FINGERPRINT_TAG_KEY,
+    HALF_LIFE_NS,
     MINIMUM_HISTORY_NS,
+    PROBATION_NS,
     profiles_from_devices,
 )
 from controladora.laboratorio import provision_lab_devices
@@ -49,6 +51,8 @@ class ControllerSettings:
     server_key_environment: str = "CONTROLADORA_SERVER_KEY"
     lease_ttl_s: int = 300
     minimum_history_s: int = MINIMUM_HISTORY_NS // 1_000_000_000
+    probation_s: int = PROBATION_NS // 1_000_000_000
+    half_life_s: int = HALF_LIFE_NS // 1_000_000_000
     p4runtime_address: str = "127.0.0.1:9559"
     p4info_path: Path = DEFAULT_P4INFO
     device_config_path: Path = DEFAULT_DEVICE_CONFIG
@@ -58,8 +62,8 @@ class ControllerSettings:
     def normalized(self) -> "ControllerSettings":
         if self.lease_ttl_s <= 0:
             raise ValueError("lease_ttl_s deve ser positivo")
-        if self.minimum_history_s <= 0:
-            raise ValueError("minimum_history_s deve ser positivo")
+        if min(self.minimum_history_s, self.probation_s, self.half_life_s) <= 0:
+            raise ValueError("os tempos do histórico devem ser positivos")
         if not str(self.server_key_environment).strip():
             raise ValueError("server_key_environment não pode ser vazio")
         return ControllerSettings(
@@ -67,6 +71,8 @@ class ControllerSettings:
             server_key_environment=str(self.server_key_environment).strip(),
             lease_ttl_s=int(self.lease_ttl_s),
             minimum_history_s=int(self.minimum_history_s),
+            probation_s=int(self.probation_s),
+            half_life_s=int(self.half_life_s),
             p4runtime_address=str(self.p4runtime_address).strip(),
             p4info_path=Path(self.p4info_path).expanduser(),
             device_config_path=Path(self.device_config_path).expanduser(),
@@ -100,6 +106,8 @@ class ControllerService:
             identity_store=self._store,
             lease_ttl_ns=self.settings.lease_ttl_s * 1_000_000_000,
             minimum_history_ns=self.settings.minimum_history_s * 1_000_000_000,
+            probation_ns=self.settings.probation_s * 1_000_000_000,
+            half_life_ns=self.settings.half_life_s * 1_000_000_000,
         )
 
     def _bootstrap_demo_inventory(self) -> None:
@@ -190,6 +198,7 @@ class ControllerService:
             "port": int(lease["port"]),
             "source_mac": str(lease["source_mac"]),
             "vlan": int(lease["vlan"]),
+            "access": str(lease["access"]),
             "connected_at_utc": str(lease["connected_at_utc"]),
             "ttl_seconds": ttl_seconds,
             "state": "active" if link_bound or ttl_seconds > 0 else "expired",
@@ -325,7 +334,7 @@ class ControllerService:
                     "inventory": self._relative_path(self._store.path),
                     "lease_ttl_seconds": self.settings.lease_ttl_s,
                     "endpoint_credentials_required": False,
-                    "history_scope": "conexões, mudanças de porta, clones recusados, colisões e suas resoluções",
+                    "history_scope": "conexões, mudanças de porta, acessos provisórios, clones recusados, colisões e suas resoluções",
                     "p4_enforcement": "demonstração: o painel não escreve no switch",
                 },
             }
@@ -623,9 +632,16 @@ class ControllerService:
                     {
                         "name": "observed_identity_policy",
                         "match": "ingress_port + ethernet.src_addr",
-                        "action": "authorize_access_vlan(vlan_id)",
+                        "action": "authorize_access_vlan | authorize_provisional_vlan",
                         "default": "drop",
                         "purpose": "Lease efêmera para a identidade observada.",
+                    },
+                    {
+                        "name": "essential_destination",
+                        "match": "VLAN + MAC de destino",
+                        "action": "permit_essential",
+                        "default": "drop",
+                        "purpose": "Destinos que uma lease provisória pode alcançar.",
                     },
                     {
                         "name": "ingress_port_role",
@@ -820,6 +836,12 @@ class ControllerService:
                 "p4_operations": list(self._engine.last_link_down_operations),
                 "message": "As leases foram revogadas na controladora; uma nova observação será necessária para reentrada.",
             }
+
+    def approve_port(self, fingerprint_tag: str) -> dict[str, object]:
+        """O operador confirma a mudança de porta e libera o acesso completo."""
+
+        with self._lock:
+            return self._event_public(self._engine.approve_port(fingerprint_tag, time.monotonic_ns()))
 
     def resolve_conflict(self, conflict_id: str) -> dict[str, object]:
         with self._lock:

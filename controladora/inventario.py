@@ -84,7 +84,7 @@ class SQLiteIdentityStore:
     transação que muda o inventário ou uma trilha de auditoria.
     """
 
-    SCHEMA_VERSION = "3"
+    SCHEMA_VERSION = "4"
     _ID_SUFFIX = re.compile(r"-(\d+)$")
     _FORBIDDEN_AUDIT_KEYS = {
         "server_key",
@@ -161,7 +161,8 @@ class SQLiteIdentityStore:
         connected_at_utc TEXT NOT NULL,
         disconnected_at_utc TEXT,
         duration_ns INTEGER,
-        end_reason TEXT
+        end_reason TEXT,
+        counts_as TEXT NOT NULL DEFAULT 'habit' CHECK (counts_as IN ('habit', 'probation', 'none'))
     );
 
     CREATE INDEX IF NOT EXISTS device_connections_place_idx
@@ -282,10 +283,16 @@ class SQLiteIdentityStore:
                 )
             else:
                 current_version = str(row["value"])
-                if current_version not in {"1", "2", self.SCHEMA_VERSION}:
+                if current_version not in {"1", "2", "3", self.SCHEMA_VERSION}:
                     raise InventoryError(
                         f"schema SQLite incompatível: {current_version} (esperado {self.SCHEMA_VERSION})"
                     )
+                if current_version == "3":
+                    connection.execute(
+                        "ALTER TABLE device_connections ADD COLUMN counts_as TEXT NOT NULL DEFAULT 'habit' "
+                        "CHECK (counts_as IN ('habit', 'probation', 'none'))"
+                    )
+                    connection.execute("UPDATE device_connections SET counts_as = 'none' WHERE end_reason = 'clone_refused'")
                 if current_version != self.SCHEMA_VERSION:
                     connection.execute(
                         "UPDATE controller_metadata SET value = ? WHERE key = 'schema_version'",
@@ -717,13 +724,13 @@ class SQLiteIdentityStore:
     def open_connection(self, connection_record: Mapping[str, object]) -> None:
         """Registra o início de uma conexão aceita."""
 
-        fields = ("connection_id", "fingerprint_tag", "port", "source_mac", "vlan", "connected_at_utc")
+        fields = ("connection_id", "fingerprint_tag", "port", "source_mac", "vlan", "connected_at_utc", "counts_as")
         self._write(
             lambda connection: connection.execute(
                 """
                 INSERT INTO device_connections(
-                    connection_id, fingerprint_tag, ingress_port, source_mac, vlan, connected_at_utc
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                    connection_id, fingerprint_tag, ingress_port, source_mac, vlan, connected_at_utc, counts_as
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(connection_id) DO NOTHING
                 """,
                 tuple(connection_record[name] for name in fields),
@@ -733,17 +740,46 @@ class SQLiteIdentityStore:
     def close_connection(self, connection_record: Mapping[str, object]) -> None:
         """Registra o fim, a duração e a causa do encerramento."""
 
-        fields = ("disconnected_at_utc", "duration_ns", "end_reason", "connection_id")
-        self._write(
-            lambda connection: connection.execute(
+        fields = ("disconnected_at_utc", "duration_ns", "end_reason", "counts_as", "connection_id")
+
+        def operation(connection: sqlite3.Connection) -> None:
+            connection.execute(
                 """
                 UPDATE device_connections
-                SET disconnected_at_utc = ?, duration_ns = ?, end_reason = ?
+                SET disconnected_at_utc = ?, duration_ns = ?, end_reason = ?, counts_as = ?
                 WHERE connection_id = ? AND end_reason IS NULL
                 """,
                 tuple(connection_record[name] for name in fields),
             )
-        )
+            if connection_record["end_reason"] == "clone_refused":
+                connection.execute(
+                    """
+                    UPDATE device_connections SET counts_as = 'none'
+                    WHERE fingerprint_tag = ? AND ingress_port = ? AND counts_as = 'probation'
+                    """,
+                    (connection_record["fingerprint_tag"], connection_record["port"]),
+                )
+
+        self._write(operation)
+
+    def release_port(self, fingerprint_tag: str, port: int, *, forget_others: bool) -> None:
+        """Converte o tempo provisório em histórico e, se for o caso, encerra o hábito antigo."""
+
+        def operation(connection: sqlite3.Connection) -> None:
+            connection.execute(
+                """
+                UPDATE device_connections SET counts_as = 'habit'
+                WHERE fingerprint_tag = ? AND ingress_port = ? AND counts_as = 'probation'
+                """,
+                (fingerprint_tag, port),
+            )
+            if forget_others:
+                connection.execute(
+                    "UPDATE device_connections SET counts_as = 'none' WHERE fingerprint_tag = ? AND ingress_port <> ?",
+                    (fingerprint_tag, port),
+                )
+
+        self._write(operation)
 
     def close_interrupted_connections(self) -> None:
         """Encerra, sem somar tempo, o que ficou aberto na parada da controladora."""
@@ -754,22 +790,33 @@ class SQLiteIdentityStore:
             )
         )
 
-    def load_port_time(self) -> dict[tuple[str, int], int]:
-        """Tempo de conexão por dispositivo e porta, sem as conexões recusadas."""
+    def load_port_time(
+        self, *, weight: Callable[[float, float], float]
+    ) -> tuple[dict[tuple[str, int], float], dict[tuple[str, int], int]]:
+        """Histórico ponderado e tempo provisório, por dispositivo e porta."""
 
         rows = self._read(
             lambda connection: list(
                 connection.execute(
                     """
-                    SELECT fingerprint_tag, ingress_port, SUM(duration_ns) AS total
+                    SELECT fingerprint_tag, ingress_port, duration_ns, disconnected_at_utc, counts_as
                     FROM device_connections
-                    WHERE duration_ns IS NOT NULL AND end_reason <> 'clone_refused'
-                    GROUP BY fingerprint_tag, ingress_port
+                    WHERE duration_ns IS NOT NULL AND counts_as <> 'none'
                     """
                 )
             )
         )
-        return {(str(row["fingerprint_tag"]), int(row["ingress_port"])): int(row["total"]) for row in rows}
+        now = datetime.now(timezone.utc)
+        habit: dict[tuple[str, int], float] = {}
+        probation: dict[tuple[str, int], int] = {}
+        for row in rows:
+            place = (str(row["fingerprint_tag"]), int(row["ingress_port"]))
+            if row["counts_as"] == "probation":
+                probation[place] = probation.get(place, 0) + int(row["duration_ns"])
+            else:
+                age = (now - datetime.fromisoformat(str(row["disconnected_at_utc"]))).total_seconds() * 1e9
+                habit[place] = habit.get(place, 0.0) + weight(int(row["duration_ns"]), age)
+        return habit, probation
 
     def load_connections(self, *, limit: int) -> list[dict[str, object]]:
         """As últimas conexões, da mais antiga para a mais recente."""
@@ -779,7 +826,7 @@ class SQLiteIdentityStore:
                 connection.execute(
                     """
                     SELECT connection_id, fingerprint_tag, ingress_port AS port, source_mac, vlan,
-                           connected_at_utc, disconnected_at_utc, duration_ns, end_reason
+                           connected_at_utc, disconnected_at_utc, duration_ns, end_reason, counts_as
                     FROM device_connections ORDER BY connection_seq DESC LIMIT ?
                     """,
                     (int(limit),),
