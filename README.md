@@ -27,8 +27,13 @@ perde a disputa com a porta habitual do dispositivo.
    segue para a rede.
 
 A aprovação ocorre uma vez por dispositivo. Depois dela, a troca de porta não
-exige novo cadastro. Para conter abusos, o *switch* limita cada porta a cinco
-pedidos por segundo, e até oito dispositivos por porta aguardam aprovação.
+exige novo cadastro.
+
+A autorização vale para o par (porta, MAC), e uma porta pode ter mais de um
+dispositivo, por exemplo, quando há um *hub* ou um *switch* comum ligado a ela.
+Um equipamento malicioso também pode enviar pedidos com vários MACs falsos. Para
+conter esse abuso, o *switch* aceita cinco pedidos por segundo em cada porta, e a
+lista de espera guarda no máximo oito MACs por porta.
 
 ### Como o histórico limita o clone
 
@@ -62,7 +67,8 @@ configuráveis.
 ## Resultados
 
 Coleta no *switch* de software BMv2, com 30 repetições por caso. As tabelas
-completas estão em [`resultados/`](resultados/README.md).
+completas estão em [`resultados/`](resultados/README.md), e os códigos dos casos
+(E01, C01, R01, M01) são explicados em [`avaliacao/`](avaliacao/README.md).
 
 | Pergunta | Resultado |
 | --- | --- |
@@ -127,7 +133,7 @@ Os testes e o modelo de eventos exigem Python 3.10 ou superior:
 python3 -m pip install -r requirements.txt
 python3 -m unittest discover -s tests -t .
 
-python3 -m avaliacao.eventos      # casos E13 a E22
+python3 -m avaliacao.eventos      # casos E01 a E10
 python3 -m avaliacao.relatorio    # tabelas e gráficos em resultados/
 ```
 
@@ -170,7 +176,7 @@ eventos mostra o registro de conexões.
 | --- | --- |
 | [`p4/`](p4/) | programa P4₁₆ e compilação |
 | [`controladora/`](controladora/) | coleta dos sinais, motor de identidade, inventário, plano de entradas, aplicador P4Runtime, eventos de enlace, MAB e painel |
-| [`avaliacao/`](avaliacao/) | modelo de eventos, testes no BMv2, cenários 802.1X/RADIUS e MAB, demonstração e geração das tabelas |
+| [`avaliacao/`](avaliacao/) | modelo de eventos, testes no BMv2, cenários 802.1X/RADIUS e MAB, demonstração, geração das tabelas e [lista dos casos](avaliacao/README.md) |
 | [`resultados/`](resultados/) | registros das coletas, tabelas e gráficos |
 | [`tests/`](tests/) | testes automatizados |
 | [`docs/`](docs/) | figuras e [apresentação](docs/apresentacao.pdf) |
@@ -222,6 +228,9 @@ cada execução.
 - **Prazo da *lease*.** A *lease* criada pela coleta vale até a queda do enlace,
   a revogação ou a disputa com outra porta. O prazo de 300 segundos se aplica
   aos sinais informados por outra fonte.
+- **Vários dispositivos na mesma porta.** Com um *hub* ou *switch* comum, a
+  saída de um dispositivo não derruba o enlace, e a *lease* dele continua ativa.
+  Os testes no BMv2 usam um dispositivo legítimo por porta.
 - **Escala.** O teste usa um *switch* BMv2, uma controladora e um dispositivo
   móvel. Os eventos de enlace são lidos das interfaces do hospedeiro, já que o
   P4Runtime não os informa.

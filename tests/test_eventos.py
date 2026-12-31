@@ -10,16 +10,16 @@ class EventModelTests(unittest.TestCase):
         records = eventos.run(blocks=6, seed=71)
         self.assertEqual(len(records), 6 * 10)
         expected = {
-            "E13": ("autoriza", "4", "full", "port_change", 0),
-            "E14": ("autoriza", "1", "full", "", 0),
-            "E15": ("drop", "1", "full", "clone_refused", 0),
-            "E16": ("quarantine", "", "", "", 0),
-            "E17": ("autoriza", "4", "full", "port_change", 1),
-            "E18": ("drop", "", "", "identity_collision", 0),
-            "E19": ("autoriza", "1", "full", "provisional_access port_change clone_refused", 0),
-            "E20": ("autoriza", "4", "provisional", "provisional_access port_change", 0),
-            "E21": ("autoriza", "4", "full", "provisional_access port_change access_released", 0),
-            "E22": ("drop", "4", "full", "provisional_access port_change access_released clone_refused", 0),
+            "E01": ("autoriza", "4", "full", "port_change", 0),
+            "E02": ("autoriza", "1", "full", "", 0),
+            "E03": ("drop", "1", "full", "clone_refused", 0),
+            "E04": ("quarantine", "", "", "", 0),
+            "E05": ("autoriza", "4", "full", "port_change", 1),
+            "E06": ("drop", "", "", "identity_collision", 0),
+            "E07": ("autoriza", "1", "full", "provisional_access port_change clone_refused", 0),
+            "E08": ("autoriza", "4", "provisional", "provisional_access port_change", 0),
+            "E09": ("autoriza", "4", "full", "provisional_access port_change access_released", 0),
+            "E10": ("drop", "4", "full", "provisional_access port_change access_released clone_refused", 0),
         }
         for record in records:
             observed = (record["decisao"], record["portas_autorizadas"], record["acesso"], record["historico"], record["falsa_aceitacao"])

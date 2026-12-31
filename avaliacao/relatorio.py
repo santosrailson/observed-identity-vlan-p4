@@ -266,6 +266,7 @@ def report(
     sections = [
         "# Resultados",
         "Arquivo gerado por `python3 -m avaliacao.relatorio`. Não editar à mão.",
+        "Os códigos dos casos (E01, C01, R01, M01) são explicados em [`avaliacao/README.md`](../avaliacao/README.md).",
         "## BMv2: teste funcional",
         markdown(
             ("Quadro", "Entregas"), [(name, f"{count}/{repetitions}") for name, count in functional["entregas"].items()]

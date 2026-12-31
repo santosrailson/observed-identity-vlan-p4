@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Modelo de eventos do motor de identidade (casos E13 a E22).
+"""Modelo de eventos do motor de identidade (casos E01 a E10).
 
 Cada bloco executa os dez casos em ordem aleatória, cada um com um motor
 novo e relógio virtual. O motor é determinístico: os blocos verificam se a
@@ -119,16 +119,16 @@ def _unknown(engine: ObservedIdentityEngine) -> dict[str, object]:
 # O clone sequencial produz a mesma sequência de eventos da reentrada legítima.
 # Só o experimento sabe quem está na porta nova, e é esse o limite avaliado.
 CASES: dict[str, tuple[str, Callable[[ObservedIdentityEngine], dict[str, object]], bool]] = {
-    "E13": ("Reentrada em outra porta", _reentry, False),
-    "E14": ("Caminho rápido com lease ativa", _fast_path, False),
-    "E15": ("Duplicidade com histórico", _simultaneous, True),
-    "E16": ("Identidade desconhecida", _unknown, True),
-    "E17": ("Clone sequencial", _reentry, True),
-    "E18": ("Duplicidade sem histórico suficiente", _simultaneous_without_history, True),
-    "E19": ("Retorno à porta habitual com clone ativo", _return_to_habitual_port, False),
-    "E20": ("Mudança a partir da porta habitual", _move_from_habitual_port, False),
-    "E21": ("Mudança aprovada pelo operador", _approved_move, False),
-    "E22": ("Duplicidade na porta antiga, com hábito recente na nova", _recent_history, True),
+    "E01": ("Reentrada em outra porta", _reentry, False),
+    "E02": ("Caminho rápido com lease ativa", _fast_path, False),
+    "E03": ("Duplicidade com histórico", _simultaneous, True),
+    "E04": ("Identidade desconhecida", _unknown, True),
+    "E05": ("Clone sequencial", _reentry, True),
+    "E06": ("Duplicidade sem histórico suficiente", _simultaneous_without_history, True),
+    "E07": ("Retorno à porta habitual com clone ativo", _return_to_habitual_port, False),
+    "E08": ("Mudança a partir da porta habitual", _move_from_habitual_port, False),
+    "E09": ("Mudança aprovada pelo operador", _approved_move, False),
+    "E10": ("Duplicidade na porta antiga, com hábito recente na nova", _recent_history, True),
 }
 
 

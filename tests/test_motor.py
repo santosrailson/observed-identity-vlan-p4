@@ -33,6 +33,15 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(self.engine.active_ports(self.profile.fingerprint_tag), [3])
         self.assertEqual(self.engine.history_report()[0]["event_type"], "port_change")
 
+    def test_two_devices_behind_the_same_port_have_independent_leases(self) -> None:
+        """Um hub ligado à porta: a lease é do par (porta, MAC), não da porta."""
+
+        other = self.engine.profile(lab_fingerprint_tag("iot-01"))
+        self.assertTrue(self.engine.observe(self.observation, port=1, now_ns=1_000)["accepted"])
+        self.assertTrue(self.engine.observe(observation_for(other), port=1, now_ns=2_000)["accepted"])
+        self.assertEqual(len(self.engine.lease_report(now_ns=3_000)), 2)
+        self.assertEqual(self.engine.link_down(1, now_ns=4_000), 2)
+
     def test_link_bound_lease_stays_active_until_link_down(self) -> None:
         """O simulador não perde um cabo virtual por ausência de tráfego."""
 
