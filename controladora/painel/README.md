@@ -1,10 +1,15 @@
-# Painel da controladora (demonstração opcional)
+# Painel da controladora
 
-Interface web local do inventário e do motor de identidade. Ela reutiliza
-`SQLiteIdentityStore` e `ObservedIdentityEngine` e não escreve no *switch*. Os
-testes no BMv2 usam `controladora/servico.py`, não o painel.
+Interface web local do inventário e do motor de identidade. Ela funciona de dois
+modos:
 
-## Executar
+- **Ligada ao switch** (`--controller host:porta`): o painel envia as decisões do
+  operador ao serviço da controladora (`controladora/servico.py`), que programa o
+  *switch* por P4Runtime. O roteiro `avaliacao/bmv2/demonstracao.sh` inicia tudo.
+- **Com o simulador** (padrão): o motor roda dentro do painel, e nada é escrito
+  em um *switch*.
+
+## Executar com o simulador
 
 ```bash
 python3 -m pip install -r requirements.txt
@@ -19,12 +24,16 @@ prévia. Para ativos reais, remova a opção e forneça
 
 ## Aprovar um dispositivo recém-conectado
 
-Uma observação desconhecida não recebe VLAN de produção automaticamente. Ela
-fica visível em **Aguardando decisão humana**, na quarentena (VLAN 999 /
-`default drop`), com a porta, MAC e sinais que a controladora observou. Clique
+Um dispositivo desconhecido não recebe VLAN automaticamente. Ele aparece em
+**Aguardando decisão humana**, com a porta, o MAC e os sinais observados, e o
+*switch* continua a descartar os seus quadros. Um aviso surge na tela, e o
+título da aba mostra quantos dispositivos esperam. Confira o equipamento no
+local antes de aprovar, porque um clone aprovado primeiro se torna o perfil de
+confiança. Clique
 em **Avaliar e aprovar**, escolha a classe e a VLAN; então o backend cria o
 perfil, calcula o `fingerprint_tag` no servidor e registra no motor a primeira lease
-`porta + MAC → VLAN`.
+`porta + MAC → VLAN`. Se o dispositivo sair da porta, o pedido some da lista e
+volta quando ele se conectar de novo.
 
 ## Simulador físico do switch
 
@@ -46,7 +55,8 @@ para manter a visualização consistente mesmo sem esse canal.
 - Em uma porta ocupada, mova o cabo para outra porta livre ou desconecte-o.
   A movimentação legítima envia `link-down` antes da nova observação.
 - Conectar a mesma identidade em duas portas sem a desconexão anterior produz
-  o bloqueio de clone nas duas portas, visível também em **Eventos**.
+  a recusa da porta com menos histórico. Se o histórico não decidir, as duas
+  ficam bloqueadas. O registro aparece também em **Eventos**.
 
 No simulador, uma lease criada por uma conexão física fica **vinculada ao
 enlace**: ela é exibida como `enlace ativo` e não desaparece pelo TTL de cinco
@@ -61,7 +71,8 @@ de conexões e não programa P4Runtime pelo navegador.
 ## Limites de responsabilidade
 
 ```text
-navegador → API → inventário + motor
+simulador: navegador → API → inventário + motor
+ligado:    navegador → API → serviço da controladora → switch P4
 ```
 
 - O browser não recebe `K_servidor`, UUID privado nem acesso P4Runtime.
@@ -70,7 +81,7 @@ navegador → API → inventário + motor
 - Uma descoberta pendente não cria perfil nem lease; ela exige decisão humana
   antes que qualquer regra de acesso seja planejada.
 - A visualização P4 apresenta a política e a conectividade gRPC. A escrita no
-  switch pertence ao aplicador da controladora, fora do painel.
+  switch pertence ao aplicador da controladora, também no modo ligado.
 - Sem match de `(porta de ingresso, MAC de origem)`, o programa P4 usa
   `default drop`.
 

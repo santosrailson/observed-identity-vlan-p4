@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Teste funcional do plano de dados: cinco entregas e cinco bloqueios.
+"""Teste funcional do plano de dados: cinco entregas e seis bloqueios.
 
-A lease do dispositivo é instalada na porta 1 pela controladora. Cada
+A lease do dispositivo é instalada na porta 1 pela controladora, a partir da
+solicitação DHCP que ele envia. Cada
 repetição envia um quadro por caso e verifica onde ele chega e com qual marca.
 """
 
@@ -19,13 +20,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from avaliacao.bmv2 import quadros  # noqa: E402
-from avaliacao.bmv2.cliente import Controller, lab_signals, summary, tested_code  # noqa: E402
+from avaliacao.bmv2.cliente import Controller, dhcp_frame, lab_signals, summary, tested_code  # noqa: E402
 
 H1, H2, H3 = "p4h1", "p4h2", "p4h3"
 LOCAL, TRUNK, OTHER_VLAN = "02:00:00:00:02:02", "02:00:00:00:03:03", "02:00:00:00:20:02"
 UNKNOWN = "02:00:00:00:de:ad"
 VLAN = 10
 BLOCKED_TRUNK_VLAN = 4094
+UNKNOWN_DHCP = "DHCP de dispositivo sem lease"
 
 
 def exchange(frame: bytes, source: str, expected: dict[str, int | None], timeout_s: float) -> dict[str, float]:
@@ -77,7 +79,7 @@ def run(repetitions: int, *, timeout_s: float = 0.25, drop_timeout_s: float = 0.
     device = lab_signals()["source_mac"]
     controller = Controller()
     controller.call("reset")
-    lease = controller.observe(1)
+    lease = controller.connect(1)
     if not lease["accepted"] or lease["vlan"] != VLAN:
         raise RuntimeError(f"a lease de preparação falhou: {lease}")
     entries = controller.call("state")["switch_entries"]
@@ -98,7 +100,7 @@ def run(repetitions: int, *, timeout_s: float = 0.25, drop_timeout_s: float = 0.
     }
     deliveries = {f"{name}, saída {output}": 0 for name, case in allowed.items() for output in case[4]}
     latencies: dict[str, list[float]] = {name: [] for name in allowed if name != "broadcast"}
-    leaks = dict.fromkeys(denied, 0)
+    leaks = dict.fromkeys((*denied, UNKNOWN_DHCP), 0)
 
     for repetition in range(repetitions):
         for name, (interface, source, destination, tag, outputs) in allowed.items():
@@ -108,8 +110,13 @@ def run(repetitions: int, *, timeout_s: float = 0.25, drop_timeout_s: float = 0.
                 deliveries[f"{name}, saída {output}"] += 1
                 if name in latencies:
                     latencies[name].append(latency)
-        for name, (interface, source, destination, tag) in denied.items():
-            frame = quadros.build(source, destination, f"{name}#{repetition}".encode(), vlan=tag)
+        frames = {
+            name: (interface, quadros.build(source, destination, f"{name}#{repetition}".encode(), vlan=tag))
+            for name, (interface, source, destination, tag) in denied.items()
+        }
+        # Sem lease, a solicitação só pode chegar à controladora.
+        frames[UNKNOWN_DHCP] = (H1, dhcp_frame(source_mac=UNKNOWN, transaction=repetition))
+        for name, (interface, frame) in frames.items():
             others = tuple(output for output in (H1, H2, H3) if output != interface)
             leaks[name] += leaked(frame, interface, others, drop_timeout_s)
 

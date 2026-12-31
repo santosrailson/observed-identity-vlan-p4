@@ -1,7 +1,7 @@
 {
   "teste": "funcional",
   "repeticoes": 30,
-  "codigo_sha256": "4646ac7754200278676ba15e5ba5c60ac8dd4bc2c4c770c8281a5e29c5bd021f",
+  "codigo_sha256": "9d23e5ed00561b407f4a1cf36c13af1e830c52729c29b1a184f80cdaac49af7d",
   "entradas_no_switch": {
     "ObservedIdentityEgress.egress_vlan_membership": 4,
     "ObservedIdentityIngress.broadcast_flood": 3,
@@ -24,29 +24,30 @@
     "MAC autorizado em outra porta": 0,
     "quadro marcado em access": 0,
     "destino em outra VLAN": 0,
-    "VLAN não permitida no trunk": 0
+    "VLAN não permitida no trunk": 0,
+    "DHCP de dispositivo sem lease": 0
   },
   "latencia_ms": {
     "access para access": {
       "n": 30,
-      "min": 0.908,
-      "p50": 1.306,
-      "p95": 1.844,
-      "max": 1.982
+      "min": 1.044,
+      "p50": 1.397,
+      "p95": 1.583,
+      "max": 1.939
     },
     "access para trunk": {
       "n": 30,
-      "min": 1.043,
-      "p50": 1.371,
-      "p95": 1.602,
-      "max": 1.669
+      "min": 1.068,
+      "p50": 1.391,
+      "p95": 1.567,
+      "max": 1.781
     },
     "trunk para access": {
       "n": 30,
-      "min": 0.947,
-      "p50": 1.323,
-      "p95": 1.541,
-      "max": 1.564
+      "min": 0.846,
+      "p50": 1.374,
+      "p95": 1.59,
+      "max": 1.649
     }
   },
   "aprovado": true

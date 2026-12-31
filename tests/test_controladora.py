@@ -77,7 +77,7 @@ class EnforcerTests(unittest.TestCase):
         self.switch.operations.clear()
 
     def authorized_ports(self) -> list[int]:
-        return sorted(int(dict(entry.match)["standard_metadata.ingress_port"]) for entry in self.switch.entries.values() if entry.table == IDENTITY_TABLE)
+        return sorted(int(dict(entry.match)["meta.ingress_port"]) for entry in self.switch.entries.values() if entry.table == IDENTITY_TABLE)
 
     def test_identity_entry_is_installed_last_and_removed_first(self) -> None:
         self.enforcer.observe(self.observation, 1)

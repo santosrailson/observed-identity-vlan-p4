@@ -41,6 +41,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--admin-password-env", default="PAINEL_ADMIN_PASSWORD")
     parser.add_argument("--session-secret-env", default="PAINEL_SESSION_SECRET")
     parser.add_argument("--https", action="store_true", help="marca cookie como Secure; TLS deve ser terminado pelo proxy/servidor")
+    parser.add_argument("--controller", help="host:porta do serviço da controladora; com ele, as aprovações valem no switch")
     parser.add_argument("--demo", action="store_true", help="insere somente perfis didáticos para demonstrar a interface")
     parser.add_argument("--trusted-host", action="append", default=[], help="Host HTTP permitido; repita ao expor atrás de proxy")
     return parser
@@ -74,6 +75,7 @@ def main(argv: list[str] | None = None) -> int:
         p4info_path=args.p4info,
         device_config_path=args.device_config,
         bootstrap_demo_inventory=args.demo,
+        controller_address=args.controller,
     )
     sessions = SessionManager(
         security_settings_from_environment(

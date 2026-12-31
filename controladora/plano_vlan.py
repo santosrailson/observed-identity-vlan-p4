@@ -22,6 +22,10 @@ FORWARD_TABLE = f"{INGRESS}.l2_forward"
 BROADCAST_TABLE = f"{INGRESS}.broadcast_flood"
 ESSENTIAL_TABLE = f"{INGRESS}.essential_destination"
 MEMBERSHIP_TABLE = f"{EGRESS}.egress_vlan_membership"
+REQUEST_LIMIT = f"{INGRESS}.dhcp_request_limit"
+
+# Porta que liga o switch à controladora; igual a CPU_PORT no programa P4.
+CPU_PORT = 255
 
 MULTICAST_GROUP_BASE = 1000
 PROVISIONAL_GROUP_BASE = 2000
@@ -62,8 +66,8 @@ class Topology:
 
     def __post_init__(self) -> None:
         ports = (*self.access_ports, self.trunk_port)
-        if len(set(ports)) != len(ports) or not all(0 < port < 511 for port in ports):
-            raise ValueError("portas devem ser distintas e estar entre 1 e 510")
+        if len(set(ports)) != len(ports) or not all(0 < port < 511 and port != CPU_PORT for port in ports):
+            raise ValueError("portas devem ser distintas, estar entre 1 e 510 e não usar a porta da controladora")
         for vlan in (*self.trunk_vlans, *(host.vlan for host in self.static_hosts)):
             validate_vlan(vlan)
         for host in self.static_hosts:
@@ -131,7 +135,7 @@ def _broadcast(vlan: int, ingress_port: int, *, provisional: bool = False) -> Ta
         BROADCAST_TABLE,
         {
             "meta.assigned_vlan": vlan,
-            "standard_metadata.ingress_port": ingress_port,
+            "meta.ingress_port": ingress_port,
             "meta.provisional": int(provisional),
         },
         f"{INGRESS}.flood_vlan",
@@ -163,15 +167,15 @@ def base_entries(topology: Topology) -> tuple[TableEntry, ...]:
 
     trunk = topology.trunk_port
     entries = [
-        _entry(PORT_ROLE_TABLE, {"standard_metadata.ingress_port": port}, f"{INGRESS}.access_port")
+        _entry(PORT_ROLE_TABLE, {"meta.ingress_port": port}, f"{INGRESS}.access_port")
         for port in topology.access_ports
     ]
-    entries.append(_entry(PORT_ROLE_TABLE, {"standard_metadata.ingress_port": trunk}, f"{INGRESS}.trunk_port"))
+    entries.append(_entry(PORT_ROLE_TABLE, {"meta.ingress_port": trunk}, f"{INGRESS}.trunk_port"))
     for vlan in topology.trunk_vlans:
         entries.append(
             _entry(
                 VLAN_ALLOW_TABLE,
-                {"standard_metadata.ingress_port": trunk, "meta.assigned_vlan": vlan},
+                {"meta.ingress_port": trunk, "meta.assigned_vlan": vlan},
                 f"{INGRESS}.permit_vlan",
             )
         )
@@ -207,7 +211,7 @@ def lease_entries(*, port: int, source_mac: str, vlan: int, provisional: bool = 
         _broadcast(vlan, port, provisional=provisional),
         _entry(
             IDENTITY_TABLE,
-            {"standard_metadata.ingress_port": port, "hdr.ethernet.src_addr": mac_to_p4(source_mac)},
+            {"meta.ingress_port": port, "hdr.ethernet.src_addr": mac_to_p4(source_mac)},
             f"{INGRESS}.{'authorize_provisional_vlan' if provisional else 'authorize_access_vlan'}",
             vlan_id=vlan,
         ),

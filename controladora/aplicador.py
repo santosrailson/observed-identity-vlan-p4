@@ -8,11 +8,14 @@ conexões e os eventos são gravados em disco depois da atualização do switch.
 
 from __future__ import annotations
 
+import socket
+import threading
 import time
+from collections import deque
 from typing import Callable, Iterable, Mapping, Protocol
 
 from .motor import PROVISIONAL, FingerprintObservation, ObservedIdentityEngine
-from .plano_vlan import IDENTITY_TABLE, TableEntry, Topology, base_entries, lease_entries, multicast_groups, validate_vlan
+from .plano_vlan import IDENTITY_TABLE, REQUEST_LIMIT, TableEntry, Topology, base_entries, lease_entries, multicast_groups, validate_vlan
 from .sessoes import ExternalSessions
 
 
@@ -73,6 +76,42 @@ class P4RuntimeSwitch:
             config=shell.FwdPipeConfig(p4info, device_config),
             verbose=False,
         )
+        # As solicitações DHCP chegam em outra linha de execução. O par de
+        # soquetes acorda o laço do serviço, que as trata em ordem.
+        self._requests: deque[tuple[int, int, bytes]] = deque()
+        self._wake, self._signal = socket.socketpair()
+        self._wake.setblocking(False)
+        threading.Thread(target=self._receive, daemon=True).start()
+
+    def _receive(self) -> None:
+        while (message := self._shell.client.get_stream_packet("packet", timeout=None)) is not None:
+            port = int.from_bytes(message.packet.metadata[0].value, "big")
+            self._requests.append((time.monotonic_ns(), port, message.packet.payload))
+            self._signal.send(b"\0")
+
+    def fileno(self) -> int:
+        return self._wake.fileno()
+
+    def take_requests(self) -> list[tuple[int, int, bytes]]:
+        """Solicitações recebidas: instante, porta e quadro."""
+
+        try:
+            self._wake.recv(65_536)
+        except BlockingIOError:
+            pass
+        return [self._requests.popleft() for _ in range(len(self._requests))]
+
+    def send(self, port: int, frame: bytes) -> None:
+        """Devolve ao switch um quadro que entrou pela porta indicada."""
+
+        self._shell.PacketOut(frame, ingress_port=str(port)).send()
+
+    def limit_requests(self, ports: Iterable[int], *, per_second: int, burst: int) -> None:
+        for port in ports:
+            limit = self._shell.MeterEntry(REQUEST_LIMIT)(index=port)
+            limit.cir = limit.pir = per_second
+            limit.cburst = limit.pburst = burst
+            limit.modify()
 
     def _table_entry(self, entry: TableEntry) -> object:
         item = self._shell.TableEntry(entry.table)(action=entry.action)
@@ -201,11 +240,16 @@ class LeaseEnforcer:
         return result
 
     def observe(
-        self, observation: FingerprintObservation, port: int, *, lease_ttl_ns: int | None = None
+        self,
+        observation: FingerprintObservation,
+        port: int,
+        *,
+        lease_ttl_ns: int | None = None,
+        link_bound: bool = False,
     ) -> dict[str, object]:
         if port not in self.topology.access_ports:
             raise ValueError(f"a porta {port} não é access")
-        decision = self.engine.observe(observation, port, self.clock(), lease_ttl_ns=lease_ttl_ns)
+        decision = self.engine.observe(observation, port, self.clock(), lease_ttl_ns=lease_ttl_ns, link_bound=link_bound)
         return {"decision": decision, "switch": self.reconcile()}
 
     def link_down(self, port: int) -> dict[str, object]:

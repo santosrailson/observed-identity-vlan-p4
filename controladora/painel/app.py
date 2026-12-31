@@ -198,6 +198,7 @@ def create_app(
                 "auth_required": sessions.password_protection_enabled,
                 "csrf_token": str(payload.get("csrf", "")),
                 "project_title": "Segmentação de VLANs por Identidade Observada em P4",
+                "connected": service.connected,
             },
         )
 
@@ -211,6 +212,8 @@ def create_app(
             if sessions.password_protection_enabled:
                 return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
             raise
+        if service.connected:
+            return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
         return templates.TemplateResponse(
             request,
             "switch.html",

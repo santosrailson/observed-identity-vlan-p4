@@ -45,6 +45,9 @@ HALF_LIFE_NS = 7 * 86_400_000_000_000
 # incomum sem a ação do operador.
 PROBATION_NS = 86_400_000_000_000
 FULL, PROVISIONAL = "full", "provisional"
+# Valor do perfil de tráfego quando a coleta ocorre antes da admissão. Ele nunca
+# conta como sinal coincidente.
+UNOBSERVED = "não observado"
 FINGERPRINT_TAG_VERSION = "v1"
 # Chave determinística e exclusivamente didática. Uma implantação deve receber
 # a chave de um gerenciador de segredos durante o enrollment, nunca reutilizar
@@ -405,7 +408,7 @@ class ObservedIdentityEngine:
                 "mac": observed.source_mac == profile.source_mac,
                 "dhcp": observed.dhcp_fingerprint == profile.dhcp_fingerprint,
                 "manufacturer": observed.manufacturer == profile.manufacturer,
-                "traffic": observed.traffic_profile == profile.traffic_profile,
+                "traffic": observed.traffic_profile == profile.traffic_profile != UNOBSERVED,
             }
             confidence = round(sum(self.WEIGHTS[name] for name, matched in matches.items() if matched), 4)
             candidates.append((confidence, profile, matches))

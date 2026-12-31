@@ -4,7 +4,7 @@
   const body = document.body;
   const authRequired = body.dataset.authRequired === "true";
   const csrfToken = body.dataset.csrfToken || "";
-  const state = { dashboard: null, policy: null, activeView: "overview", inventoryQuery: "", inventoryStatus: "all" };
+  const state = { dashboard: null, policy: null, activeView: "overview", inventoryQuery: "", inventoryStatus: "all", announcedPending: new Set() };
   const labChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("identity-vlan-lab") : null;
 
   const byId = (id) => document.getElementById(id);
@@ -101,6 +101,8 @@
       unknown_fingerprint_tag: "identidade ainda não aprovada",
       confidence_below_threshold: "confiança abaixo do limiar",
       fingerprint_below_threshold: "confiança abaixo do limiar",
+      ambiguous_fingerprint: "mais de um ativo tem estes sinais",
+      inventory_empty: "nenhum ativo cadastrado",
     };
     const normalized = String(reason || "unknown_device");
     return labels[normalized] || normalized.replaceAll("_", " ");
@@ -115,13 +117,26 @@
         <p><span class="mac-cell">${escapeHtml(item.source_mac)}</span> · ${escapeHtml(pendingReason(item.reason))}${escapeHtml(repeated)}</p>
         <div class="pending-card-details" aria-label="Sinais observados">
           <span class="pending-signal">${escapeHtml(item.manufacturer)}</span>
-          <span class="pending-signal">${escapeHtml(item.traffic_profile)}</span>
+          <span class="pending-signal">tráfego ${escapeHtml(item.traffic_profile)}</span>
           <span class="pending-signal">DHCP ${escapeHtml(truncate(item.dhcp_fingerprint, 34))}</span>
           <span class="pending-signal">visto ${escapeHtml(formatDate(item.last_observed_at_utc))}</span>
         </div>
+        ${item.known_mac ? '<p><span class="badge badge--warning">Este MAC já é de um ativo cadastrado, com outros sinais. Confira o equipamento.</span></p>' : ""}
       </div>
       <button class="button button--primary" type="button" data-pending-approval-id="${escapeHtml(item.pending_observation_id)}">Avaliar e aprovar</button>
     </article>`;
+  }
+
+  // O número no título da aba e o aviso na tela mostram um dispositivo novo
+  // mesmo quando o operador está em outra seção.
+  function announcePending(pending) {
+    const title = document.title.replace(/^\(\d+\) /, "");
+    document.title = pending.length ? `(${pending.length}) ${title}` : title;
+    const ids = pending.map((item) => item.pending_observation_id);
+    const fresh = pending.filter((item) => !state.announcedPending.has(item.pending_observation_id));
+    state.announcedPending = new Set(ids);
+    if (fresh.length === 1) showToast(`Dispositivo desconhecido em p${fresh[0].port}: ${fresh[0].source_mac}. Aguardando sua aprovação.`, "warning");
+    else if (fresh.length > 1) showToast(`${fresh.length} dispositivos desconhecidos aguardam sua aprovação.`, "warning");
   }
 
   function showToast(message, tone = "success") {
@@ -184,6 +199,7 @@
     byId("pending-count").textContent = String(pending.length);
     pendingPanel.hidden = pending.length === 0;
     pendingTarget.innerHTML = pending.map(renderPendingObservation).join("");
+    announcePending(pending);
 
     const overviewLeases = byId("overview-leases");
     const leases = data.leases || [];
@@ -581,9 +597,11 @@
   if (["overview", "inventory", "leases", "events", "policy"].includes(requestedView)) activateView(requestedView);
   loadDashboard({ quiet: true });
   window.setInterval(() => {
-    if (!document.hidden) {
+    // Com o switch ligado, a consulta continua em segundo plano para que o
+    // aviso de um dispositivo novo apareça no título da aba.
+    if (!document.hidden || state.dashboard?.connected) {
       loadDashboard({ quiet: true });
       if (state.activeView === "policy") loadPolicy({ quiet: true });
     }
-  }, 15000);
+  }, document.body.dataset.connected === "true" ? 5000 : 15000);
 })();

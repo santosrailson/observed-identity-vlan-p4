@@ -4,7 +4,7 @@
  * O dispositivo não precisa de agente, credencial nem marca de VLAN. A controladora correlaciona MAC, DHCP fingerprint, fabricante e
  * perfil de tráfego no seu inventário e instala uma lease efêmera em:
  *
- *     (standard_metadata.ingress_port, ethernet.src_addr) -> VLAN
+ *     (porta de entrada, ethernet.src_addr) -> VLAN
  *
  * A pipeline trata a porta do endpoint como access e implementa uma VLAN
  * 802.1Q completa: quadros tagueados em access são descartados; uma VLAN é
@@ -15,6 +15,11 @@
  * Em uma porta incomum para o dispositivo, a lease é provisória: ele alcança
  * somente os destinos essenciais da VLAN até a controladora liberar o restante.
  *
+ * Os sinais são coletados aqui. A solicitação DHCP de um dispositivo sem lease
+ * segue para a controladora com o número da porta, dentro de um limite por
+ * porta, e os demais quadros dele são descartados. Depois da decisão, a
+ * controladora devolve a solicitação, que entra na rede pela porta de origem.
+ *
  * O pseudônimo, o UUID privado, o histórico e a chave do servidor nunca
  * entram no pacote nem na tabela P4. Este P4 aplica a decisão da controladora; não
  * autentica por si só o dispositivo.
@@ -23,8 +28,25 @@
 #include <core.p4>
 #include <v1model.p4>
 
+const bit<16> ETHERTYPE_IPV4 = 0x0800;
 const bit<16> ETHERTYPE_VLAN = 0x8100;
 const bit<48> BROADCAST_MAC = 0xffffffffffff;
+const bit<8> PROTOCOL_UDP = 17;
+const bit<16> DHCP_CLIENT_PORT = 68;
+const bit<16> DHCP_SERVER_PORT = 67;
+// Porta que liga o switch à controladora.
+const bit<9> CPU_PORT = 255;
+const bit<2> METER_RED = 2;
+
+@controller_header("packet_in")
+header packet_in_t {
+    bit<16> ingress_port;
+}
+
+@controller_header("packet_out")
+header packet_out_t {
+    bit<16> ingress_port;
+}
 
 header ethernet_t {
     bit<48> dst_addr;
@@ -39,12 +61,40 @@ header vlan_t {
     bit<16> ether_type;
 }
 
+header ipv4_t {
+    bit<4> version;
+    bit<4> ihl;
+    bit<8> diffserv;
+    bit<16> total_len;
+    bit<16> identification;
+    bit<3> flags;
+    bit<13> frag_offset;
+    bit<8> ttl;
+    bit<8> protocol;
+    bit<16> checksum;
+    bit<32> src_addr;
+    bit<32> dst_addr;
+}
+
+header udp_t {
+    bit<16> src_port;
+    bit<16> dst_port;
+    bit<16> length;
+    bit<16> checksum;
+}
+
 struct headers {
+    packet_in_t packet_in;
+    packet_out_t packet_out;
     ethernet_t ethernet;
     vlan_t vlan;
+    ipv4_t ipv4;
+    udp_t udp;
 }
 
 struct metadata {
+    // Porta em que o quadro entrou, mesmo quando a controladora o devolve.
+    bit<9> ingress_port;
     bit<12> assigned_vlan;
     bit<1> ingress_role_known;
     bit<1> ingress_is_trunk;
@@ -64,6 +114,16 @@ parser ObservedIdentityParser(
         meta.ingress_is_trunk = 0;
         meta.ingress_admitted = 0;
         meta.provisional = 0;
+        meta.ingress_port = standard_metadata.ingress_port;
+        transition select(standard_metadata.ingress_port) {
+            CPU_PORT: parse_packet_out;
+            default: parse_ethernet;
+        }
+    }
+
+    state parse_packet_out {
+        packet.extract(hdr.packet_out);
+        meta.ingress_port = (bit<9>)hdr.packet_out.ingress_port;
         transition parse_ethernet;
     }
 
@@ -71,12 +131,26 @@ parser ObservedIdentityParser(
         packet.extract(hdr.ethernet);
         transition select(hdr.ethernet.ether_type) {
             ETHERTYPE_VLAN: parse_vlan;
+            ETHERTYPE_IPV4: parse_ipv4;
             default: accept;
         }
     }
 
     state parse_vlan {
         packet.extract(hdr.vlan);
+        transition accept;
+    }
+
+    state parse_ipv4 {
+        packet.extract(hdr.ipv4);
+        transition select(hdr.ipv4.ihl, hdr.ipv4.frag_offset, hdr.ipv4.protocol) {
+            (5, 0, PROTOCOL_UDP): parse_udp;
+            default: accept;
+        }
+    }
+
+    state parse_udp {
+        packet.extract(hdr.udp);
         transition accept;
     }
 }
@@ -90,8 +164,15 @@ control ObservedIdentityIngress(
     inout metadata meta,
     inout standard_metadata_t standard_metadata
 ) {
+    // Limite de solicitações DHCP por porta. A controladora configura a taxa.
+    meter(512, MeterType.packets) dhcp_request_limit;
+
     action drop() {
         mark_to_drop(standard_metadata);
+    }
+
+    action send_to_controller() {
+        standard_metadata.egress_spec = CPU_PORT;
     }
 
     action access_port() {
@@ -133,7 +214,7 @@ control ObservedIdentityIngress(
     // recebe tráfego; não há VLAN nativa implícita.
     table ingress_port_role {
         key = {
-            standard_metadata.ingress_port : exact;
+            meta.ingress_port : exact;
         }
         actions = {
             access_port;
@@ -148,7 +229,7 @@ control ObservedIdentityIngress(
     // permanece deliberadamente somente porta + MAC observado.
     table observed_identity_policy {
         key = {
-            standard_metadata.ingress_port : exact;
+            meta.ingress_port : exact;
             hdr.ethernet.src_addr : exact;
         }
         actions = {
@@ -164,7 +245,7 @@ control ObservedIdentityIngress(
     // configuradas podem entrar na malha L2.
     table vlan_allow {
         key = {
-            standard_metadata.ingress_port : exact;
+            meta.ingress_port : exact;
             meta.assigned_vlan : exact;
         }
         actions = {
@@ -209,7 +290,7 @@ control ObservedIdentityIngress(
     table broadcast_flood {
         key = {
             meta.assigned_vlan : exact;
-            standard_metadata.ingress_port : exact;
+            meta.ingress_port : exact;
             meta.provisional : exact;
         }
         actions = {
@@ -228,7 +309,18 @@ control ObservedIdentityIngress(
                 if (hdr.vlan.isValid()) {
                     drop();
                 } else {
-                    observed_identity_policy.apply();
+                    if (!observed_identity_policy.apply().hit) {
+                        // Sem lease, só a solicitação DHCP sai da porta, e só
+                        // para a controladora.
+                        if (hdr.udp.isValid() && !hdr.packet_out.isValid()
+                            && hdr.udp.src_port == DHCP_CLIENT_PORT && hdr.udp.dst_port == DHCP_SERVER_PORT) {
+                            bit<2> color;
+                            dhcp_request_limit.execute_meter((bit<32>)meta.ingress_port, color);
+                            if (color != METER_RED) {
+                                send_to_controller();
+                            }
+                        }
+                    }
                 }
             } else {
                 // Trunk exige 802.1Q e ainda passa pela allow-list de VLANs.
@@ -301,7 +393,12 @@ control ObservedIdentityEgress(
     }
 
     apply {
-        egress_vlan_membership.apply();
+        if (standard_metadata.egress_port == CPU_PORT) {
+            hdr.packet_in.setValid();
+            hdr.packet_in.ingress_port = (bit<16>)meta.ingress_port;
+        } else {
+            egress_vlan_membership.apply();
+        }
     }
 }
 
@@ -311,8 +408,11 @@ control ObservedIdentityComputeChecksum(inout headers hdr, inout metadata meta) 
 
 control ObservedIdentityDeparser(packet_out packet, in headers hdr) {
     apply {
+        packet.emit(hdr.packet_in);
         packet.emit(hdr.ethernet);
         packet.emit(hdr.vlan);
+        packet.emit(hdr.ipv4);
+        packet.emit(hdr.udp);
     }
 }
 

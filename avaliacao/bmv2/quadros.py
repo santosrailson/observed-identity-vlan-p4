@@ -7,6 +7,7 @@ import struct
 from dataclasses import dataclass
 
 ETHERTYPE_PROBE = 0x88B6
+ETHERTYPE_IPV4 = 0x0800
 ETHERTYPE_VLAN = 0x8100
 ETHERNET = struct.Struct("!6s6sH")
 VLAN = struct.Struct("!HH")
@@ -40,6 +41,27 @@ def build(source: str, destination: str, payload: bytes, *, vlan: int | None = N
     if vlan is not None:
         header += struct.pack("!H", ETHERTYPE_VLAN) + struct.pack("!H", vlan)
     return header + struct.pack("!H", ETHERTYPE_PROBE) + payload
+
+
+def _checksum(data: bytes) -> int:
+    total = sum(struct.unpack(f"!{len(data) // 2}H", data))
+    while total >> 16:
+        total = (total & 0xFFFF) + (total >> 16)
+    return ~total & 0xFFFF
+
+
+def dhcp_discover(source: str, *, parameter_list: bytes, vendor_class: bytes, transaction: int) -> bytes:
+    """Um DHCPDISCOVER completo, como o que o dispositivo envia ao se conectar."""
+
+    options = bytes([53, 1, 1, 55, len(parameter_list)]) + parameter_list
+    if vendor_class:
+        options += bytes([60, len(vendor_class)]) + vendor_class
+    bootp = struct.pack("!BBBBIHH", 1, 1, 6, 0, transaction, 0, 0x8000) + bytes(16) + mac_bytes(source) + bytes(10 + 64 + 128)
+    data = bootp + b"\x63\x82\x53\x63" + options + b"\xff"
+    udp = struct.pack("!HHHH", 68, 67, 8 + len(data), 0) + data
+    header = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(udp), 0, 0, 64, 17, 0, bytes(4), b"\xff" * 4)
+    header = header[:10] + struct.pack("!H", _checksum(header)) + header[12:]
+    return mac_bytes(BROADCAST) + mac_bytes(source) + struct.pack("!H", ETHERTYPE_IPV4) + header + udp
 
 
 def parse(data: bytes, auxiliary_vlan: int | None = None) -> Frame:

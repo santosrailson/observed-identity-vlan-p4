@@ -28,6 +28,7 @@ from controladora.motor import (
     profiles_from_devices,
 )
 from controladora.laboratorio import provision_lab_devices
+from .remoto import RemoteEngine
 from controladora.inventario import (
     InventoryError,
     SQLiteIdentityStore,
@@ -58,6 +59,9 @@ class ControllerSettings:
     device_config_path: Path = DEFAULT_DEVICE_CONFIG
     bootstrap_demo_inventory: bool = False
     demo_inventory_seed: int = 20260829
+    # Endereço do serviço que escreve no switch. Sem ele, o painel usa o próprio
+    # motor e o switch virtual.
+    controller_address: str | None = None
 
     def normalized(self) -> "ControllerSettings":
         if self.lease_ttl_s <= 0:
@@ -78,6 +82,7 @@ class ControllerSettings:
             device_config_path=Path(self.device_config_path).expanduser(),
             bootstrap_demo_inventory=bool(self.bootstrap_demo_inventory),
             demo_inventory_seed=int(self.demo_inventory_seed),
+            controller_address=str(self.controller_address).strip() if self.controller_address else None,
         )
 
 
@@ -91,7 +96,10 @@ class ControllerService:
         self._store = SQLiteIdentityStore(self.settings.database_path)
         if self.settings.bootstrap_demo_inventory:
             self._bootstrap_demo_inventory()
-        self._engine = self._new_engine()
+        self._remote = (
+            RemoteEngine(self._parse_runtime_address(self.settings.controller_address)) if self.settings.controller_address else None
+        )
+        self._engine = self._remote or self._new_engine()
         # O simulador representa cabos conectados. IDs pendentes ficam apenas
         # em memória porque, após reinício da controladora, a própria simulação
         # deve ser reobservada antes de reinstalar regras P4.
@@ -100,6 +108,22 @@ class ControllerService:
     @property
     def store(self) -> SQLiteIdentityStore:
         return self._store
+
+    @property
+    def connected(self) -> bool:
+        """Diz se as decisões do painel chegam a um switch."""
+
+        return self._remote is not None
+
+    def _require_simulation(self) -> None:
+        if self.connected:
+            raise InventoryError("com o switch ligado, conexões e quedas de enlace vêm dele, não do painel")
+
+    def _activate(self, profile: FingerprintProfile) -> None:
+        if self._remote is not None:
+            self._remote.reload_profiles()
+        else:
+            self._engine.profiles[profile.fingerprint_tag] = profile
 
     def _new_engine(self) -> ObservedIdentityEngine:
         return ObservedIdentityEngine(
@@ -255,7 +279,13 @@ class ControllerService:
         }
 
     def _pending_observations(self) -> list[dict[str, object]]:
-        return [self._pending_public(item) for item in self._store.list_pending_observations()]
+        known = {profile.source_mac for profile in self._store.load_profiles(include_inactive=True).values()}
+        return [
+            # O operador precisa saber que o MAC já é de um ativo: pode ser um
+            # clone parcial ou o próprio ativo depois de uma atualização.
+            {**self._pending_public(item), "known_mac": str(item["source_mac"]) in known}
+            for item in self._store.list_pending_observations()
+        ]
 
     def _remember_simulator_pending(self, decision: Mapping[str, object]) -> None:
         """Marca uma descoberta do painel físico para aprová-la com vínculo de enlace."""
@@ -329,13 +359,16 @@ class ControllerService:
                     "switch": simulator["switch"],
                     "summary": simulator["summary"],
                 },
+                "connected": self.connected,
                 "p4runtime": self._p4runtime_status(),
                 "controller": {
                     "inventory": self._relative_path(self._store.path),
                     "lease_ttl_seconds": self.settings.lease_ttl_s,
                     "endpoint_credentials_required": False,
                     "history_scope": "conexões, mudanças de porta, acessos provisórios, clones recusados, colisões e suas resoluções",
-                    "p4_enforcement": "demonstração: o painel não escreve no switch",
+                    "p4_enforcement": "leases aplicadas no switch pelo serviço da controladora"
+                    if self.connected
+                    else "demonstração: o painel não escreve no switch",
                 },
             }
 
@@ -378,6 +411,7 @@ class ControllerService:
         visíveis até um link-down explícito ou uma colisão de identidade.
         """
 
+        access_ports = tuple(self._remote.call("report")["access_ports"]) if self._remote is not None else SIMULATOR_ACCESS_PORTS
         now_ns = time.monotonic_ns()
         leases = self._active_leases(now_ns=now_ns)
         summaries = {
@@ -392,7 +426,7 @@ class ControllerService:
 
         for lease in leases:
             port = int(lease["port"])
-            if port not in SIMULATOR_ACCESS_PORTS:
+            if port not in access_ports:
                 continue
             summary = summaries.get(str(lease["fingerprint_tag"]), {})
             connections[port] = {
@@ -411,7 +445,7 @@ class ControllerService:
 
         for observation in pending:
             port = int(observation["port"])
-            if port not in SIMULATOR_ACCESS_PORTS or port in connections:
+            if port not in access_ports or port in connections:
                 continue
             connections[port] = {
                 "kind": "pending",
@@ -429,7 +463,7 @@ class ControllerService:
         for conflict in self._engine.conflict_report():
             ports_in_conflict = [int(port) for port in conflict.get("ports", [])]
             for port in ports_in_conflict:
-                if port not in SIMULATOR_ACCESS_PORTS:
+                if port not in access_ports:
                     continue
                 connections[port] = {
                     "kind": "blocked",
@@ -448,7 +482,7 @@ class ControllerService:
                 "state": "free" if port not in connections else str(connections[port]["kind"]),
                 "connection": connections.get(port),
             }
-            for port in SIMULATOR_ACCESS_PORTS
+            for port in access_ports
         ]
         known_profiles = []
         for profile in self._store.load_profiles().values():
@@ -469,7 +503,7 @@ class ControllerService:
             "switch": {
                 "name": "SW-P4-EDGE-01",
                 "model": "Switch P4 virtual de acesso",
-                "access_ports": list(SIMULATOR_ACCESS_PORTS),
+                "access_ports": list(access_ports),
                 "trunk_ports": [
                     {"port": SIMULATOR_TRUNK_PORTS[0], "label": "Uplink firewall / VLANs"},
                     {"port": SIMULATOR_TRUNK_PORTS[1], "label": "Downlink rede gerenciável"},
@@ -503,6 +537,7 @@ class ControllerService:
         """Conecta uma identidade à porta virtual e notifica a controladora."""
 
         with self._lock:
+            self._require_simulation()
             target_port = self._simulator_access_port(port)
             target = next(item for item in self._simulator_state_locked()["ports"] if item["port"] == target_port)
             if target["state"] != "free":
@@ -527,6 +562,7 @@ class ControllerService:
         """Representa a retirada física de um cabo na porta virtual."""
 
         with self._lock:
+            self._require_simulation()
             source_port = self._simulator_access_port(port)
             source = next(item for item in self._simulator_state_locked()["ports"] if item["port"] == source_port)
             connection = source.get("connection")
@@ -560,6 +596,7 @@ class ControllerService:
         """Move um cabo virtual preservando a semântica de mobilidade real."""
 
         with self._lock:
+            self._require_simulation()
             source = self._simulator_access_port(source_port)
             target = self._simulator_access_port(target_port)
             if source == target:
@@ -666,7 +703,9 @@ class ControllerService:
                     },
                 ],
                 "active_leases": self._active_leases(),
-                "note": "O painel demonstra as decisões do motor e não escreve no switch. No laboratório BMv2, quem instala e remove as regras é o serviço controladora.servico.",
+                "note": "O painel envia as decisões do operador ao serviço da controladora, que instala e remove as regras no switch."
+                if self.connected
+                else "O painel demonstra as decisões do motor e não escreve no switch. Com a opção --controller, elas são aplicadas no switch pelo serviço da controladora.",
             }
 
     def enroll(self, *, device_class: str, vlan: int, source_mac: str, dhcp_fingerprint: str, manufacturer: str, traffic_profile: str) -> dict[str, object]:
@@ -681,7 +720,7 @@ class ControllerService:
                 manufacturer=manufacturer,
                 traffic_profile=traffic_profile,
             )
-            self._engine.profiles[profile.fingerprint_tag] = profile
+            self._activate(profile)
             return self._profile_public(profile, status="approved")
 
     def _profile_public(self, profile: FingerprintProfile, *, status: str) -> dict[str, object]:
@@ -708,13 +747,14 @@ class ControllerService:
                 profile = approved.get(fingerprint_tag)
                 if profile is None:
                     raise InventoryError("perfil aprovado não pôde ser recarregado")
-                self._engine.profiles[fingerprint_tag] = profile
+                self._activate(profile)
             else:
                 enforcement = self._engine.revoke_profile(
                     fingerprint_tag,
                     reason=f"inventory_status_{normalized_status}",
                 )
-                self._engine.profiles.pop(fingerprint_tag, None)
+                if self._remote is None:
+                    self._engine.profiles.pop(fingerprint_tag, None)
             return {
                 "fingerprint_tag": fingerprint_tag,
                 "fingerprint_tag_short": self._short_tag(fingerprint_tag),
@@ -734,6 +774,7 @@ class ControllerService:
         link_bound: bool = False,
     ) -> dict[str, object]:
         with self._lock:
+            self._require_simulation()
             observation = FingerprintObservation(
                 source_mac=source_mac,
                 dhcp_fingerprint=dhcp_fingerprint,
@@ -787,6 +828,20 @@ class ControllerService:
             pending = self._store.get_pending_observation(pending_observation_id)
             if pending is None:
                 raise InventoryError("observação pendente não encontrada ou já tratada")
+            if self._remote is not None:
+                result = self._remote.approve_pending(pending_observation_id, device_class=device_class, vlan=int(vlan))
+                if not result["accepted"]:
+                    raise InventoryError(f"ativo aprovado, mas a primeira lease foi recusada: {result['reason']}")
+                return {
+                    **result,
+                    "assigned_vlan": result["vlan"],
+                    "profile": self._profile_public(self._store.load_profiles()[str(result["tag"])], status="approved"),
+                    "approved_pending_observation_id": pending_observation_id,
+                    "p4_application": {
+                        "mode": "switch",
+                        "message": "Ativo aprovado pelo operador; a lease foi instalada no switch.",
+                    },
+                }
             link_bound = pending_observation_id in self._simulator_pending_observations
             server_key = self._server_key_for_enrollment()
             profile = self._store.enroll(
@@ -829,6 +884,7 @@ class ControllerService:
 
     def link_down(self, port: int) -> dict[str, object]:
         with self._lock:
+            self._require_simulation()
             removed = self._engine.link_down(int(port), now_ns=time.monotonic_ns())
             return {
                 "port": int(port),

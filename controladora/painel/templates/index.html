@@ -8,7 +8,7 @@
     <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/static/app.css">
   </head>
-  <body data-auth-required="{{ 'true' if auth_required else 'false' }}" data-csrf-token="{{ csrf_token }}">
+  <body data-connected="{{ 'true' if connected else 'false' }}" data-auth-required="{{ 'true' if auth_required else 'false' }}" data-csrf-token="{{ csrf_token }}">
     <a class="skip-link" href="#main-content">Pular para o conteúdo</a>
     <div class="app-shell">
       <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
@@ -39,9 +39,11 @@
           <button class="nav-item" type="button" data-view-target="policy">
             <span aria-hidden="true">⌘</span> Plano P4
           </button>
+          {% if not connected %}
           <a class="nav-item" href="/switch-simulator">
             <span aria-hidden="true">▣</span> Switch virtual
           </a>
+          {% endif %}
         </nav>
 
         <div class="sidebar-footer">
@@ -66,11 +68,13 @@
             </div>
           </div>
           <div class="topbar-actions">
+            {% if not connected %}
             <a class="topbar-lab-link" href="/switch-simulator" aria-label="Abrir switch virtual">
               <span class="topbar-lab-icon" aria-hidden="true">▣</span>
               <span><strong>Switch virtual</strong><small>24 portas · sincronizado</small></span>
               <span class="topbar-lab-arrow" aria-hidden="true">→</span>
             </a>
+            {% endif %}
             <button class="icon-button" type="button" id="refresh-button" aria-label="Atualizar dados" title="Atualizar dados">↻</button>
             <div class="runtime-status" id="runtime-status" title="Verificando P4Runtime">
               <span class="status-dot" id="runtime-dot" aria-hidden="true"></span>
@@ -93,8 +97,10 @@
                 <p>O inventário aprova o ativo uma vez; cada conexão é correlacionada pela controladora e vira uma lease de <code>porta + MAC → VLAN</code> no plano de dados.</p>
               </div>
               <div class="intro-actions">
+                {% if not connected %}
                 <button class="button button--secondary" type="button" data-open-dialog="link-down-dialog">Registrar link-down</button>
                 <button class="button button--primary" type="button" data-open-dialog="observation-dialog">Registrar observação</button>
+                {% endif %}
               </div>
             </div>
 
@@ -130,14 +136,14 @@
                 <div class="lab-bridge-icon" aria-hidden="true">↔</div>
                 <div>
                   <p class="eyebrow">LABORATÓRIO INTEGRADO</p>
-                  <h3 id="lab-bridge-heading">Controladora e switch virtual compartilham o mesmo estado</h3>
-                  <p>Opere o cabo no painel físico e acompanhe aqui a classificação, a VLAN, a quarentena e os bloqueios. A decisão continua no backend.</p>
+                  <h3 id="lab-bridge-heading">{% if connected %}As decisões deste painel valem no switch{% else %}Controladora e switch virtual compartilham o mesmo estado{% endif %}</h3>
+                  <p>{% if connected %}O switch envia o pedido DHCP de cada dispositivo sem lease. Um dispositivo desconhecido aparece abaixo e só entra na rede depois da sua aprovação.{% else %}Opere o cabo no painel físico e acompanhe aqui a classificação, a VLAN, a quarentena e os bloqueios. A decisão continua no backend.{% endif %}</p>
                 </div>
               </div>
               <div class="lab-bridge-path" aria-label="Fluxo integrado">
                 <span><b>01</b><strong>Controladora</strong><small>inventário + política</small></span>
                 <i aria-hidden="true">→</i>
-                <span><b>02</b><strong>Switch virtual</strong><small>24 access · 2 trunk</small></span>
+                <span><b>02</b>{% if connected %}<strong>Switch P4</strong><small>leases por P4Runtime</small>{% else %}<strong>Switch virtual</strong><small>24 access · 2 trunk</small>{% endif %}</span>
               </div>
               <div class="lab-bridge-footer">
                 <div class="lab-bridge-stats" aria-label="Estado atual das portas físicas">
@@ -148,7 +154,7 @@
                 </div>
                 <div class="lab-bridge-actions">
                   <a class="text-button" href="/?view=events">Ver eventos</a>
-                  <a class="button button--secondary" href="/switch-simulator">Abrir painel físico</a>
+                  {% if not connected %}<a class="button button--secondary" href="/switch-simulator">Abrir painel físico</a>{% endif %}
                 </div>
               </div>
             </article>
@@ -244,9 +250,11 @@
                 <h2 id="leases-heading">Leases ativas no fast path</h2>
                 <p>Após a decisão, o switch casa somente a porta de ingresso e o MAC de origem. A lease não sobrevive ao reinício da controladora.</p>
               </div>
+              {% if not connected %}
               <button class="button button--primary" type="button" data-open-dialog="observation-dialog">Registrar observação</button>
+              {% endif %}
             </div>
-            <div class="lease-explainer"><span aria-hidden="true">⌘</span><p><strong>Chave P4:</strong> <code>standard_metadata.ingress_port + hdr.ethernet.src_addr</code>. Sem match, a ação padrão é <code>drop</code>.</p></div>
+            <div class="lease-explainer"><span aria-hidden="true">⌘</span><p><strong>Chave P4:</strong> <code>meta.ingress_port + hdr.ethernet.src_addr</code>. Sem match, a ação padrão é <code>drop</code>.</p></div>
             <article class="panel panel--full">
               <div class="table-wrap table-wrap--tall">
                 <table>
@@ -348,8 +356,8 @@
         <p class="modal-copy">A evidência abaixo foi observada na rede. Ao confirmar, a controladora cria o perfil, calcula o <code>fingerprint_tag</code> no servidor e instala a primeira lease para a porta observada.</p>
         <dl class="pending-detail-list" id="pending-approval-evidence"></dl>
         <div class="form-grid">
-          <label>Classe do ativo<input required name="device_class" value="iot" maxlength="80" placeholder="ex.: printer, notebook, iot"></label>
-          <label>VLAN<input required name="vlan" type="number" min="1" max="4094" value="30" placeholder="30"></label>
+          <label>Classe do ativo<input required name="device_class" value="{% if not connected %}iot{% endif %}" maxlength="80" placeholder="ex.: printer, notebook, iot"></label>
+          <label>VLAN<input required name="vlan" type="number" min="1" max="4094" value="{% if not connected %}30{% endif %}" placeholder="{% if connected %}10{% else %}30{% endif %}"></label>
         </div>
         <div class="modal-actions"><button class="button button--secondary" type="button" data-close-dialog>Cancelar</button><button class="button button--primary" type="submit">Aprovar e criar lease</button></div>
       </form>

@@ -32,6 +32,7 @@ from pathlib import Path
 from avaliacao.bmv2.cliente import Controller, lab_signals
 from avaliacao.bmv2.sondas import NEW_PORT, OLD_PORT, interface_of, set_link
 from controladora.enlace import LinkMonitor
+from controladora.mab import signal_pairs, user_name
 
 LAB = Path("/run/dot1x")
 CONFIG = Path(__file__).resolve().parent / "radius"
@@ -42,6 +43,8 @@ NAS = "switch-p4"
 LEGITIMATE, FORGED = "dispositivo", "clone"
 ETH_P_IP, ETH_P_PAE = 0x0800, 0x888E
 TUNNEL_PRIVATE_GROUP_ID = 81
+# Porta em que o cenário MAB recebe a desconexão pedida pelo operador.
+MAB_DAS_PORT = 3799
 RADIUS_CODES = {
     1: "Access-Request", 2: "Access-Accept", 3: "Access-Reject", 4: "Accounting-Request", 5: "Accounting-Response",
     11: "Access-Challenge", 40: "Disconnect-Request", 41: "Disconnect-ACK", 42: "Disconnect-NAK",
@@ -149,6 +152,7 @@ class Dot1xLab:
         try:
             self._start("radiusd", "freeradius", "-f", "-d", str(CONFIG), "-n", "radiusd")
             self._wait(lambda: "Ready to process requests" in self._read("radius.log"), "FreeRADIUS")
+            self._register_mab_device()
             for port in PORTS:
                 # Um processo por porta. Em um só processo, o hostapd aplica a
                 # regra de roaming do Wi-Fi: um MAC visto em outra interface
@@ -165,6 +169,7 @@ class Dot1xLab:
             self._watch.start()
             if not self._started.wait(5):
                 raise RuntimeError(f"o autenticador não iniciou: {self.errors}")
+            self._enable(False)
         except BaseException:
             self.__exit__()
             raise
@@ -179,6 +184,26 @@ class Dot1xLab:
         for process in self._processes:
             process.wait(timeout=10)
         self.controller.close()
+
+    def _register_mab_device(self) -> None:
+        """Cadastra o mesmo dispositivo para o MAB, com os sinais da coleta DHCP."""
+
+        user, signals = user_name(self.mac), lab_signals()
+        checks = [("NAS-Identifier", "==", NAS)]
+        checks += [("Cisco-AVPair", "==", pair) for pair in signal_pairs(signals["dhcp_fingerprint"], signals["manufacturer"])]
+        checks += [("Auth-Type", ":=", "Accept")]
+        with sqlite3.connect(LAB / "radius.db", timeout=5) as database:
+            database.executemany("INSERT INTO radcheck (username, attribute, op, value) VALUES (?, ?, ?, ?)", [(user, *check) for check in checks])
+            database.execute(
+                "INSERT INTO radreply (username, attribute, op, value) VALUES (?, 'Tunnel-Private-Group-Id', ':=', ?)", (user, str(VLAN))
+            )
+
+    def _enable(self, enabled: bool) -> None:
+        # Fora dos casos 802.1X, o hostapd não deve reagir ao tráfego das portas.
+        for port in PORTS:
+            command = "ENABLE" if enabled else "DISABLE"
+            if self._hostapd[port].command(command) != "OK":
+                raise RuntimeError(f"o hostapd recusou {command}")
 
     def _start(self, name: str, *command: str) -> None:
         with (LAB / f"{name}.out").open("wb") as output:
@@ -325,17 +350,19 @@ radius_das_client=127.0.0.1 {SECRET}
         source, destination = struct.unpack_from("!HH", packet, header)
         data = packet[header + 8 :]
         services = {1812, 1813}
-        if not {source, destination} & (services | {das_port(port) for port in PORTS}):
+        if not {source, destination} & (services | {MAB_DAS_PORT} | {das_port(port) for port in PORTS}):
             return
         attributes = radius_attributes(data)
         if destination in services:
             # O hostapd usa um soquete por porta do switch: o NAS-Port do
             # pedido identifica também as respostas.
             self._nas_ports[source] = int.from_bytes(attributes[5], "big")
-        client = source if destination in services else destination
-        port = self._nas_ports.get(client) or next(
-            (port for port in PORTS if das_port(port) in (source, destination)), 0
-        )
+        if {source, destination} & services:
+            port = self._nas_ports.get(source if destination in services else destination, 0)
+        else:
+            # Desconexão: a porta efêmera do operador pode repetir a de uma
+            # autenticação antiga, então só a porta de serviço identifica.
+            port = next((port for port in PORTS if das_port(port) in (source, destination)), 0)
         name = RADIUS_CODES.get(data[0], f"código {data[0]}")
         if name == "Access-Accept":
             vlan = tunnel_vlan(attributes)
@@ -399,10 +426,29 @@ radius_das_client=127.0.0.1 {SECRET}
             capture_output=True,
         )
 
+    def revoke_mab(self) -> None:
+        """Ação do operador no cenário MAB: bloqueia o MAC e desconecta a sessão."""
+
+        self._set_mab_authentication("Reject")
+        subprocess.run(
+            ["radclient", "-q", f"127.0.0.1:{MAB_DAS_PORT}", "disconnect", SECRET],
+            input=f'User-Name = "{user_name(self.mac)}"\nCalling-Station-Id = "{self.mac.replace(":", "-")}"\n'.encode(),
+            check=True,
+            capture_output=True,
+        )
+
+    def restore_mab(self) -> None:
+        self._set_mab_authentication("Accept")
+
+    def _set_mab_authentication(self, value: str) -> None:
+        with sqlite3.connect(LAB / "radius.db", timeout=5) as database:
+            database.execute("UPDATE radcheck SET value = ? WHERE attribute = 'Auth-Type' AND username = ?", (value, user_name(self.mac)))
+
     def prepare(self) -> None:
         """Estado inicial: dispositivo legítimo autenticado na porta antiga."""
 
         self.controller.call("reset", admission="external")
+        self._enable(True)
         self.connect(OLD_PORT, LEGITIMATE)
         self.wait_authorized([OLD_PORT])
         # A preparação termina quando o início da sessão está registrado.
@@ -415,13 +461,11 @@ radius_das_client=127.0.0.1 {SECRET}
         for port in PORTS:
             set_link(port, True)
             self.leave(port)
-            # Reiniciar a interface descarta também o período de espera que o
-            # hostapd impõe depois de uma recusa.
-            for command in ("DISABLE", "ENABLE"):
-                if self._hostapd[port].command(command) != "OK":
-                    raise RuntimeError(f"o hostapd recusou {command}")
+        # Desligar a interface descarta também o período de espera que o
+        # hostapd impõe depois de uma recusa.
+        self._enable(False)
         with sqlite3.connect(LAB / "radius.db", timeout=5) as database:
-            database.execute("DELETE FROM radcheck WHERE attribute = 'Auth-Type'")
+            database.execute("DELETE FROM radcheck WHERE attribute = 'Auth-Type' AND username = ?", (PRINCIPAL,))
         time.sleep(0.05)  # avisos das sessões encerradas acima
         self.check()
 
