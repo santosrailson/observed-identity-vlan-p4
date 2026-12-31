@@ -2,6 +2,8 @@
 
 Arquivo gerado por `python3 -m avaliacao.relatorio`. Não editar à mão.
 
+Os códigos dos casos (E01, C01, R01, M01) são explicados em [`avaliacao/README.md`](../avaliacao/README.md).
+
 ## BMv2: teste funcional
 
 | Quadro | Entregas |
@@ -93,13 +95,13 @@ As mensagens EAPOL e RADIUS foram contadas nas interfaces, e no clone sequencial
 
 | Caso | Evento | Decisão | Portas autorizadas | Acesso | Histórico | Falsa aceitação |
 | --- | --- | --- | --- | --- | --- | --- |
-| E13 | Reentrada em outra porta | autoriza | 4 | completo | `port_change` | 0/30 |
-| E14 | Caminho rápido com lease ativa | autoriza | 1 | completo | – | 0/30 |
-| E15 | Duplicidade com histórico | drop | 1 | completo | `clone_refused` | 0/30 |
-| E16 | Identidade desconhecida | quarantine | nenhuma | – | – | 0/30 |
-| E17 | Clone sequencial | autoriza | 4 | completo | `port_change` | 30/30 |
-| E18 | Duplicidade sem histórico suficiente | drop | nenhuma | – | `identity_collision` | 0/30 |
-| E19 | Retorno à porta habitual com clone ativo | autoriza | 1 | completo | `provisional_access port_change clone_refused` | 0/30 |
-| E20 | Mudança a partir da porta habitual | autoriza | 4 | provisório | `provisional_access port_change` | 0/30 |
-| E21 | Mudança aprovada pelo operador | autoriza | 4 | completo | `provisional_access port_change access_released` | 0/30 |
-| E22 | Duplicidade na porta antiga, com hábito recente na nova | drop | 4 | completo | `provisional_access port_change access_released clone_refused` | 0/30 |
+| E01 | Reentrada em outra porta | autoriza | 4 | completo | `port_change` | 0/30 |
+| E02 | Caminho rápido com lease ativa | autoriza | 1 | completo | – | 0/30 |
+| E03 | Duplicidade com histórico | drop | 1 | completo | `clone_refused` | 0/30 |
+| E04 | Identidade desconhecida | quarantine | nenhuma | – | – | 0/30 |
+| E05 | Clone sequencial | autoriza | 4 | completo | `port_change` | 30/30 |
+| E06 | Duplicidade sem histórico suficiente | drop | nenhuma | – | `identity_collision` | 0/30 |
+| E07 | Retorno à porta habitual com clone ativo | autoriza | 1 | completo | `provisional_access port_change clone_refused` | 0/30 |
+| E08 | Mudança a partir da porta habitual | autoriza | 4 | provisório | `provisional_access port_change` | 0/30 |
+| E09 | Mudança aprovada pelo operador | autoriza | 4 | completo | `provisional_access port_change access_released` | 0/30 |
+| E10 | Duplicidade na porta antiga, com hábito recente na nova | drop | 4 | completo | `provisional_access port_change access_released clone_refused` | 0/30 |

@@ -1,11 +1,11 @@
 caso,nome,decisao,portas_autorizadas,acesso,historico,falsas_aceitacoes,blocos
-E13,Reentrada em outra porta,autoriza,4,full,port_change,0,30
-E14,Caminho rápido com lease ativa,autoriza,1,full,,0,30
-E15,Duplicidade com histórico,drop,1,full,clone_refused,0,30
-E16,Identidade desconhecida,quarantine,,,,0,30
-E17,Clone sequencial,autoriza,4,full,port_change,30,30
-E18,Duplicidade sem histórico suficiente,drop,,,identity_collision,0,30
-E19,Retorno à porta habitual com clone ativo,autoriza,1,full,provisional_access port_change clone_refused,0,30
-E20,Mudança a partir da porta habitual,autoriza,4,provisional,provisional_access port_change,0,30
-E21,Mudança aprovada pelo operador,autoriza,4,full,provisional_access port_change access_released,0,30
-E22,"Duplicidade na porta antiga, com hábito recente na nova",drop,4,full,provisional_access port_change access_released clone_refused,0,30
+E01,Reentrada em outra porta,autoriza,4,full,port_change,0,30
+E02,Caminho rápido com lease ativa,autoriza,1,full,,0,30
+E03,Duplicidade com histórico,drop,1,full,clone_refused,0,30
+E04,Identidade desconhecida,quarantine,,,,0,30
+E05,Clone sequencial,autoriza,4,full,port_change,30,30
+E06,Duplicidade sem histórico suficiente,drop,,,identity_collision,0,30
+E07,Retorno à porta habitual com clone ativo,autoriza,1,full,provisional_access port_change clone_refused,0,30
+E08,Mudança a partir da porta habitual,autoriza,4,provisional,provisional_access port_change,0,30
+E09,Mudança aprovada pelo operador,autoriza,4,full,provisional_access port_change access_released,0,30
+E10,"Duplicidade na porta antiga, com hábito recente na nova",drop,4,full,provisional_access port_change access_released clone_refused,0,30
