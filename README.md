@@ -179,7 +179,7 @@ eventos mostra o registro de conexões.
 | [`avaliacao/`](avaliacao/) | modelo de eventos, testes no BMv2, cenários 802.1X/RADIUS e MAB, demonstração, geração das tabelas e [lista dos casos](avaliacao/README.md) |
 | [`resultados/`](resultados/) | registros das coletas, tabelas e gráficos |
 | [`tests/`](tests/) | testes automatizados |
-| [`docs/`](docs/) | figuras e [apresentação](docs/apresentacao.pdf) |
+| [`docs/`](docs/) | figuras e [apresentação](docs/apresentacao.pdf), com a [fonte em LaTeX](docs/apresentacao/apresentacao.tex) |
 
 ### Do pedido DHCP à entrada no switch
 
