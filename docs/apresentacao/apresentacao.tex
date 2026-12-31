@@ -1,0 +1,381 @@
+% Apresentação do artigo "Segmentação de VLANs por Identidade Observada".
+%
+% Compilar a partir desta pasta, com XeLaTeX ou LuaLaTeX:
+%   latexmk -xelatex apresentacao.tex        ou        tectonic apresentacao.tex
+%
+% Logos em logos/ifpb.png e logos/ppgti.png (um PDF de mesmo nome tem preferência).
+% Sem o arquivo, o nome da instituição aparece em texto no lugar do logo.
+%
+% Os números vêm de resultados/bmv2/ciclo_de_vida.json e de
+% resultados/bmv2/tabela_comparacao.csv. Se a coleta mudar, confira os slides.
+\documentclass[aspectratio=169,10pt,t]{beamer}
+
+\usepackage{fontspec}
+\setsansfont{texgyreheros}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold,
+  ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+\usepackage{polyglossia}
+\setdefaultlanguage{portuguese}
+\usepackage{booktabs,tabularx,array}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,patterns,calc}
+
+% ---------------------------------------------------------------- cores e tema
+\definecolor{azul}{RGB}{20,43,69}
+\definecolor{verde}{RGB}{0,122,125}
+\definecolor{laranja}{RGB}{192,86,33}
+\definecolor{roxo}{RGB}{123,45,139}
+\definecolor{vermelho}{RGB}{185,28,28}
+\definecolor{cinza}{RGB}{91,107,128}
+\definecolor{fundo}{RGB}{233,243,242}
+
+\usetheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamersize{text margin left=9mm,text margin right=9mm}
+\setbeamercolor{normal text}{fg=azul!92!black}
+\setbeamercolor{frametitle}{fg=azul}
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}
+\setbeamertemplate{itemize item}{\color{verde}\raisebox{0.25ex}{\rule{0.9ex}{0.9ex}}}
+\setlength{\leftmargini}{1.1em}
+\hyphenpenalty=10000 \exhyphenpenalty=10000
+
+% Logo pelo nome do arquivo; na falta dele, o texto do terceiro argumento.
+\newcommand{\marca}[3]{%
+  \IfFileExists{logos/#1.pdf}{\includegraphics[height=#2]{logos/#1.pdf}}{%
+  \IfFileExists{logos/#1.png}{\includegraphics[height=#2]{logos/#1.png}}{%
+  {\color{cinza}\bfseries #3}}}}
+
+\setbeamertemplate{frametitle}{%
+  \vspace{4.5mm}\begin{minipage}[c]{0.70\textwidth}\raggedright\insertframetitle\end{minipage}\hfill
+  \begin{minipage}[c]{0.29\textwidth}\raggedleft\scriptsize\marca{ifpb}{5.5mm}{IFPB}\hspace{3mm}\marca{ppgti}{5.5mm}{PPGTI}\end{minipage}\vspace{3.5mm}}
+\setbeamertemplate{footline}{%
+  \hspace*{9mm}{\color{cinza}\tiny Segmentação de VLANs por identidade observada}\hfill
+  {\color{cinza}\tiny \insertframenumber}\hspace*{9mm}\vspace{3.5mm}}
+
+% ---------------------------------------------------------------- peças dos slides
+\newcommand{\sw}{\textit{switch}}
+\newcommand{\lease}{\textit{lease}}
+\newcommand{\fonte}[1]{\par\vspace{1.5mm}{\color{cinza}\tiny #1\par}}
+\newcommand{\numero}[3]{{\color{#1}\LARGE\bfseries #2}\par\vspace{0.6mm}{\small #3\par}}
+\tikzset{
+  cartao/.style={fill=fundo, rounded corners=2mm, inner sep=3mm, anchor=north west, align=left},
+  caixa/.style={draw=azul!70, fill=white, rounded corners=1mm, line width=0.6pt, align=center, inner sep=1.6mm, font=\small},
+  passo/.style={circle, fill=verde, text=white, font=\scriptsize\bfseries, inner sep=0pt, minimum size=4.6mm},
+  fluxo/.style={-{Stealth[length=2.2mm]}, line width=0.9pt, azul},
+}
+% \cartao{x}{largura}{altura}{marca}{título}{texto}
+\newcommand{\cartao}[6]{%
+  \node[cartao, minimum width=#2, minimum height=#3] (c) at (#1,0) {};
+  \node[passo, anchor=north west, minimum size=6mm] (m) at ([shift={(3mm,-3mm)}]c.north west) {#4};
+  \node[anchor=west, font=\bfseries, text=azul] at ([xshift=1mm]m.east) {#5};
+  \node[anchor=north west, text width=#2-7mm, font=\small, align=left, inner sep=0pt]
+    at ([shift={(3.5mm,-12.5mm)}]c.north west) {\raggedright #6};}
+
+\title{Segmentação de VLANs por Identidade Observada para Dispositivos sem Credencial no Plano de Dados P4}
+\author{Railson dos Santos Silva \and Paulo Ditarso Maciel Júnior}
+\hypersetup{pdftitle={Segmentação de VLANs por Identidade Observada},pdfauthor={Railson dos Santos Silva e Paulo Ditarso Maciel Júnior}}
+
+\begin{document}
+
+% ---------------------------------------------------------------- capa
+{\setbeamertemplate{footline}{}
+\begin{frame}
+  \vspace{9mm}
+  \marca{ifpb}{12mm}{Instituto Federal da Paraíba}\hfill\marca{ppgti}{12mm}{PPGTI}
+
+  \vfill
+  {\color{azul}\LARGE\bfseries\raggedright Segmentação de VLANs por Identidade Observada para Dispositivos sem Credencial no Plano de Dados P4\par}
+  \vspace{7mm}
+  {\large Railson dos Santos Silva\par\vspace{1mm}Paulo Ditarso Maciel Júnior\par}
+  \vspace{4mm}
+  {\color{cinza}\small Programa de Pós-Graduação em Tecnologia da Informação (PPGTI)\\
+  Instituto Federal da Paraíba (IFPB), Campus João Pessoa\par}
+  \vfill
+\end{frame}}
+
+% ---------------------------------------------------------------- problema
+\begin{frame}{Muitos dispositivos ficam fora do 802.1X}
+  Impressoras, câmeras e dispositivos IoT ficam em VLANs separadas, mas muitos não têm suplicante nem credencial.
+  \vspace{5mm}
+
+  \renewcommand{\arraystretch}{1.45}
+  \begin{tabularx}{\textwidth}{@{}>{\bfseries}p{0.24\textwidth}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    VLAN definida & \textbf{Vantagem} & \textbf{Problema} \\
+    \midrule
+    pela porta & é simples & mudar de porta pode exigir reconfiguração manual \\
+    pelo MAC (MAB) & não exige nada do dispositivo & o MAC pode ser copiado \\
+    pelo 802.1X & verifica uma credencial & exige suplicante e credencial \\
+    \bottomrule
+  \end{tabularx}
+
+  \vspace{6mm}
+  {\color{verde}\bfseries Como autorizar por porta e MAC um dispositivo sem credencial e tratar a mudança de porta, a duplicidade e a revogação?}
+\end{frame}
+
+% ---------------------------------------------------------------- proposta
+\begin{frame}{A proposta usa sinais já enviados}
+  \begin{tikzpicture}
+    \cartao{0}{44mm}{40mm}{1}{Observar}{O \sw{} P4 envia à controladora o pedido DHCP, com o MAC, as opções pedidas e o fabricante.}
+    \cartao{48.5mm}{44mm}{40mm}{2}{Decidir}{A controladora compara os sinais com os perfis que o operador aprovou.}
+    \cartao{97mm}{44mm}{40mm}{3}{Aplicar e retirar}{O \sw{} recebe a \lease{} (porta, MAC) $\rightarrow$ VLAN e a perde quando ela deixa de valer.}
+  \end{tikzpicture}
+
+  \vspace{5mm}
+  Nada é instalado no dispositivo. O perfil é aprovado uma vez, e a troca de porta não exige novo cadastro.
+
+  \vspace{2.5mm}
+  {\color{laranja}\bfseries Os sinais classificam o dispositivo, mas não provam a posse da identidade.}
+\end{frame}
+
+% ---------------------------------------------------------------- arquitetura
+\begin{frame}{A controladora decide, o \textit{switch} aplica}
+  \centering\vspace{-2mm}
+  \begin{tikzpicture}
+    \fill[azul!6, rounded corners=2mm] (0,4.0) rectangle (14.1,6.15);
+    \fill[fundo, rounded corners=2mm] (0,0) rectangle (14.1,2.9);
+    \node[anchor=north west, font=\scriptsize\bfseries, text=cinza] at (0.15,6.08) {PLANO DE CONTROLE};
+    \node[anchor=north west, font=\scriptsize\bfseries, text=cinza] at (0.15,2.83) {PLANO DE DADOS};
+
+    \node[caixa, text width=5.0cm] (ctrl) at (6.1,4.95) {\textbf{Controladora}\\compara os sinais, consulta o histórico e decide};
+    \node[caixa, text width=2.7cm] (inv) at (12.0,4.95) {\textbf{Inventário}\\perfis e histórico};
+    \node[caixa, text width=2.4cm] (disp) at (1.6,1.2) {\textbf{Dispositivo}\\sem credencial};
+    \node[caixa, text width=5.0cm] (sw) at (6.7,1.2) {\textbf{\textit{Switch} P4}\\confere a porta, a \lease{} e a VLAN e descarta o resto};
+    \node[caixa, text width=2.7cm] (rec) at (12.0,1.2) {\textbf{Destinos}\\da mesma VLAN};
+
+    \draw[fluxo] (disp) -- (sw);
+    \draw[fluxo] (sw) -- (rec);
+    \draw[fluxo, {Stealth[length=2.2mm]}-{Stealth[length=2.2mm]}] (ctrl) -- (inv);
+    \draw[fluxo, dashed, laranja] (4.9,2.06) -- (4.9,4.18);
+    \draw[fluxo, verde] (7.6,4.18) -- (7.6,2.06);
+    \node[passo] at (3.42,1.75) {1};
+    \node[passo] at (4.9,3.45) {2};
+    \node[anchor=east, font=\small, text=laranja, align=right] at (4.55,3.45) {pedido DHCP};
+    \node[passo] at (9.35,5.4) {3};
+    \node[passo] at (7.6,3.45) {4};
+    \node[anchor=west, font=\small, text=verde, align=left] at (7.95,3.45) {instala ou retira a \lease{} (P4Runtime)};
+    \node[passo] at (9.95,1.75) {5};
+  \end{tikzpicture}
+
+  \vspace{0.5mm}
+  {\small Sem \lease{}, só o pedido DHCP sai da porta, com limite de cinco por segundo.\par}
+\end{frame}
+
+% ---------------------------------------------------------------- primeiro acesso
+\begin{frame}{O operador aprova o primeiro acesso}
+  \begin{tikzpicture}
+    \cartao{0}{33mm}{37mm}{1}{Pedido}{O dispositivo pede um endereço por DHCP e continua bloqueado.}
+    \cartao{36mm}{33mm}{37mm}{2}{Aviso}{O painel mostra a porta, o MAC e os sinais.}
+    \cartao{72mm}{33mm}{37mm}{3}{Aprovação}{O operador confere o equipamento e escolhe a VLAN.}
+    \cartao{108mm}{33mm}{37mm}{4}{Acesso}{A controladora instala a \lease{} no \sw{}.}
+  \end{tikzpicture}
+
+  \vspace{5mm}
+  \begin{columns}[T,totalwidth=\textwidth]
+    \column{0.31\textwidth}\numero{verde}{2,56 ms}{do pedido até o aviso}
+    \column{0.31\textwidth}\numero{verde}{10,36 ms}{da aprovação até o acesso}
+    \column{0.34\textwidth}\numero{laranja}{0 de 9.404}{sondas aceitas antes da aprovação}
+  \end{columns}
+  \fonte{Medianas de 30 repetições no BMv2.}
+\end{frame}
+
+% ---------------------------------------------------------------- histórico
+\begin{frame}{O histórico mostra a porta habitual}
+  A controladora registra as conexões e aprende a porta habitual sozinha.
+  \vspace{2mm}
+
+  \renewcommand{\arraystretch}{1.4}
+  \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash\bfseries}p{0.42\textwidth}>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    Situação & \textbf{Decisão} \\
+    \midrule
+    Dispositivo em porta incomum & acesso só aos destinos essenciais, com alerta \\
+    Mesmo dispositivo em duas portas & a habitual mantém o acesso, e a outra é recusada \\
+    Legítimo volta depois do clone & o legítimo recupera o acesso, e o clone o perde \\
+    Histórico não decide & as duas portas ficam bloqueadas até a revisão \\
+    \bottomrule
+  \end{tabularx}
+
+  \vspace{4mm}
+  {\small \begin{itemize}\setlength{\itemsep}{1.2mm}
+    \item O acesso fica completo com a aprovação do operador ou depois de um dia sem conflito.
+    \item O tempo de conexão perde metade do peso a cada sete dias.
+    \item Esses prazos são configuráveis e ainda não foram calibrados.
+  \end{itemize}}
+\end{frame}
+
+% ---------------------------------------------------------------- avaliação
+\begin{frame}{Três cenários no mesmo \textit{switch}}
+  \begin{tikzpicture}
+    \cartao{0}{44mm}{35mm}{A}{Proposta}{Sinais do DHCP, perfil aprovado e histórico de conexões.}
+    \cartao{48.5mm}{44mm}{35mm}{B}{MAB}{MAC e sinais do DHCP conferidos pelo FreeRADIUS. É uma versão aberta, feita para este trabalho.}
+    \cartao{97mm}{44mm}{35mm}{C}{802.1X}{EAP-TLS com FreeRADIUS, hostapd e wpa\_supplicant.}
+  \end{tikzpicture}
+
+  \vspace{4mm}
+  \begin{itemize}\setlength{\itemsep}{1.8mm}
+    \item O programa P4, as portas e as sondas são os mesmos. Muda somente quem decide.
+    \item Cada caso foi repetido 30 vezes, em ordem aleatorizada, com uma sonda por milissegundo.
+    \item O BMv2 é um \sw{} de software, e os tempos não estimam o desempenho de um ASIC.
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------- retirada
+\begin{frame}{A porta antiga recusou todas as sondas}
+  \vspace{4mm}
+  \begin{columns}[c,totalwidth=\textwidth]
+    \column{0.37\textwidth}
+    \numero{verde}{0 de 9.508}{sondas aceitas na porta antiga}
+    \vspace{5mm}
+    \numero{laranja}{7.351 de 7.351}{aceitas se a controladora ignora a queda do enlace (controle)}
+    \vspace{5mm}
+    \numero{azul}{8,49 ms}{até a porta nova funcionar}
+    \column{0.60\textwidth}
+    \centering{\small\bfseries Tempo até a retirada da \lease{} (ms)\par}
+    \begin{tikzpicture}
+      \begin{axis}[xbar, width=0.80\linewidth, height=5.4cm, xmin=0, xmax=9.4, bar width=4.2mm,
+        axis line style={draw=none}, tick style={draw=none}, xtick=\empty, y dir=reverse, ytick=data,
+        symbolic y coords={Expiração,Queda do enlace,Volta do legítimo,Revogação,{Clone, sem histórico}},
+        yticklabel style={font=\small}, enlarge y limits=0.14, clip=false,
+        nodes near coords, point meta=explicit symbolic, nodes near coords style={font=\small, text=azul, anchor=west}]
+        \addplot[fill=verde, draw=none] coordinates {
+          (2.55,Expiração) [2,55] (2.67,Queda do enlace) [2,67] (4.75,Volta do legítimo) [4,75]
+          (5.80,Revogação) [5,80] (7.85,{Clone, sem histórico}) [7,85]};
+      \end{axis}
+    \end{tikzpicture}
+  \end{columns}
+  \fonte{Medianas de 30 repetições no BMv2.}
+\end{frame}
+
+% ---------------------------------------------------------------- comparação
+\begin{frame}{A proposta exige menos do que o 802.1X}
+  \small
+  \vspace{-2mm}\renewcommand{\arraystretch}{1.45}
+  \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash\bfseries}p{0.23\textwidth}>{\raggedright\arraybackslash}p{0.21\textwidth}*{2}{>{\raggedright\arraybackslash}X}@{}}
+    \toprule
+    & {\color{verde}\bfseries Proposta} & {\color{roxo}\bfseries MAB com \textit{profiling}} & {\color{laranja}\bfseries 802.1X/RADIUS} \\
+    \midrule
+    Exige do dispositivo & nada & nada & suplicante e credencial \\
+    Acesso na porta nova & 8,49 ms & 10,70 ms & 22,07 ms \\
+    Mensagens trocadas & 0 & 2 & 28 \\
+    Clone simultâneo & recusado & depende do ajuste & recusado \\
+    Clone sequencial & acesso limitado & acesso completo & recusado \\
+    Revogação & 5,80 ms & 2,14 ms & 2,59 ms \\
+    \bottomrule
+  \end{tabularx}
+
+  \vspace{3mm}
+  O 802.1X leva mais tempo porque verifica uma credencial.
+  \fonte{Medianas de 30 repetições no BMv2. Mensagens EAPOL e RADIUS na reentrada. A revogação da proposta inclui a gravação em disco.}
+\end{frame}
+
+% ---------------------------------------------------------------- clones
+\tikzset{
+  linha/.style={cinza!40, line width=0.5pt},
+  rotulo/.style={anchor=east, font=\small, text=azul},
+  dentro/.style={font=\small, text=white},
+  recusa/.style={pattern=north east lines, pattern color=cinza!70},
+}
+\newcommand{\resultado}[4]{%
+  \begin{tikzpicture}\node[cartao, minimum width=44mm, minimum height=21mm, text width=38mm, text=azul!92!black] {%
+    \begin{minipage}[t][16mm][t]{38mm}\raggedright
+    {\color{#1}\bfseries #2}\\[0.8mm]{\small\bfseries #3}\\[0.4mm]{\small #4}\end{minipage}};\end{tikzpicture}}
+
+\begin{frame}{Clone simultâneo: só o clone é recusado}
+  \centering
+  \begin{tikzpicture}
+    \draw[linha] (0,1.5) -- (11.2,1.5) (0,0.4) -- (11.2,0.4);
+    \node[rotulo] at (-0.2,1.5) {porta 1, legítimo};
+    \node[rotulo] at (-0.2,0.4) {porta 4, clone};
+    \fill[verde] (0,1.22) rectangle (11.2,1.78);
+    \node[dentro] at (5.6,1.5) {\lease{} ativa na porta habitual};
+    \fill[laranja] (3.4,0.4) circle (0.11);
+    \node[anchor=east, font=\small, text=laranja, fill=white, inner sep=1mm] at (3.25,0.4) {clone conecta};
+    \fill[cinza!18] (5.2,0.12) rectangle (11.2,0.68);
+    \fill[recusa] (5.2,0.12) rectangle (11.2,0.68);
+    \node[font=\small, text=azul, fill=cinza!18, inner sep=1mm] at (8.2,0.4) {recusado};
+    \draw[dashed, cinza] (5.2,-0.35) -- (5.2,1.2);
+    \node[anchor=north, font=\small, text=cinza] at (5.6,-0.35) {o mesmo perfil em duas portas: o histórico favorece a porta 1};
+  \end{tikzpicture}
+
+  \vspace{4mm}
+  \resultado{verde}{Proposta}{recusa o clone}{o legítimo mantém o acesso}\hfill
+  \resultado{roxo}{MAB}{depende do ajuste}{o clone derruba o legítimo ou é recusado}\hfill
+  \resultado{laranja}{802.1X}{recusa o clone}{o legítimo mantém o acesso}
+
+  \vspace{2.5mm}
+  \raggedright{\small Sem histórico suficiente, a proposta bloqueia também o legítimo.\par}
+  \fonte{30 repetições por caso no BMv2. O eixo do tempo é ilustrativo.}
+\end{frame}
+
+\begin{frame}{Clone sequencial: o limite da proposta}
+  \centering
+  \begin{tikzpicture}
+    \draw[linha] (0,1.5) -- (11.2,1.5) (0,0.4) -- (11.2,0.4);
+    \node[rotulo] at (-0.2,1.5) {porta 1, legítimo};
+    \node[rotulo] at (-0.2,0.4) {porta 4, clone};
+    \fill[verde] (0,1.22) rectangle (2.9,1.78);
+    \node[dentro] at (1.45,1.5) {\lease{} ativa};
+    \draw[vermelho, line width=1.6pt] (2.9,1.1) -- (2.9,1.9);
+    \node[anchor=west, font=\small, text=vermelho, fill=white, inner sep=1mm] at (3.0,1.5) {queda do enlace};
+    \fill[laranja] (4.0,0.4) circle (0.11);
+    \node[anchor=east, font=\small, text=laranja, fill=white, inner sep=1mm] at (3.85,0.4) {clone conecta};
+    \fill[vermelho] (4.5,0.12) rectangle (8.1,0.68);
+    \node[dentro] at (6.3,0.4) {\lease{} provisória};
+    \fill[verde] (8.1,1.22) rectangle (11.2,1.78);
+    \node[dentro] at (9.65,1.5) {legítimo volta};
+    \fill[cinza!18] (8.1,0.12) rectangle (11.2,0.68);
+    \fill[recusa] (8.1,0.12) rectangle (11.2,0.68);
+    \node[font=\small, text=azul, fill=cinza!18, inner sep=1mm] at (9.65,0.4) {recusado};
+    \draw[dashed, cinza] (8.1,-0.35) -- (8.1,1.2);
+    \node[anchor=north, font=\small, text=cinza] at (5.6,-0.35) {porta incomum: libera só os destinos essenciais e alerta o operador};
+  \end{tikzpicture}
+
+  \vspace{4mm}
+  \resultado{verde}{Proposta}{acesso limitado}{até o legítimo voltar à porta habitual}\hfill
+  \resultado{roxo}{MAB}{acesso completo}{nas duas configurações}\hfill
+  \resultado{laranja}{802.1X}{recusa o clone}{ele não tem a credencial}
+
+  \vspace{2.5mm}
+  \raggedright{\small Sem porta habitual, ou depois do prazo de um dia, o clone recebe acesso completo na proposta.\par}
+  \fonte{30 repetições por caso no BMv2. O eixo do tempo é ilustrativo.}
+\end{frame}
+
+% ---------------------------------------------------------------- limites
+\begin{frame}{O que ainda limita os resultados}
+  \begin{itemize}\setlength{\itemsep}{3.6mm}
+    \item \textbf{Identidade:} o histórico mostra o hábito do dispositivo e não prova a identidade. Se um clone for aprovado antes do legítimo, ele passa a ser o perfil de confiança.
+    \item \textbf{Coleta:} um dispositivo com IP fixo não envia o pedido DHCP e não é admitido por este caminho.
+    \item \textbf{Porta com \textit{hub}:} a saída de um dispositivo não derruba o enlace, e a \lease{} dele continua ativa.
+    \item \textbf{Teste:} um \sw{} de software, um dispositivo por vez e pedidos DHCP sintéticos. Não houve teste em uma rede de campus.
+    \item \textbf{Comparação:} o MAB avaliado não representa um produto comercial.
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------- conclusão
+\begin{frame}{Conclusão e próximos passos}
+  \begin{columns}[T,totalwidth=\textwidth]
+    \column{0.49\textwidth}
+    {\color{verde}\bfseries O que o trabalho mostrou}\par\vspace{2.5mm}
+    \begin{itemize}\setlength{\itemsep}{2.4mm}
+      \item A VLAN acompanha o dispositivo sem suplicante nem credencial.
+      \item O \sw{} coleta os sinais e perde a autorização quando ela deixa de valer.
+      \item O histórico recusa o clone simultâneo e limita o sequencial.
+    \end{itemize}
+    \column{0.47\textwidth}
+    {\color{laranja}\bfseries O que vem depois}\par\vspace{2.5mm}
+    \begin{itemize}\setlength{\itemsep}{2.4mm}
+      \item Combinar os sinais com uma prova de posse leve.
+      \item Medir em uma rede de campus e calibrar os prazos.
+      \item Portar para um ASIC e comparar com \textit{switches} comerciais.
+    \end{itemize}
+  \end{columns}
+
+  \vspace{7mm}
+  {\color{azul}\bfseries A proposta serve a redes que aceitam o risco de identificar dispositivos por sinais copiáveis.}
+
+  \vspace{4mm}
+  {\small Código e resultados: \href{https://github.com/santosrailson/observed-identity-vlan-p4}{\color{verde}github.com/santosrailson/observed-identity-vlan-p4}\par}
+\end{frame}
+
+\end{document}
