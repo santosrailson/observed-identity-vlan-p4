@@ -345,7 +345,7 @@
 \begin{frame}{O que ainda limita os resultados}
   \begin{itemize}\setlength{\itemsep}{3.6mm}
     \item \textbf{Identidade:} o histórico mostra o hábito do dispositivo e não prova a identidade. Se um clone for aprovado antes do legítimo, ele passa a ser o perfil de confiança.
-    \item \textbf{Coleta:} um dispositivo com IP fixo não envia o pedido DHCP e não é admitido por este caminho.
+    \item \textbf{Coleta:} um dispositivo com IP manual não envia o pedido DHCP e não é admitido. Uma reserva no servidor DHCP mantém o endereço fixo.
     \item \textbf{Porta com \textit{hub}:} a saída de um dispositivo não derruba o enlace, e a \lease{} dele continua ativa.
     \item \textbf{Teste:} um \sw{} de software, um dispositivo por vez e pedidos DHCP sintéticos. Não houve teste em uma rede de campus.
     \item \textbf{Comparação:} o MAB avaliado não representa um produto comercial.
