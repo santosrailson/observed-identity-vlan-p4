@@ -220,8 +220,9 @@ cada execução.
   provisório, a menos que o operador aprove a mudança.
 - **Bloqueio sem histórico.** Quando o histórico não decide, o dispositivo
   legítimo também perde o acesso até a revisão do operador.
-- **Só DHCPv4.** Um dispositivo com endereço IP fixo não envia o pedido e não é
-  admitido por este caminho. O perfil de tráfego não é coletado.
+- **Só DHCPv4.** Um dispositivo com IP configurado manualmente não envia o pedido
+  e não é admitido por este caminho. Uma reserva no servidor DHCP mantém o
+  endereço fixo. O perfil de tráfego não é coletado.
 - **Primeira aprovação.** O operador precisa conferir o equipamento no local. Se
   um clone pedir acesso antes do dispositivo legítimo e for aprovado, ele se
   torna o perfil de confiança. O aviso aparece somente no painel.
