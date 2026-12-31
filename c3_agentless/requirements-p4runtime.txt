@@ -1,2 +1,0 @@
-# Cliente oficial p4runtime-shell usado pelo adapter do controlador.
-p4runtime-shell==0.0.6

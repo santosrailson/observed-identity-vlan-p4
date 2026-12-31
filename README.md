@@ -1,333 +1,239 @@
-# Segmentação de VLANs por Identidade Observada em P4
+# Segmentação de VLANs por identidade observada em P4
 
-Este repositório implementa um mecanismo de segmentação de rede **zero-touch**
-para dispositivos finais. A controladora correlaciona sinais já observáveis —
-MAC, fingerprint DHCP, fabricante/OUI e perfil de tráfego —, consulta um
-inventário SQLite privado e instala no switch P4 uma lease efêmera:
+Impressoras, câmeras e dispositivos IoT costumam não ter suplicante IEEE 802.1X
+nem credencial. Este repositório traz um protótipo que atribui a VLAN desses
+dispositivos a partir de sinais que a rede já observa, sem instalar nada neles.
 
-```text
-(ingress_port, source_mac) → VLAN
-```
-
-O endpoint não recebe agente, `device_id`, `Kd`, `fingerprint_tag` nem
-configuração C3. O `fingerprint_tag` é um pseudônimo HMAC de um UUID privado e
-existe somente no servidor da controladora. Portanto, esta proposta é uma
-**classificação de confiança com contenção**, não uma prova criptográfica de
-posse de identidade.
-
-![Arquitetura da Segmentação de VLANs por Identidade Observada em P4](figuras/arquitetura_agentless.png)
-
-## O que o switch P4 aplica
-
-Após a decisão da controladora, o plano de dados executa VLAN 802.1Q completa:
-
-- portas access recebem quadros sem tag; um endpoint não escolhe a própria VLAN;
-- a lease é casada por porta de ingresso e MAC de origem observado;
-- FDB, unicast e broadcast são isolados por VLAN;
-- trunk só aceita VLANs da allow-list e sai com tag 802.1Q;
-- qualquer porta, VLAN, MAC ou destino não autorizado cai em `default drop`.
-
-O diferencial aparece na tabela P4
-[`observed_identity_policy`](c3_agentless/p4/c3_agentless.p4):
-
-```p4
-table observed_identity_policy {
-    key = {
-        standard_metadata.ingress_port : exact;
-        hdr.ethernet.src_addr          : exact;
-    }
-    actions = { authorize_access_vlan; drop; }
-    default_action = drop();
-}
-```
-
-O controlador transforma a classificação em uma entrada P4Runtime e também
-programa roles access/trunk, allow-list, FDB e grupo multicast por VLAN. Veja
-o plano em
-[`agentless_p4runtime_controller.py`](c3_agentless/scripts/agentless_p4runtime_controller.py).
-
-## Comparação confirmada: gestão C3 × C2 (Juniper Colorless 802.1X/RADIUS)
-
-A topologia P4 existente é mantida: o mesmo endpoint sai de uma porta access
-e reaparece em outra; a VLAN de destino, trunk e isolamento permanecem os
-mesmos. O que muda é o fluxo de gestão que decide a autorização.
+O *switch* P4 envia à controladora os pedidos DHCP de quem ainda não tem
+autorização. A controladora lê os sinais do pedido (MAC, opções DHCP e
+fabricante) e os compara com perfis aprovados pelo operador. Se admitir o
+dispositivo, ela instala no *switch* uma autorização temporária, a *lease*:
 
 ```text
-endpoint ── p1/p2 access ── S1 P4 ── p3 trunk 802.1Q
-                              │
-                              ├── C3: sinais observados → inventário → P4Runtime → lease (porta, MAC)
-                              └── C2: supplicant → 802.1X → RADIUS → VLAN dinâmica
+(porta, MAC de origem) → VLAN
 ```
 
-C2 é o nome usado neste repositório para a referência semântica do recurso
-Juniper de
-[Dynamic VLAN Assignment for Colorless Ports](https://www.juniper.net/documentation/us/en/software/junos/user-access/topics/concept/dynamic-vlan-assignment-colorless-ports.html):
-a porta fica sem tráfego de dados antes da autenticação 802.1X e o RADIUS pode
-retornar os atributos `Tunnel-Type`, `Tunnel-Medium-Type` e
-`Tunnel-Private-Group-ID` para atribuir a VLAN. O fluxo inclui os registros de
-[802.1X/RADIUS Accounting](https://www.juniper.net/documentation/us/en/software/junos/user-access/topics/topic-map/802-1x-and-mac-radius-accounting.html)
-e a mudança de sessão por Disconnect/CoA descrita pela documentação de
-[802.1X em switches Juniper](https://www.juniper.net/documentation/us/en/software/junos/user-access/topics/topic-map/802-1x-authentication-switching-devices.html).
+Quando a *lease* deixa de valer, a controladora retira a entrada do *switch*.
+Isso acontece na queda do enlace, na expiração, na revogação e quando a porta
+perde a disputa com a porta habitual do dispositivo.
 
-Não há Junos, switch Juniper, servidor RADIUS nem ASIC em execução nesta
-coleta. O baseline é um modelo de workflow versionado em
-[`common/juniper_colorless.py`](common/juniper_colorless.py), enquanto a
-coluna C3 executa o motor de identidade deste repositório. Assim, os tempos
-parametrizados descrevem etapas de gestão; não podem ser lidos como benchmark
-de fabricante ou de hardware.
+### Primeiro acesso
 
-| Dimensão | C3 · identidade observada (P4) | C2 · Juniper Colorless (802.1X/RADIUS) |
-| --- | --- | --- |
-| Evidência para admitir | sinais de rede correlacionados, sem prova de posse | supplicant + credencial validada por 802.1X/RADIUS |
-| Reentrada legítima | correlação da observação e nova lease P4 | nova sessão 802.1X e VLAN dinâmica pelo RADIUS |
-| Pré-requisito no endpoint | nenhum agente, supplicant ou credencial C3 | supplicant e ciclo de vida de credencial |
-| Auditoria | mudanças de porta e colisões relevantes | Accounting-Start/Stop e eventos AAA do fluxo modelado |
-| Revogação | mudança autorizada no inventário remove a lease P4 | revogação do principal AAA + Disconnect/CoA |
-| Limite de clonagem | clone sequencial que reproduz todos os sinais pode parecer mobilidade | clone L2 sem credencial válida é bloqueado; roubo de credencial não é coberto pelo experimento |
+1. O dispositivo desconhecido pede um endereço por DHCP. O *switch* envia o
+   pedido à controladora e descarta todo o resto.
+2. O painel avisa o operador e mostra a porta, o MAC e os sinais recebidos.
+3. O operador confere o equipamento e aprova, com a classe e a VLAN.
+4. A controladora instala a *lease* e devolve ao *switch* o pedido guardado, que
+   segue para a rede.
 
-### Matriz de testes de gestão
+A aprovação ocorre uma vez por dispositivo. Depois dela, a troca de porta não
+exige novo cadastro. Para conter abusos, o *switch* limita cada porta a cinco
+pedidos por segundo, e até oito dispositivos por porta aguardam aprovação.
 
-Cada bloco randomiza G01–G04 e as duas abordagens; JSONL, seed, hashes de
-fonte e manifesto ficam em `resultados/gestao/`.
+### Como o histórico limita o clone
 
-| Caso | Pergunta de gestão | Resultado que o teste torna observável |
-| --- | --- | --- |
-| G01 | Como um ativo legítimo reentra em outra porta? | C3 e C2 autorizam sem ação humana durante o evento, depois da preparação inicial; compara pré-requisitos, mensagens e auditoria |
-| G02 | Como uma identidade aparece em duas portas ao mesmo tempo? | C3 remove ambas as leases em fail-closed; C2/RADIUS recusa a sessão nova sob a política `deny_new` escolhida para o laboratório |
-| G03 | O que acontece se os sinais L2 forem clonados após `link-down`? | C3 declara a falsa aceitação residual; 802.1X/RADIUS bloqueia o clone **sem** credencial válida |
-| G04 | Como revogar uma autorização já ativa? | inventário C3 remove a lease P4; AAA + Disconnect/CoA encerra a sessão RADIUS |
+A controladora registra cada conexão aceita: dispositivo, porta, início, fim e
+causa do encerramento. Com isso, ela aprende qual é a porta habitual, sem que o
+operador precise defini-la:
 
-A política `deny_new` de G02 é uma escolha explícita do servidor RADIUS/NAC
-do experimento; ela não é apresentada como comportamento padrão universal de
-Junos ou de todo deployment RADIUS.
+| Situação | Decisão |
+| --- | --- |
+| O dispositivo tem porta habitual e aparece em outra | acesso provisório, só aos destinos essenciais, com alerta ao operador |
+| Ele aparece em duas portas, e a ativa é a habitual | ela mantém o acesso e a porta nova é recusada |
+| O clone entrou primeiro e o dispositivo volta à porta habitual | a porta habitual recebe o acesso e o clone o perde |
+| O histórico não decide | as duas portas ficam bloqueadas até a revisão do operador |
 
-### Resultados de referência (30 blocos, seed `20260917`)
+Uma porta é habitual quando soma pelo menos cinco minutos de conexão e o dobro
+do tempo da outra. As conexões recentes pesam mais, já que o tempo perde metade
+do peso a cada sete dias.
 
-| Caso | Abordagem | P50 (ms) | P95 (ms) | Ações humanas no evento | Pré-requisitos no endpoint | Mensagens de controle | Resultado |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| G01 · reentrada | C3 | 4,864 | 4,924 | 0 | 0 | 2 | autorização 100% |
-| G01 · reentrada | C2 | 8,128 | 8,207 | 0 | 2 | 7 | autorização 100% |
-| G02 · clone simultâneo | C3 | 1,806 | 1,825 | 0 | 0 | 2 | bloqueio fail-closed 100% |
-| G02 · clone simultâneo | C2 | 3,089 | 3,146 | 0 | 2 | 5 | sessão nova bloqueada 100% |
-| G03 · clone sequencial sem credencial | C3 | 3,611 | 3,679 | 0 | 0 | 2 | falsa aceitação residual 100% |
-| G03 · clone sequencial sem credencial | C2 | 3,107 | 3,164 | 0 | 2 | 5 | bloqueio 100% |
-| G04 · revogação | C3 | 0,950 | 0,967 | 1 | 0 | 1 | revogação 100% |
-| G04 · revogação | C2 | 1,706 | 1,723 | 1 | 2 | 3 | revogação 100% |
+O acesso provisório vira completo quando o operador aprova a mudança ou depois
+de um dia de conexão sem conflito. Os destinos essenciais ficam em
+[`topologia.json`](avaliacao/bmv2/topologia.json), e todos os prazos são
+configuráveis.
 
-### Conclusão para o objetivo de gestão
+![Arquitetura: a controladora decide e o switch P4 aplica a lease](docs/figuras/arquitetura.png)
 
-A comparação confirma o requisito central do projeto, com uma condição
-explícita: depois da **primeira preparação aprovada**, C3 segmenta o ativo
-legítimo na VLAN correta quando ele reaparece em p2, sem reconfiguração manual
-da porta e sem intervenção humana durante G01. A primeira preparação no C3 é o
-cadastro e a aprovação do perfil observado no inventário; ela não é escondida
-pela métrica.
+> Os sinais observados podem ser copiados e **não provam a posse da
+> identidade**. O protótipo recusa o clone simultâneo, mas aceita o clone
+> sequencial enquanto o dispositivo legítimo está ausente. Esse limite é medido
+> e aparece nos resultados.
 
-C2 também evita configuração manual por porta após sua própria preparação:
-802.1X autentica o supplicant e o RADIUS atribui a VLAN dinâmica. Portanto, a
-comparação não afirma que C2 exige configuração manual em cada reentrada. A
-vantagem de gestão específica do C3 é retirar do endpoint o supplicant, a
-credencial e seu ciclo de vida. No workflow declarado, isso reduz G01 de sete
-para duas mensagens de controle e de dois para zero pré-requisitos no endpoint,
-mantendo zero ação humana durante a reentrada nos dois fluxos.
+## Resultados
 
-- **Quando C3 é mais vantajoso:** parque heterogêneo ou legado, em que instalar,
-  renovar e atender falhas de supplicant/certificado é o principal custo. Uma
-  vez aprovado o perfil, a controladora traduz a observação em lease P4 e
-  mantém a VLAN independente da porta access.
+Coleta no *switch* de software BMv2, com 30 repetições por caso. As tabelas
+completas estão em [`resultados/`](resultados/README.md).
 
-- **Quando C2 é mais vantajoso:** ambientes que precisam vincular a admissão a
-  uma credencial autenticada e já operam AAA/PKI/NAC. No experimento, C2 bloqueia
-  o clone L2 que não tem credencial válida e mantém Accounting/Disconnect/CoA
-  para o ciclo de sessão.
+| Pergunta | Resultado |
+| --- | --- |
+| Os quadros autorizados chegam? | 5 entregas esperadas, 30/30 em cada uma |
+| Os quadros proibidos vazam? | 6 casos, 0/30 em cada um |
+| Em quanto tempo o operador é avisado de um dispositivo desconhecido? | mediana de 2,56 ms após o pedido DHCP |
+| Em quanto tempo o primeiro acesso começa? | mediana de 10,36 ms após a aprovação, sem acesso antes dela (0 de 9.404 sondas) |
+| Uma rajada de 1.000 pedidos DHCP sobrecarrega a controladora? | chegam 14 ou 15 pedidos, e o dispositivo já conectado não perde sondas |
+| Depois da mudança de porta, a porta antiga ainda aceita quadros? | 0 de 9.508 sondas |
+| E se a controladora ignorar a queda do enlace? | 7.351 de 7.351 sondas aceitas |
+| Em quanto tempo a autorização sai do *switch*? | medianas de 2,55 a 7,85 ms, conforme o evento |
+| Em quanto tempo a porta nova funciona? | mediana de 8,49 ms após o pedido DHCP |
+| O clone simultâneo recebe acesso? | não, 0 sondas aceitas, e o legítimo mantém o acesso (7.731 de 7.731 sondas) |
+| E um clone que copia só o MAC? | é recusado, 30/30 |
+| E se ainda não houver histórico suficiente? | o clone é recusado, mas o legítimo também é bloqueado |
+| O clone sequencial recebe acesso? | **sim, 30/30**, mas só ao destino essencial, até o legítimo voltar à porta habitual |
+| O acesso provisório alcança outro destino da VLAN? | 0 de 8.038 sondas antes da aprovação e 0 de 6.057 antes do prazo |
+| Em quanto tempo o acesso completo começa? | medianas de 5,48 ms após a aprovação e 5,96 ms após o prazo |
+| Depois de uma mudança, um clone na porta antiga é favorecido? | não, se o histórico recente já for da porta nova (7.708 de 7.708 sondas do legítimo) |
 
-- **Limite decisivo do C3:** ele não prova posse de identidade. Um clone
-  sequencial capaz de reproduzir todos os sinais após `link-down` pode ser
-  confundido com mobilidade legítima; G03 mostra essa falsa aceitação residual.
-  Por isso, C3 não elimina a necessidade de aprovação inicial, revisão de
-  colisões e, em contextos de alta garantia, de uma camada complementar como
-  802.1X/MDM.
+![Tempo até a retirada da lease, um ponto por repetição](resultados/figuras/retirada_da_lease.png)
 
-O ganho demonstrado pela proposta é, assim, de **gestão** — não uma alegação
-genérica de superioridade em segurança. G03 permanece nos gráficos justamente
-para tornar o contrapeso verificável.
+Os tempos são do BMv2 em contêiner e não estimam o desempenho de um ASIC.
 
-![C3 versus C2: ECDF, boxplot, percentis e artefatos de gestão da reentrada](figuras/gestao/reentrada_comparativa.png)
+### Comparação com 802.1X/RADIUS e com MAB
 
-![C3 versus C2: ciclo de vida, mensagens, pré-requisitos e ações humanas](figuras/gestao/gestao_operacional.png)
+A comparação usa **autenticação 802.1X real**, no mesmo *switch* e com as mesmas
+sondas: `wpa_supplicant` como suplicante, `hostapd` como autenticador e
+FreeRADIUS como servidor, com EAP-TLS. Como o `hostapd` não programa o BMv2, um
+adaptador lê a VLAN no *Access-Accept* e pede à controladora a mesma entrada
+usada pela *lease*. Muda só quem decide a autorização.
 
-![C3 versus C2: clonagem, contenção e revogação com escopo explícito](figuras/gestao/clonagem_e_contencao.png)
+O terceiro cenário é o **MAB com *profiling***, a alternativa usual para quem não
+tem suplicante. É uma versão aberta feita para este trabalho, não um produto
+comercial: o mesmo FreeRADIUS confere o MAC e as opções 55 e 60 do DHCP. Quando
+o MAC aparece em outra porta, há duas configurações possíveis: mover a sessão ou
+recusar a porta nova.
 
-![C3 versus C2: tabela consolidada de gestão](figuras/gestao/tabela_gestao.png)
+| Evento | Identidade observada | MAB com *profiling* | 802.1X/RADIUS |
+| --- | --- | --- | --- |
+| Exigência no dispositivo | nenhuma | nenhuma | suplicante e credencial |
+| Reentrada | acesso, 0 mensagens de autenticação | acesso, 2 mensagens RADIUS | acesso, 28 mensagens (EAPOL e RADIUS) |
+| Clone simultâneo | recusado pelo histórico, e o legítimo mantém o acesso | sessão movida: **clone com acesso completo**, legítimo sem acesso; porta nova recusada: clone recusado | recusado, e o legítimo mantém o acesso |
+| Clone sequencial | **aceito, 30/30**, só no destino essencial, até o legítimo voltar | **aceito, 30/30, com acesso completo**; o legítimo fica sem acesso ou o perde quando o clone insiste | recusado, 30/30 |
+| Clone só do MAC | recusado, 30/30 | recusado, 30/30 | não avaliado |
+| Revogação | mediana de 5,80 ms, com a gravação em disco | mediana de 2,14 ms | mediana de 2,59 ms |
 
-Os CSVs, manifesto, metodologia e tabela Markdown publicados no repositório
-estão em [`figuras/gestao/`](figuras/gestao/). A metodologia registra por que
-percentis e IC bootstrap são descritivos e por que não há p-valor ou teste de
-superioridade entre fabricantes nesse modelo.
+![Tempos medidos nos três cenários](resultados/figuras/comparacao.png)
 
-### Validação interna do C3
+Na reentrada, o tempo começa no primeiro quadro que o dispositivo envia para ser
+admitido: o pedido DHCP ou, no 802.1X, o *EAPOL-Start*. A identidade observada
+não autentica o dispositivo, então é esperado que ela leve menos tempo do que o
+802.1X, que verifica uma credencial.
 
-E13–E17 continuam disponíveis para validar somente o mecanismo C3: reentrada,
-fast path, duplicidade, desconhecido/quarentena e clone sequencial. Eles não
-são usados como substituto da comparação com Juniper; em particular, a
-reentrada passa a ser interpretada por G01, que preserva a mesma topologia e
-inclui o fluxo 802.1X/RADIUS.
+![Clone simultâneo e clone sequencial](docs/figuras/clones.png)
 
-## Execução
+## Como executar
 
-Pré-requisito para gerar as figuras: Python 3.10+ e Matplotlib.
+Os testes e o modelo de eventos exigem Python 3.10 ou superior:
 
 ```bash
 python3 -m pip install -r requirements.txt
+python3 -m unittest discover -s tests -t .
 
-# Comparação rápida: cinco blocos para G01–G04 nas duas abordagens
-python3 run_management_experiments.py --quick --phase pilot
-
-# Coleta principal: 30 blocos e publicação de CSVs, método e figuras no README
-python3 run_management_experiments.py --blocks 30 --phase main --seed 20260917 --publish-readme
-
-# Isolar um caso durante a depuração
-python3 run_management_experiments.py --quick --experiment G03
-
-# Matriz interna do C3 (E13–E17), mantida para validação do mecanismo
-python3 run_experiments.py --quick --phase pilot
-
-# Demonstração sem BMv2 do mecanismo C3
-python3 c3_agentless/scripts/agentless_identity_demo.py --case all
-
-# Suíte automatizada
-python3 run_tests.py
+python3 -m avaliacao.eventos      # casos E13 a E22
+python3 -m avaliacao.relatorio    # tabelas e gráficos em resultados/
 ```
 
-Para verificar a implementação P4 real com `p4c`, `simple_switch_grpc`,
-P4Runtime e Ethernet, use Docker:
+O teste no BMv2 exige Docker com Compose. Ele compila o programa P4, inicia o
+*switch*, a controladora e os cenários 802.1X e MAB e executa os casos em cerca
+de 20 minutos:
 
 ```bash
-bash c3_agentless/scripts/run_real_agentless_bmv2.sh
+bash avaliacao/bmv2/executar.sh
+REPETICOES=3 bash avaliacao/bmv2/executar.sh   # verificação rápida
 ```
 
-O smoke real compila `c3_agentless.p4`, carrega o pipeline via P4Runtime e
-prova: entrega access sem tag, entrega trunk com 802.1Q, descarte de MAC sem
-lease, descarte de porta errada, descarte de tag injetada em access e
-isolamento entre VLANs.
+### Demonstração do primeiro acesso
 
-## Inventário e aprovação única
-
-O inventário SQLite fica na controladora e a chave `K_servidor` nunca é gravada
-no banco ou enviada ao P4. Para cadastrar um ativo real, o administrador
-fornece a chave via variável de ambiente:
+O painel web também se liga à controladora do *switch*. Este roteiro mostra um
+dispositivo desconhecido, a aprovação e a troca de porta:
 
 ```bash
-export C3_AGENTLESS_SERVER_KEY="<base64-de-ao-menos-32-bytes>"
-
-python3 c3_agentless/scripts/agentless_inventory.py init
-python3 c3_agentless/scripts/agentless_inventory.py enroll \
-  --device-class printer --vlan 30 --mac 02:00:00:00:30:01 \
-  --dhcp-fingerprint '1,3,6,15,31,33,43,44' \
-  --manufacturer office-printer --traffic-profile periodic-printing
+bash avaliacao/bmv2/demonstracao.sh iniciar        # mostra o endereço e a senha do painel
+bash avaliacao/bmv2/demonstracao.sh conectar 1     # aparece um pedido no painel; aprove com a VLAN 10 e repita
+bash avaliacao/bmv2/demonstracao.sh desconectar 1
+bash avaliacao/bmv2/demonstracao.sh conectar 4     # entra sem nova aprovação
+bash avaliacao/bmv2/demonstracao.sh parar          # encerra e apaga o inventário
 ```
 
-Depois de aprovado, o dispositivo pode mudar de porta sem novo pedido humano:
-a nova observação é correlacionada ao perfil aprovado e uma nova lease é
-instalada. A controladora persiste somente mudanças de porta, colisões e suas
-resoluções; conexões normais não entram no histórico.
-
-## Painel web da controladora
-
-O projeto também inclui uma interface web responsiva para o operador. Ela é
-um plano de gestão separado: o navegador fala somente com a API local, e nunca
-com SQLite, a chave do servidor ou P4Runtime diretamente.
-
-```text
-Operador no navegador → API FastAPI → inventário SQLite + motor de identidade
-                                      → intenção de regra → adaptador P4Runtime → switch P4
-```
-
-O painel permite:
-
-- visualizar ativos aprovados, leases efêmeras, VLANs, eventos e bloqueios;
-- aprovar, suspender, revogar ou reaprovar ativos no inventário;
-- registrar uma observação de conexão ou um `link-down` para demonstrar
-  mobilidade e revogação de lease;
-- manter um dispositivo ainda desconhecido visível em quarentena (VLAN 999 /
-  `default drop`), com porta, MAC e sinais observados, até o operador escolher
-  a classe e a VLAN para aprová-lo;
-- revisar e encerrar um bloqueio por duplicidade, sempre exigindo nova
-  observação antes de liberar tráfego;
-- consultar a conectividade P4Runtime e as tabelas que compõem o enforcement.
-
-Também há um **Switch virtual** em `/switch-simulator`, conectado à mesma API
-e ao mesmo estado da controladora. Ele representa 24 portas access e dois
-uplinks SFP+ trunk para tornar a demonstração física: uma porta livre permite
-conectar um perfil aprovado, preencher sinais manualmente ou gerar um novo
-dispositivo; uma porta ocupada permite mover ou desconectar o cabo. A ação de
-mover gera `link-down` na origem e nova observação no destino. Tentar conectar
-a mesma identidade simultaneamente em duas portas exibe o bloqueio de clone no
-switch virtual e no histórico da controladora.
-
-Para preservar a semântica física da demonstração, uma conexão criada pelo
-**Switch virtual** fica vinculada ao enlace enquanto a controladora estiver em
-execução: a autorização não some após cinco minutos sem interação. Ela é
-removida somente por `link-down`/desconexão, mudança de porta, revogação
-administrativa ou bloqueio de uma identidade simultânea. O TTL de cinco minutos
-continua sendo a proteção temporal das observações normais feitas fora do
-simulador.
-
-Instale as dependências e inicie uma demonstração com inventário didático:
+O painel também funciona sem o *switch*, com um simulador de dispositivos:
 
 ```bash
-python3 -m pip install -r requirements.txt
-python3 -m controller_web --demo
-# abra http://127.0.0.1:8080
+python3 -m controladora.painel --demo --minimum-history-seconds 10 --probation-seconds 60
+# http://127.0.0.1:8080
 ```
 
-Em `--demo`, a aprovação de um dispositivo pendente usa exclusivamente a chave
-didática do laboratório para que o fluxo seja demonstrável. Para operar com
-ativos reais, deixe a chave somente no ambiente do processo e inicie o painel
-sem `--demo`:
+As duas opções reduzem o tempo mínimo de histórico e o acesso provisório para a
+demonstração. A página de *leases* permite aprovar uma mudança de porta, e a de
+eventos mostra o registro de conexões.
 
-```bash
-export C3_AGENTLESS_SERVER_KEY="<base64-de-ao-menos-32-bytes>"
-python3 -m controller_web --database state/agentless_controller.sqlite3
-```
+## Organização
 
-Por padrão o processo só escuta em `127.0.0.1`, sem senha, para uso local de
-laboratório. Ao expor a interface por um proxy reverso, defina uma senha e um
-segredo de sessão no ambiente, use HTTPS e declare o host confiável:
+| Pasta | Conteúdo |
+| --- | --- |
+| [`p4/`](p4/) | programa P4₁₆ e compilação |
+| [`controladora/`](controladora/) | coleta dos sinais, motor de identidade, inventário, plano de entradas, aplicador P4Runtime, eventos de enlace, MAB e painel |
+| [`avaliacao/`](avaliacao/) | modelo de eventos, testes no BMv2, cenários 802.1X/RADIUS e MAB, demonstração e geração das tabelas |
+| [`resultados/`](resultados/) | registros das coletas, tabelas e gráficos |
+| [`tests/`](tests/) | testes automatizados |
+| [`docs/`](docs/) | figuras e [apresentação](docs/apresentacao.pdf) |
 
-```bash
-export C3_WEB_ADMIN_PASSWORD="<senha-longa-do-operador>"
-export C3_WEB_SESSION_SECRET="<segredo-aleatorio-com-ao-menos-32-caracteres>"
-python3 -m controller_web \
-  --host 0.0.0.0 --trusted-host controlador.exemplo.local --https
-```
+### Do pedido DHCP à entrada no switch
 
-`--https` marca a sessão como `Secure`; o TLS deve ser terminado pelo proxy
-reverso ou servidor web. A interface usa cookie HTTP-only, expiração de sessão,
-CSRF, limite de tentativas de login, CSP e headers contra framing. Ela não
-substitui SSO/OIDC, TLS e gestão de segredos em uma implantação corporativa.
+1. [`coleta.py`](controladora/coleta.py) recebe do *switch* o pedido DHCP e lê o
+   MAC, a lista de opções pedidas (55) e o fabricante informado (60).
+2. [`motor.py`](controladora/motor.py) decide. A admissão exige o MAC e pelo
+   menos dois dos outros três sinais, com pontuação mínima de 0,80. O perfil
+   de tráfego ainda não é coletado, por isso a coleta exige os outros três. Se
+   houver duplicidade, o histórico de conexões escolhe a porta. Em uma porta
+   incomum, a *lease* é provisória.
+3. [`plano_vlan.py`](controladora/plano_vlan.py) calcula as entradas que as
+   *leases* atuais exigem.
+4. [`aplicador.py`](controladora/aplicador.py) compara essas entradas com as
+   instaladas e envia só a diferença. A entrada da identidade é a primeira a
+   sair e a última a entrar. As conexões são gravadas depois, em
+   [`inventario.py`](controladora/inventario.py).
+5. [`servico.py`](controladora/servico.py) chama esses passos a cada
+   pedido, queda de enlace, prazo vencido, aprovação ou revogação.
 
-## Limites declarados
+No programa [`identidade_observada.p4`](p4/identidade_observada.p4), todas as
+tabelas descartam por padrão. Portas *access* recusam quadros marcados, e a
+porta *trunk* aceita somente as VLANs permitidas.
 
-- MAC, DHCP, OUI e tráfego podem ser reproduzidos; não são credenciais secretas.
-- Um clone sequencial que reproduza todos os sinais depois do `link-down` pode
-  parecer mobilidade legítima. G03 mede e declara esse risco residual na
-  comparação; E17 o mantém coberto na validação interna do C3.
-- Dois ativos simultâneos com o mesmo tag ou MAC são bloqueados, e o histórico
-  informa portas, horários e a conexão mais antiga para investigação.
-- G03 não testa roubo de senha, certificado ou chave privada: o bloqueio do
-  baseline 802.1X/RADIUS vale somente para o clone que não possui uma
-  credencial válida. Um teste de credencial comprometida exige AAA/PKI real,
-  revogação e políticas de reautenticação declaradas.
-- Os tempos e as contagens da coluna Juniper são um modelo semântico de gestão,
-  não uma medição de Junos, RADIUS, switch comercial ou ASIC.
-- O P4 controla apenas as portas que o atravessam. Para switches convencionais
-  posteriores, a controladora precisa de integração adicional (NETCONF,
-  RESTCONF, API do fabricante, 802.1X/NAC etc.).
+O cenário 802.1X fica em [`dot1x.py`](avaliacao/bmv2/dot1x.py) e em
+[`radius/`](avaliacao/bmv2/radius/), e o MAB, em
+[`mab.py`](controladora/mab.py). As chaves e os certificados são gerados a
+cada execução.
 
-## Trabalhos futuros e referência histórica
+## Limites
 
-Os cenários C1, C2, C3-v0, C3-v1, comparações cruzadas, SDD v1.2 e experimentos
-de Random Forest foram preservados em
-[`trabalhos_futuros/`](trabalhos_futuros/). Eles não fazem parte do runner,
-dos testes nem da arquitetura principal deste repositório.
+- **Clone sequencial.** Quem copia o MAC e o pedido DHCP e espera a queda do enlace é
+  tratado como uma mudança legítima de porta. O acesso provisório limita o
+  alcance, mas um clone conectado durante todo o prazo também é liberado.
+- **O histórico mostra hábito, não identidade.** Sem porta habitual, o
+  dispositivo e o seu clone recebem acesso completo. Depois de uma mudança
+  liberada por prazo, a porta antiga continua favorecida por alguns dias.
+- **Mudança legítima.** O dispositivo que muda de porta também passa pelo acesso
+  provisório, a menos que o operador aprove a mudança.
+- **Bloqueio sem histórico.** Quando o histórico não decide, o dispositivo
+  legítimo também perde o acesso até a revisão do operador.
+- **Só DHCPv4.** Um dispositivo com endereço IP fixo não envia o pedido e não é
+  admitido por este caminho. O perfil de tráfego não é coletado.
+- **Primeira aprovação.** O operador precisa conferir o equipamento no local. Se
+  um clone pedir acesso antes do dispositivo legítimo e for aprovado, ele se
+  torna o perfil de confiança. O aviso aparece somente no painel.
+- **Prazo da *lease*.** A *lease* criada pela coleta vale até a queda do enlace,
+  a revogação ou a disputa com outra porta. O prazo de 300 segundos se aplica
+  aos sinais informados por outra fonte.
+- **Escala.** O teste usa um *switch* BMv2, uma controladora e um dispositivo
+  móvel. Os eventos de enlace são lidos das interfaces do hospedeiro, já que o
+  P4Runtime não os informa.
+- **Referência em software.** O 802.1X usa o `hostapd` como autenticador e não
+  representa um *switch* comercial. O MAB é uma versão própria e não reproduz
+  um produto.
+
+As chaves e os identificadores do laboratório são sintéticos. A versão anterior,
+com a referência criptográfica, continua no histórico, no
+[commit `404364c`](https://github.com/santosrailson/observed-identity-vlan-p4/tree/404364c18529e4773ff74b38e3aca19541e896a5).
+
+## Autores
+
+Railson dos Santos Silva e Paulo Ditarso Maciel Júnior, PPGTI, Instituto Federal
+da Paraíba (IFPB).

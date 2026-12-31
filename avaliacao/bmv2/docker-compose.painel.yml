@@ -1,0 +1,33 @@
+# Acrescenta o painel ao laboratório. Use com demonstracao.sh.
+services:
+  bmv2:
+    ports: ["127.0.0.1:8080:8080"]
+
+  controladora:
+    environment: ["CONTROLADORA_SERVER_KEY"]
+    volumes: ["inventario:/estado"]
+    command: ["--inventory-db", "/estado/inventario/controladora.sqlite3"]
+
+  # O painel fala só com a controladora. A senha é obrigatória porque ele escuta
+  # fora do loopback do contêiner, embora a porta seja publicada em 127.0.0.1.
+  painel:
+    build: ../../controladora/painel
+    image: identidade-observada/painel
+    network_mode: "service:bmv2"
+    working_dir: /workspace
+    volumes: ["../..:/workspace", "inventario:/estado"]
+    environment: ["CONTROLADORA_SERVER_KEY", "PAINEL_ADMIN_PASSWORD"]
+    depends_on:
+      controladora: {condition: service_started}
+    command:
+      - python3
+      - -B
+      - -m
+      - controladora.painel
+      - --host=0.0.0.0
+      - --trusted-host=localhost
+      - --database=/estado/inventario/controladora.sqlite3
+      - --controller=127.0.0.1:9560
+
+volumes:
+  inventario:

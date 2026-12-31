@@ -1,0 +1,54 @@
+# As imagens são fixadas pelo digest para que a coleta possa ser repetida.
+name: identidade-observada
+
+services:
+  p4c:
+    image: p4lang/p4c:1.2.5.15@sha256:92fa7b59d219125276ff0d74b917f8f4cdc0a44e7d0b57450f055ff7aea8d70d
+    platform: linux/amd64
+    working_dir: /workspace
+    volumes: ["../..:/workspace"]
+    command: ["python3", "p4/compilar.py"]
+
+  bmv2:
+    build: .
+    image: identidade-observada/bmv2
+    platform: linux/amd64
+    privileged: true
+    init: true
+    volumes: ["../..:/workspace"]
+    depends_on:
+      p4c: {condition: service_completed_successfully}
+    command: ["bash", "avaliacao/bmv2/iniciar_switch.sh"]
+
+  # Os serviços abaixo compartilham a rede do switch. P4Runtime e os pedidos à
+  # controladora ficam em 127.0.0.1 dentro dela.
+  controladora:
+    image: p4lang/p4runtime-sh@sha256:16550aef1664041e91b5501e25402d125e0d24c767dbaf8523feb8e187334708
+    platform: linux/amd64
+    network_mode: "service:bmv2"
+    working_dir: /workspace
+    volumes: ["../..:/workspace"]
+    depends_on:
+      bmv2: {condition: service_started}
+    entrypoint: ["/p4runtime-sh/venv/bin/python3", "-B", "controladora/servico.py"]
+
+  # Além das sondas, executa o FreeRADIUS, o hostapd e o wpa_supplicant.
+  testes:
+    build: radius
+    image: identidade-observada/testes
+    platform: linux/amd64
+    privileged: true
+    network_mode: "service:bmv2"
+    working_dir: /workspace
+    volumes: ["../..:/workspace"]
+    environment:
+      REPETICOES: "${REPETICOES:-30}"
+    depends_on:
+      controladora: {condition: service_started}
+    command:
+      - bash
+      - -c
+      - |
+        set -e
+        python3 -B avaliacao/bmv2/funcional.py --repetitions "$$REPETICOES" --output resultados/bmv2/funcional.json
+        python3 -B avaliacao/bmv2/ciclo_de_vida.py --repetitions "$$REPETICOES" --output resultados/bmv2/ciclo_de_vida.json

@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#071a2b">
+    <title>Controladora · Segmentação de VLANs por Identidade Observada em P4</title>
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/static/app.css">
+  </head>
+  <body data-connected="{{ 'true' if connected else 'false' }}" data-auth-required="{{ 'true' if auth_required else 'false' }}" data-csrf-token="{{ csrf_token }}">
+    <a class="skip-link" href="#main-content">Pular para o conteúdo</a>
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </div>
+          <div>
+            <p class="brand-eyebrow">CONTROLADORA P4</p>
+            <strong>Identity VLAN</strong>
+          </div>
+        </div>
+
+        <nav class="navigation" aria-label="Seções do painel">
+          <button class="nav-item is-active" type="button" data-view-target="overview" aria-current="page">
+            <span aria-hidden="true">◫</span> Visão geral
+          </button>
+          <button class="nav-item" type="button" data-view-target="inventory">
+            <span aria-hidden="true">◉</span> Inventário
+          </button>
+          <button class="nav-item" type="button" data-view-target="leases">
+            <span aria-hidden="true">↔</span> Leases ativas
+          </button>
+          <button class="nav-item" type="button" data-view-target="events">
+            <span aria-hidden="true">!</span> Eventos
+            <span class="nav-counter" id="nav-conflict-count" hidden>0</span>
+          </button>
+          <button class="nav-item" type="button" data-view-target="policy">
+            <span aria-hidden="true">⌘</span> Plano P4
+          </button>
+          {% if not connected %}
+          <a class="nav-item" href="/switch-simulator">
+            <span aria-hidden="true">▣</span> Switch virtual
+          </a>
+          {% endif %}
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="security-note">
+            <span class="status-dot status-dot--safe" aria-hidden="true"></span>
+            <div>
+              <strong>Endpoint zero-touch</strong>
+              <p>Sem agente, segredo ou ID no dispositivo.</p>
+            </div>
+          </div>
+          <p class="sidebar-caption">O navegador nunca acessa P4Runtime diretamente.</p>
+        </div>
+      </aside>
+
+      <div class="workspace">
+        <header class="topbar">
+          <div class="topbar-title">
+            <button class="menu-toggle" type="button" id="menu-toggle" aria-label="Abrir navegação" aria-expanded="false">☰</button>
+            <div>
+              <p class="eyebrow" id="view-eyebrow">PAINEL OPERACIONAL</p>
+              <h1 id="view-title">Visão geral</h1>
+            </div>
+          </div>
+          <div class="topbar-actions">
+            {% if not connected %}
+            <a class="topbar-lab-link" href="/switch-simulator" aria-label="Abrir switch virtual">
+              <span class="topbar-lab-icon" aria-hidden="true">▣</span>
+              <span><strong>Switch virtual</strong><small>24 portas · sincronizado</small></span>
+              <span class="topbar-lab-arrow" aria-hidden="true">→</span>
+            </a>
+            {% endif %}
+            <button class="icon-button" type="button" id="refresh-button" aria-label="Atualizar dados" title="Atualizar dados">↻</button>
+            <div class="runtime-status" id="runtime-status" title="Verificando P4Runtime">
+              <span class="status-dot" id="runtime-dot" aria-hidden="true"></span>
+              <span id="runtime-label">Verificando plano P4…</span>
+            </div>
+            {% if auth_required %}
+            <button class="logout-button" type="button" id="logout-button">Sair</button>
+            {% endif %}
+          </div>
+        </header>
+
+        <main id="main-content" class="content" tabindex="-1">
+          <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+          <section class="view is-visible" data-view="overview" aria-labelledby="overview-heading">
+            <div class="page-intro">
+              <div>
+                <p class="eyebrow">PLANO DE GESTÃO</p>
+                <h2 id="overview-heading">Segmentação orientada por identidade observada</h2>
+                <p>O inventário aprova o ativo uma vez; cada conexão é correlacionada pela controladora e vira uma lease de <code>porta + MAC → VLAN</code> no plano de dados.</p>
+              </div>
+              <div class="intro-actions">
+                {% if not connected %}
+                <button class="button button--secondary" type="button" data-open-dialog="link-down-dialog">Registrar link-down</button>
+                <button class="button button--primary" type="button" data-open-dialog="observation-dialog">Registrar observação</button>
+                {% endif %}
+              </div>
+            </div>
+
+            <div class="metric-grid" aria-label="Indicadores da controladora">
+              <article class="metric-card metric-card--blue">
+                <div class="metric-icon" aria-hidden="true">◎</div>
+                <p>Ativos aprovados</p>
+                <strong id="metric-approved">—</strong>
+                <span id="metric-approved-detail">no inventário</span>
+              </article>
+              <article class="metric-card metric-card--cyan">
+                <div class="metric-icon" aria-hidden="true">↔</div>
+                <p>Leases ativas</p>
+                <strong id="metric-leases">—</strong>
+                <span>estado efêmero da controladora</span>
+              </article>
+              <article class="metric-card metric-card--amber">
+                <div class="metric-icon" aria-hidden="true">!</div>
+                <p>Bloqueios pendentes</p>
+                <strong id="metric-conflicts">—</strong>
+                <span>revisão humana obrigatória</span>
+              </article>
+              <article class="metric-card metric-card--violet">
+                <div class="metric-icon" aria-hidden="true">⌘</div>
+                <p>Quarentena</p>
+                <strong id="metric-quarantine">VLAN —</strong>
+                <span>desconhecido abaixo do limiar</span>
+              </article>
+            </div>
+
+            <article class="lab-bridge" aria-labelledby="lab-bridge-heading">
+              <div class="lab-bridge-main">
+                <div class="lab-bridge-icon" aria-hidden="true">↔</div>
+                <div>
+                  <p class="eyebrow">LABORATÓRIO INTEGRADO</p>
+                  <h3 id="lab-bridge-heading">{% if connected %}As decisões deste painel valem no switch{% else %}Controladora e switch virtual compartilham o mesmo estado{% endif %}</h3>
+                  <p>{% if connected %}O switch envia o pedido DHCP de cada dispositivo sem lease. Um dispositivo desconhecido aparece abaixo e só entra na rede depois da sua aprovação.{% else %}Opere o cabo no painel físico e acompanhe aqui a classificação, a VLAN, a quarentena e os bloqueios. A decisão continua no backend.{% endif %}</p>
+                </div>
+              </div>
+              <div class="lab-bridge-path" aria-label="Fluxo integrado">
+                <span><b>01</b><strong>Controladora</strong><small>inventário + política</small></span>
+                <i aria-hidden="true">→</i>
+                <span><b>02</b>{% if connected %}<strong>Switch P4</strong><small>leases por P4Runtime</small>{% else %}<strong>Switch virtual</strong><small>24 access · 2 trunk</small>{% endif %}</span>
+              </div>
+              <div class="lab-bridge-footer">
+                <div class="lab-bridge-stats" aria-label="Estado atual das portas físicas">
+                  <span><b id="bridge-free-count">—</b> livres</span>
+                  <span><b id="bridge-lease-count">—</b> autorizadas</span>
+                  <span><b id="bridge-pending-count">—</b> em quarentena</span>
+                  <span><b id="bridge-blocked-count">—</b> bloqueadas</span>
+                </div>
+                <div class="lab-bridge-actions">
+                  <a class="text-button" href="/?view=events">Ver eventos</a>
+                  {% if not connected %}<a class="button button--secondary" href="/switch-simulator">Abrir painel físico</a>{% endif %}
+                </div>
+              </div>
+            </article>
+
+            <article class="pending-panel" id="pending-panel" hidden aria-labelledby="pending-heading">
+              <div class="pending-panel-heading">
+                <div>
+                  <p class="eyebrow">AGUARDANDO DECISÃO HUMANA</p>
+                  <h3 id="pending-heading"><span id="pending-count">0</span> dispositivo(s) em quarentena</h3>
+                  <p>Foram detectados na rede, mas ainda não pertencem ao inventário. Nenhuma lease P4 é criada até a aprovação.</p>
+                </div>
+                <span class="badge badge--warning">VLAN 999 · default drop</span>
+              </div>
+              <div class="pending-list" id="pending-list"></div>
+            </article>
+
+            <div class="flow-card">
+              <div class="flow-heading">
+                <div>
+                  <p class="eyebrow">CAMINHO DE DECISÃO</p>
+                  <h3>Classificação e enforcement permanecem separados</h3>
+                </div>
+                <span class="flow-badge">default drop</span>
+              </div>
+              <ol class="flow-steps">
+                <li><span>1</span><div><strong>Observar</strong><p>MAC, DHCP, fabricante e tráfego chegam à controladora.</p></div></li>
+                <li><span>2</span><div><strong>Correlacionar</strong><p>O inventário decide a confiança e a VLAN sem gravar nada no endpoint.</p></div></li>
+                <li><span>3</span><div><strong>Aplicar</strong><p>O backend traduz a decisão em uma lease P4; access/trunk e FDB isolam a VLAN.</p></div></li>
+              </ol>
+            </div>
+
+            <div class="dashboard-grid">
+              <article class="panel panel--wide">
+                <div class="panel-heading">
+                  <div><p class="eyebrow">DATAPATH</p><h3>Leases em vigor</h3></div>
+                  <button class="text-button" type="button" data-view-target="leases">Ver todas</button>
+                </div>
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>Porta</th><th>MAC observado</th><th>VLAN</th><th>Conectado em</th><th>Validade</th></tr></thead>
+                    <tbody id="overview-leases"><tr><td colspan="5" class="table-placeholder">Carregando leases…</td></tr></tbody>
+                  </table>
+                </div>
+              </article>
+              <article class="panel">
+                <div class="panel-heading">
+                  <div><p class="eyebrow">CONTROLE</p><h3>Eventos relevantes</h3></div>
+                  <button class="text-button" type="button" data-view-target="events">Abrir eventos</button>
+                </div>
+                <div class="event-list" id="overview-events"><p class="empty-copy">Carregando histórico seletivo…</p></div>
+              </article>
+            </div>
+
+            <article class="panel onboarding-panel" id="onboarding-panel" hidden>
+              <div class="onboarding-icon" aria-hidden="true">+</div>
+              <div>
+                <p class="eyebrow">INVENTÁRIO VAZIO</p>
+                <h3>Comece aprovando o primeiro ativo</h3>
+                <p>O cadastro fica na controladora; a chave do servidor continua somente na variável de ambiente do processo.</p>
+              </div>
+              <button class="button button--primary" type="button" data-open-dialog="enrollment-dialog">Cadastrar ativo</button>
+            </article>
+          </section>
+
+          <section class="view" data-view="inventory" aria-labelledby="inventory-heading" hidden>
+            <div class="page-intro page-intro--compact">
+              <div>
+                <p class="eyebrow">FONTE DE VERDADE</p>
+                <h2 id="inventory-heading">Inventário de ativos aprovados</h2>
+                <p>O <code>fingerprint_tag</code> é um pseudônimo HMAC do registro privado. UUID, chave do servidor e sinais completos não são enviados ao P4.</p>
+              </div>
+              <button class="button button--primary" type="button" data-open-dialog="enrollment-dialog">Cadastrar ativo</button>
+            </div>
+            <div class="filter-bar">
+              <label class="search-field"><span class="sr-only">Buscar inventário</span><input id="inventory-search" type="search" placeholder="Buscar por MAC, classe ou VLAN"></label>
+              <select id="inventory-status-filter" aria-label="Filtrar por status"><option value="all">Todos os status</option><option value="approved">Aprovados</option><option value="suspended">Suspensos</option><option value="revoked">Revogados</option></select>
+              <span class="filter-summary" id="inventory-summary">— ativos</span>
+            </div>
+            <article class="panel panel--full">
+              <div class="table-wrap table-wrap--tall">
+                <table class="inventory-table">
+                  <thead><tr><th>Ativo</th><th>MAC observado</th><th>VLAN</th><th>Status</th><th>Portas ativas</th><th>Atualizado</th><th><span class="sr-only">Ações</span></th></tr></thead>
+                  <tbody id="inventory-table"><tr><td colspan="7" class="table-placeholder">Carregando inventário…</td></tr></tbody>
+                </table>
+              </div>
+            </article>
+          </section>
+
+          <section class="view" data-view="leases" aria-labelledby="leases-heading" hidden>
+            <div class="page-intro page-intro--compact">
+              <div>
+                <p class="eyebrow">ESTADO EFÊMERO</p>
+                <h2 id="leases-heading">Leases ativas no fast path</h2>
+                <p>Após a decisão, o switch casa somente a porta de ingresso e o MAC de origem. A lease não sobrevive ao reinício da controladora.</p>
+              </div>
+              {% if not connected %}
+              <button class="button button--primary" type="button" data-open-dialog="observation-dialog">Registrar observação</button>
+              {% endif %}
+            </div>
+            <div class="lease-explainer"><span aria-hidden="true">⌘</span><p><strong>Chave P4:</strong> <code>meta.ingress_port + hdr.ethernet.src_addr</code>. Sem match, a ação padrão é <code>drop</code>.</p></div>
+            <article class="panel panel--full">
+              <div class="table-wrap table-wrap--tall">
+                <table>
+                  <thead><tr><th>Porta</th><th>MAC</th><th>VLAN</th><th>Fingerprint</th><th>Conectado em</th><th>Validade</th><th>Estado</th></tr></thead>
+                  <tbody id="leases-table"><tr><td colspan="7" class="table-placeholder">Carregando leases…</td></tr></tbody>
+                </table>
+              </div>
+            </article>
+          </section>
+
+          <section class="view" data-view="events" aria-labelledby="events-heading" hidden>
+            <div class="page-intro page-intro--compact">
+              <div>
+                <p class="eyebrow">HISTÓRICO</p>
+                <h2 id="events-heading">Conexões, mudanças de porta e clones</h2>
+                <p>Quando o mesmo dispositivo aparece em duas portas, a controladora mantém a porta habitual e recusa a outra. Se o histórico não decidir, bloqueia as duas. Em uma porta incomum, o acesso começa provisório.</p>
+              </div>
+              <button class="button button--secondary" type="button" id="events-refresh">Atualizar eventos</button>
+            </div>
+            <div class="event-grid">
+              <article class="panel">
+                <div class="panel-heading"><div><p class="eyebrow">ALTA PRIORIDADE</p><h3>Bloqueios pendentes</h3></div><span class="badge badge--danger" id="conflict-count">0</span></div>
+                <div class="conflict-list" id="conflict-list"><p class="empty-copy">Nenhum bloqueio pendente.</p></div>
+              </article>
+              <article class="panel">
+                <div class="panel-heading"><div><p class="eyebrow">AUDITORIA</p><h3>Histórico de identidade</h3></div></div>
+                <div class="event-list event-list--long" id="events-history"><p class="empty-copy">Nenhum evento registrado.</p></div>
+              </article>
+            </div>
+            <article class="panel panel--full">
+              <div class="panel-heading"><div><p class="eyebrow">REGISTRO DE ACESSO</p><h3>Conexões recentes por dispositivo e porta</h3></div></div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Dispositivo</th><th>Porta</th><th>Início</th><th>Fim</th><th>Duração</th><th>Situação</th></tr></thead>
+                  <tbody id="connections-table"><tr><td colspan="6" class="table-placeholder">Carregando conexões…</td></tr></tbody>
+                </table>
+              </div>
+            </article>
+          </section>
+
+          <section class="view" data-view="policy" aria-labelledby="policy-heading" hidden>
+            <div class="page-intro page-intro--compact">
+              <div>
+                <p class="eyebrow">ENFORCEMENT NO PLANO DE DADOS</p>
+                <h2 id="policy-heading">Política que o backend entrega ao switch P4</h2>
+                <p>O painel não escreve em tabelas P4: ele apresenta a decisão e acompanha o adaptador P4Runtime que é autorizado a programá-las.</p>
+              </div>
+              <button class="button button--secondary" type="button" id="policy-refresh">Verificar P4Runtime</button>
+            </div>
+            <div class="policy-status-card" id="policy-runtime-card">
+              <div class="policy-status-icon" aria-hidden="true">⌘</div>
+              <div><p class="eyebrow">CANAL P4RUNTIME</p><h3 id="policy-runtime-label">Verificando…</h3><p id="policy-runtime-detail">Aguarde a consulta de conectividade.</p></div>
+              <dl><div><dt>gRPC</dt><dd id="policy-runtime-address">—</dd></div><div><dt>Pipeline</dt><dd id="policy-runtime-pipeline">—</dd></div></dl>
+            </div>
+            <div class="policy-grid" id="policy-tables"><p class="empty-copy">Carregando política…</p></div>
+            <article class="panel panel--full">
+              <div class="panel-heading"><div><p class="eyebrow">REGRA ATIVA</p><h3>Leases planejadas para <code>observed_identity_policy</code></h3></div></div>
+              <div class="table-wrap"><table><thead><tr><th>Match: porta</th><th>Match: MAC</th><th>Ação</th><th>VLAN</th></tr></thead><tbody id="policy-leases"><tr><td colspan="4" class="table-placeholder">Carregando regras…</td></tr></tbody></table></div>
+            </article>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <dialog class="modal" id="enrollment-dialog" aria-labelledby="enrollment-title">
+      <form class="modal-card" id="enrollment-form" method="dialog">
+        <div class="modal-heading"><div><p class="eyebrow">APROVAÇÃO ÚNICA</p><h2 id="enrollment-title">Cadastrar ativo</h2></div><button class="close-button" type="button" data-close-dialog aria-label="Fechar">×</button></div>
+        <p class="modal-copy">A chave HMAC é lida somente da variável de ambiente da controladora. Ela não aparece neste formulário nem é gravada no SQLite.</p>
+        <div class="form-grid">
+          <label>Classe do ativo<input required name="device_class" placeholder="ex.: printer, notebook, iot" maxlength="80"></label>
+          <label>VLAN<input required name="vlan" type="number" min="1" max="4094" placeholder="30"></label>
+          <label>MAC observado<input required name="source_mac" placeholder="02:00:00:00:30:01" maxlength="32"></label>
+          <label>Fabricante / OUI<input required name="manufacturer" placeholder="office-printer" maxlength="160"></label>
+          <label class="form-span-2">Fingerprint DHCP<input required name="dhcp_fingerprint" placeholder="1,3,6,15,31,33,43,44" maxlength="500"></label>
+          <label class="form-span-2">Perfil de tráfego<input required name="traffic_profile" placeholder="periodic-printing" maxlength="160"></label>
+        </div>
+        <div class="modal-actions"><button class="button button--secondary" type="button" data-close-dialog>Cancelar</button><button class="button button--primary" type="submit">Aprovar ativo</button></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal" id="observation-dialog" aria-labelledby="observation-title">
+      <form class="modal-card" id="observation-form" method="dialog">
+        <div class="modal-heading"><div><p class="eyebrow">EVENTO DE CONEXÃO</p><h2 id="observation-title">Registrar observação</h2></div><button class="close-button" type="button" data-close-dialog aria-label="Fechar">×</button></div>
+        <p class="modal-copy">Use os sinais coletados pela rede. A classificação é feita no servidor; o endpoint não envia uma credencial.</p>
+        <div class="form-grid">
+          <label>Porta access<input required name="port" type="number" min="1" max="510" placeholder="1"></label>
+          <label>MAC observado<input required name="source_mac" placeholder="02:00:00:00:30:01" maxlength="32"></label>
+          <label>Fabricante / OUI<input required name="manufacturer" placeholder="office-printer" maxlength="160"></label>
+          <label>Perfil de tráfego<input required name="traffic_profile" placeholder="periodic-printing" maxlength="160"></label>
+          <label class="form-span-2">Fingerprint DHCP<input required name="dhcp_fingerprint" placeholder="1,3,6,15,31,33,43,44" maxlength="500"></label>
+        </div>
+        <div class="modal-actions"><button class="button button--secondary" type="button" data-close-dialog>Cancelar</button><button class="button button--primary" type="submit">Classificar conexão</button></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal modal--small" id="pending-approval-dialog" aria-labelledby="pending-approval-title">
+      <form class="modal-card" id="pending-approval-form" method="dialog">
+        <div class="modal-heading"><div><p class="eyebrow">DECISÃO DO OPERADOR</p><h2 id="pending-approval-title">Aprovar dispositivo observado</h2></div><button class="close-button" type="button" data-close-dialog aria-label="Fechar">×</button></div>
+        <p class="modal-copy">A evidência abaixo foi observada na rede. Ao confirmar, a controladora cria o perfil, calcula o <code>fingerprint_tag</code> no servidor e instala a primeira lease para a porta observada.</p>
+        <dl class="pending-detail-list" id="pending-approval-evidence"></dl>
+        <div class="form-grid">
+          <label>Classe do ativo<input required name="device_class" value="{% if not connected %}iot{% endif %}" maxlength="80" placeholder="ex.: printer, notebook, iot"></label>
+          <label>VLAN<input required name="vlan" type="number" min="1" max="4094" value="{% if not connected %}30{% endif %}" placeholder="{% if connected %}10{% else %}30{% endif %}"></label>
+        </div>
+        <div class="modal-actions"><button class="button button--secondary" type="button" data-close-dialog>Cancelar</button><button class="button button--primary" type="submit">Aprovar e criar lease</button></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal modal--small" id="link-down-dialog" aria-labelledby="link-down-title">
+      <form class="modal-card" id="link-down-form" method="dialog">
+        <div class="modal-heading"><div><p class="eyebrow">REVOGAÇÃO DE LEASE</p><h2 id="link-down-title">Registrar link-down</h2></div><button class="close-button" type="button" data-close-dialog aria-label="Fechar">×</button></div>
+        <p class="modal-copy">A lease da porta é removida. Se o mesmo ativo reaparecer em outra porta, a controladora registra a mobilidade no histórico.</p>
+        <label>Porta que perdeu carrier<input required name="port" type="number" min="1" max="510" placeholder="1"></label>
+        <div class="modal-actions"><button class="button button--secondary" type="button" data-close-dialog>Cancelar</button><button class="button button--danger" type="submit">Revogar lease</button></div>
+      </form>
+    </dialog>
+
+    <script src="/static/app.js" defer></script>
+  </body>
+</html>
