@@ -10,7 +10,7 @@ Pedidos aceitos, um JSON por linha:
 
 * ``{"op": "observe", "port": 1, "signals": {...}, "ttl_ms": 300}``
 * ``{"op": "revoke", "tag": "ft:v1:..."}``
-* ``{"op": "approve", "tag": "ft:v1:..."}``, que libera uma lease provisória
+* ``{"op": "approve", "tag": "ft:v1:..."}``, que libera uma lease provisória ou confirma a porta liberada por prazo
 * ``{"op": "approve_pending", "id": "pending-...", "device_class": "pc", "vlan": 10}``,
   que cadastra um dispositivo desconhecido e instala a primeira lease
 * ``{"op": "report"}``, ``{"op": "reload_profiles"}``, ``{"op": "resolve", "id": "..."}`` e
@@ -165,7 +165,7 @@ class ControllerService:
         if operation == "report":
             engine = self.enforcer.engine
             return {
-                "leases": engine.lease_report(),
+                "leases": engine.lease_report(now_ns=self.enforcer.clock()),
                 "conflicts": engine.conflict_report(),
                 "history": engine.history_report(),
                 "connections": engine.connection_report(),

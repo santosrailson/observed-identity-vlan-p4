@@ -8,7 +8,7 @@ from avaliacao import eventos
 class EventModelTests(unittest.TestCase):
     def test_each_case_has_one_expected_decision_in_every_block(self) -> None:
         records = eventos.run(blocks=6, seed=71)
-        self.assertEqual(len(records), 6 * 10)
+        self.assertEqual(len(records), 6 * 12)
         expected = {
             "E01": ("autoriza", "4", "full", "port_change", 0),
             "E02": ("autoriza", "1", "full", "", 0),
@@ -19,7 +19,9 @@ class EventModelTests(unittest.TestCase):
             "E07": ("autoriza", "1", "full", "provisional_access port_change clone_refused", 0),
             "E08": ("autoriza", "4", "provisional", "provisional_access port_change", 0),
             "E09": ("autoriza", "4", "full", "provisional_access port_change access_released", 0),
-            "E10": ("drop", "4", "full", "provisional_access port_change access_released clone_refused", 0),
+            "E10": ("autoriza", "1", "provisional", "provisional_access port_change access_released clone_refused provisional_access", 0),
+            "E11": ("autoriza", "1", "provisional", "provisional_access port_change access_released clone_refused provisional_access", 1),
+            "E12": ("drop", "4", "full", "provisional_access port_change access_released clone_refused", 0),
         }
         for record in records:
             observed = (record["decisao"], record["portas_autorizadas"], record["acesso"], record["historico"], record["falsa_aceitacao"])

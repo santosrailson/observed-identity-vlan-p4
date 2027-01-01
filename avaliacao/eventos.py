@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Modelo de eventos do motor de identidade (casos E01 a E10).
+"""Modelo de eventos do motor de identidade (casos E01 a E12).
 
-Cada bloco executa os dez casos em ordem aleatória, cada um com um motor
+Cada bloco executa os 12 casos em ordem aleatória, cada um com um motor
 novo e relógio virtual. O motor é determinístico: os blocos verificam se a
 decisão se mantém em qualquer ordem e não produzem uma distribuição de tempos.
 """
@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import random
 import sys
+from functools import partial
 from pathlib import Path
 from typing import Callable
 
@@ -96,13 +97,15 @@ def _approved_move(engine: ObservedIdentityEngine) -> dict[str, object]:
     return decision
 
 
-def _recent_history(engine: ObservedIdentityEngine) -> dict[str, object]:
-    """Trinta dias na porta antiga, quinze na nova e um clone na antiga."""
+def _long_stay(engine: ObservedIdentityEngine, *, approved: bool = False) -> dict[str, object]:
+    """Trinta dias na porta antiga, quinze na nova e duplicidade na antiga."""
 
     observation = approved_observation(engine)
     engine.observe(observation, OLD_PORT, 1 * SECOND, lease_ttl_ns=60 * DAY)
     engine.link_down(OLD_PORT, 30 * DAY)
     engine.observe(observation, NEW_PORT, 30 * DAY, lease_ttl_ns=60 * DAY)
+    if approved:
+        engine.approve_port(lab_fingerprint_tag("pc-01"), 30 * DAY + HOUR)
     return engine.observe(observation, OLD_PORT, 45 * DAY)
 
 
@@ -117,7 +120,8 @@ def _unknown(engine: ObservedIdentityEngine) -> dict[str, object]:
 
 
 # O clone sequencial produz a mesma sequência de eventos da reentrada legítima.
-# Só o experimento sabe quem está na porta nova, e é esse o limite avaliado.
+# Só o experimento sabe quem está na porta nova, e é esse o limite avaliado. O
+# mesmo vale para E10 e E11, em que o acesso concedido é o provisório.
 CASES: dict[str, tuple[str, Callable[[ObservedIdentityEngine], dict[str, object]], bool]] = {
     "E01": ("Reentrada em outra porta", _reentry, False),
     "E02": ("Caminho rápido com lease ativa", _fast_path, False),
@@ -128,7 +132,9 @@ CASES: dict[str, tuple[str, Callable[[ObservedIdentityEngine], dict[str, object]
     "E07": ("Retorno à porta habitual com clone ativo", _return_to_habitual_port, False),
     "E08": ("Mudança a partir da porta habitual", _move_from_habitual_port, False),
     "E09": ("Mudança aprovada pelo operador", _approved_move, False),
-    "E10": ("Duplicidade na porta antiga, com hábito recente na nova", _recent_history, True),
+    "E10": ("Retorno à porta antiga depois de o clone ficar 15 dias na nova", _long_stay, False),
+    "E11": ("Clone na porta antiga, mudança liberada por prazo", _long_stay, True),
+    "E12": ("Clone na porta antiga, mudança aprovada pelo operador", partial(_long_stay, approved=True), True),
 }
 
 

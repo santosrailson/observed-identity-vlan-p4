@@ -172,16 +172,16 @@
 
   \vspace{5mm}
   \begin{columns}[T,totalwidth=\textwidth]
-    \column{0.31\textwidth}\numero{verde}{2,56 ms}{do pedido até o aviso}
-    \column{0.31\textwidth}\numero{verde}{10,36 ms}{da aprovação até o acesso}
-    \column{0.34\textwidth}\numero{laranja}{0 de 9.404}{sondas aceitas antes da aprovação}
+    \column{0.31\textwidth}\numero{verde}{2,06 ms}{do pedido até o aviso}
+    \column{0.31\textwidth}\numero{verde}{8,18 ms}{da aprovação até o acesso}
+    \column{0.34\textwidth}\numero{laranja}{0 de 9.406}{sondas aceitas antes da aprovação}
   \end{columns}
   \fonte{Medianas de 30 repetições no BMv2.}
 \end{frame}
 
 % ---------------------------------------------------------------- histórico
 \begin{frame}{O histórico mostra a porta habitual}
-  A controladora registra as conexões e aprende a porta habitual sozinha.
+  A controladora registra as conexões e aprende sozinha as portas de cada dispositivo.
   \vspace{2mm}
 
   \renewcommand{\arraystretch}{1.4}
@@ -190,17 +190,18 @@
     Situação & \textbf{Decisão} \\
     \midrule
     Dispositivo em porta incomum & acesso só aos destinos essenciais, com alerta \\
-    Mesmo dispositivo em duas portas & a habitual mantém o acesso, e a outra é recusada \\
-    Legítimo volta depois do clone & o legítimo recupera o acesso, e o clone o perde \\
-    Histórico não decide & as duas portas ficam bloqueadas até a revisão \\
+    Mesmo dispositivo em duas portas & a de entrada mais antiga fica com o acesso \\
+    Legítimo volta depois do clone & recupera o acesso, mesmo com menos tempo que o clone \\
+    Nenhuma porta com cinco minutos & as duas ficam bloqueadas até a revisão \\
     \bottomrule
   \end{tabularx}
 
-  \vspace{4mm}
-  {\small \begin{itemize}\setlength{\itemsep}{1.2mm}
+  \vspace{2mm}
+  {\small \begin{itemize}\setlength{\itemsep}{0.4mm}
     \item O acesso fica completo com a aprovação do operador ou depois de um dia sem conflito.
-    \item O tempo de conexão perde metade do peso a cada sete dias.
-    \item Esses prazos são configuráveis e ainda não foram calibrados.
+    \item Se o histórico recente aponta a outra porta, a mais antiga recebe acesso provisório.
+    \item A aprovação do operador passa a preferência para a porta nova.
+    \item O histórico perde metade do peso em sete dias. Os prazos são configuráveis e não calibrados.
   \end{itemize}}
 \end{frame}
 
@@ -225,22 +226,22 @@
   \vspace{4mm}
   \begin{columns}[c,totalwidth=\textwidth]
     \column{0.37\textwidth}
-    \numero{verde}{0 de 9.508}{sondas aceitas na porta antiga}
+    \numero{verde}{0 de 9.424}{sondas aceitas na porta antiga}
     \vspace{5mm}
-    \numero{laranja}{7.351 de 7.351}{aceitas se a controladora ignora a queda do enlace (controle)}
+    \numero{laranja}{7.355 de 7.355}{aceitas se a controladora ignora a queda do enlace (controle)}
     \vspace{5mm}
-    \numero{azul}{8,49 ms}{até a porta nova funcionar}
+    \numero{azul}{7,24 ms}{até a porta nova funcionar}
     \column{0.60\textwidth}
     \centering{\small\bfseries Tempo até a retirada da \lease{} (ms)\par}
     \begin{tikzpicture}
-      \begin{axis}[xbar, width=0.80\linewidth, height=5.4cm, xmin=0, xmax=9.4, bar width=4.2mm,
+      \begin{axis}[xbar, width=0.78\linewidth, height=5.4cm, xmin=0, xmax=8.1, bar width=4.2mm,
         axis line style={draw=none}, tick style={draw=none}, xtick=\empty, y dir=reverse, ytick=data,
-        symbolic y coords={Expiração,Queda do enlace,Volta do legítimo,Revogação,{Clone, sem histórico}},
+        symbolic y coords={Queda do enlace,Expiração,Volta do legítimo,Revogação,{Clone, sem histórico}},
         yticklabel style={font=\small}, enlarge y limits=0.14, clip=false,
         nodes near coords, point meta=explicit symbolic, nodes near coords style={font=\small, text=azul, anchor=west}]
         \addplot[fill=verde, draw=none] coordinates {
-          (2.55,Expiração) [2,55] (2.67,Queda do enlace) [2,67] (4.75,Volta do legítimo) [4,75]
-          (5.80,Revogação) [5,80] (7.85,{Clone, sem histórico}) [7,85]};
+          (1.86,Queda do enlace) [1,86] (2.00,Expiração) [2,00] (3.36,Volta do legítimo) [3,36]
+          (4.17,Revogação) [4,17] (6.40,{Clone, sem histórico}) [6,40]};
       \end{axis}
     \end{tikzpicture}
   \end{columns}
@@ -256,11 +257,11 @@
     & {\color{verde}\bfseries Proposta} & {\color{roxo}\bfseries MAB com \textit{profiling}} & {\color{laranja}\bfseries 802.1X/RADIUS} \\
     \midrule
     Exige do dispositivo & nada & nada & suplicante e credencial \\
-    Acesso na porta nova & 8,49 ms & 10,70 ms & 22,07 ms \\
+    Acesso na porta nova & 7,24 ms & 8,58 ms & 16,55 ms \\
     Mensagens trocadas & 0 & 2 & 28 \\
     Clone simultâneo & recusado & depende do ajuste & recusado \\
     Clone sequencial & acesso limitado & acesso completo & recusado \\
-    Revogação & 5,80 ms & 2,14 ms & 2,59 ms \\
+    Revogação & 4,17 ms & 1,61 ms & 1,91 ms \\
     \bottomrule
   \end{tabularx}
 
@@ -337,14 +338,14 @@
   \resultado{laranja}{802.1X}{recusa o clone}{ele não tem a credencial}
 
   \vspace{2.5mm}
-  \raggedright{\small Sem porta habitual, ou depois do prazo de um dia, o clone recebe acesso completo na proposta.\par}
+  \raggedright{\small Sem porta habitual ou após o prazo de um dia, o clone recebe acesso completo, até o legítimo voltar.\par}
   \fonte{30 repetições por caso no BMv2. O eixo do tempo é ilustrativo.}
 \end{frame}
 
 % ---------------------------------------------------------------- limites
 \begin{frame}{O que ainda limita os resultados}
-  \begin{itemize}\setlength{\itemsep}{3.6mm}
-    \item \textbf{Identidade:} o histórico mostra o hábito do dispositivo e não prova a identidade. Se um clone for aprovado antes do legítimo, ele passa a ser o perfil de confiança.
+  \begin{itemize}\setlength{\itemsep}{1.8mm}
+    \item \textbf{Identidade:} o histórico mostra o hábito do dispositivo e não prova a identidade. Se um clone for aprovado antes do legítimo, ele passa a ser o perfil de confiança. Em uma mudança não aprovada, um clone na porta antiga tira o acesso do legítimo.
     \item \textbf{Coleta:} um dispositivo com IP manual não envia o pedido DHCP e não é admitido. Uma reserva no servidor DHCP mantém o endereço fixo.
     \item \textbf{Porta com \textit{hub}:} a saída de um dispositivo não derruba o enlace, e a \lease{} dele continua ativa.
     \item \textbf{Teste:} um \sw{} de software, um dispositivo por vez e pedidos DHCP sintéticos. Não houve teste em uma rede de campus.

@@ -20,12 +20,13 @@ Casos:
 * C06 clone simultâneo antes de haver histórico suficiente
 * C07 mudança a partir da porta habitual, liberada pelo operador
 * C08 a mesma mudança, liberada ao fim do período provisório
-* C09 clone na porta antiga, com histórico recente na porta nova
+* C09 retorno à porta antiga depois de o clone ficar mais tempo na porta nova
 * C10 primeiro acesso de um dispositivo desconhecido, aprovado pelo operador
 * C11 rajada de solicitações DHCP com MACs aleatórios em outra porta
 * C12 clone que copia só o MAC, com o dispositivo legítimo ausente
+* C13 clone na porta antiga, depois de o operador aprovar a mudança
 
-Em C04, C05, C07, C08 e C09, o histórico é criado com uma conexão anterior de
+Em C04, C05, C07, C08, C09 e C13, o histórico é criado com uma conexão anterior de
 verdade na porta 1. O tempo mínimo de histórico, o período provisório e a
 meia-vida são reduzidos para caber no teste. O acesso provisório é verificado
 com sondas para um destino essencial e para outro destino da mesma VLAN.
@@ -68,11 +69,11 @@ MINIMUM_HISTORY_MS = 300
 HABIT_S = 0.4
 # Período provisório em C08 (um dia por padrão).
 PROBATION_MS = 200
-# C09: a porta antiga soma o dobro do tempo da nova, mas o peso do tempo cai
-# pela metade a cada HALF_LIFE_MS (sete dias por padrão).
-RECENT = {"minimum_history_ms": 100, "probation_ms": 50, "half_life_ms": 150}
-OLD_HABIT_S, RECENT_HABIT_S = 1.0, 0.5
-NEW_OTHER = NEW_PORT + OTHER_SERIES
+# C09: o clone fica na porta nova além do período provisório, e a meia-vida
+# curta (sete dias por padrão) faz o histórico recente apontar para ele.
+LONG_STAY = {"minimum_history_ms": 100, "probation_ms": 600, "half_life_ms": 150}
+OLD_HABIT_S, CLONE_STAY_S = 1.0, 1.2
+NEW_OTHER, OLD_OTHER = NEW_PORT + OTHER_SERIES, OLD_PORT + OTHER_SERIES
 # C11: solicitações enviadas, uma por milissegundo, cada uma com um MAC.
 FLOOD = 1_000
 
@@ -287,14 +288,58 @@ def _provisional_result(
     }
 
 
-def case_recent_history(controller: Controller) -> dict[str, object]:
-    controller.call("reset", **RECENT)
+def case_long_stay(controller: Controller) -> dict[str, object]:
+    controller.call("reset", **LONG_STAY)
     controller.connect(OLD_PORT)
     time.sleep(OLD_HABIT_S)
     _unplug(controller)
-    set_link(OLD_PORT, True)
+    clone = controller.connect(NEW_PORT)
+    released = controller.wait_event("promotion")
+    time.sleep(max(0.0, CLONE_STAY_S - LONG_STAY["probation_ms"] / 1000))
+    with Probes((OLD_PORT, NEW_PORT), (OLD_PORT, NEW_PORT)) as probes:
+        time.sleep(SETTLE_S)
+        set_link(OLD_PORT, True)
+        returned = controller.connect(OLD_PORT)
+        return_ns = returned["sent_ns"]
+        time.sleep(WINDOW_S)
+        end_ns = time.monotonic_ns()
+        # O clone insiste na porta 4 e continua recusado.
+        insisted = controller.connect(NEW_PORT)
+    first_ms = probes.first_delivery_ms(OLD_PORT, return_ns)
+    essential, sent = _accepted_between(probes, OLD_PORT, return_ns + int(first_ms * 1e6) + 5_000_000, end_ns)
+    blocked = sum(moment >= return_ns for moment in probes.sent[OLD_OTHER])
+    return {
+        "retirada_ms": (returned["denied_ns"] - return_ns) / 1e6,
+        "recusa_do_clone_apos_retorno_ms": max(probes.refusal_ms(NEW_PORT, return_ns), probes.refusal_ms(NEW_OTHER, return_ns)),
+        "readmissao_do_legitimo_ms": first_ms,
+        "liberacao_do_clone_confirmada": bool(released),
+        "sondas_do_clone_aceitas_no_outro_destino": len(probes.received[NEW_OTHER]),
+        "acesso_no_retorno": returned["access"],
+        "historico_do_retorno": returned["history"],
+        "clone_aceito_apos_retorno": insisted["accepted"],
+        "sondas_aceitas_no_outro_destino_antes": len(probes.received[OLD_OTHER]),
+        "sondas_enviadas_ao_outro_destino_antes": blocked,
+        "sondas_aceitas_do_legitimo": essential,
+        "sondas_enviadas_pelo_legitimo": sent,
+        "passou": clone["accepted"]
+        and bool(probes.received[NEW_OTHER])
+        and returned["accepted"]
+        and returned["access"] == "provisional"
+        and returned["history"] == ["clone_refused", "provisional_access"]
+        and not probes.received[OLD_OTHER]
+        and blocked >= MIN_REFUSED
+        and essential > 0.95 * sent
+        and not insisted["accepted"],
+    }
+
+
+def case_clone_after_approval(controller: Controller) -> dict[str, object]:
+    _prepare_with_history(controller)
+    _unplug(controller)
     moved = controller.connect(NEW_PORT)
-    time.sleep(RECENT_HABIT_S)
+    controller.call("approve", tag=moved["tag"])
+    time.sleep(HABIT_S)
+    set_link(OLD_PORT, True)
     with Probes((OLD_PORT, NEW_PORT)) as probes:
         time.sleep(SETTLE_S)
         event = controller.connect(OLD_PORT)
@@ -519,6 +564,9 @@ def case_first_access(controller: Controller) -> dict[str, object]:
 
 def case_flood(controller: Controller) -> dict[str, object]:
     _prepare(controller)
+    # O limite do switch é compartilhado com os casos anteriores. Sem esta pausa,
+    # uma rajada recente deixaria passar menos solicitações.
+    time.sleep(REQUEST_BURST / REQUESTS_PER_SECOND)
     controller.call("events")
     rng = random.Random(time.monotonic_ns())
     sender = quadros.open_sender(f"p4h{NEW_PORT}")
@@ -723,10 +771,11 @@ CASES = {
     "C06": ("clone simultâneo, sem histórico suficiente", case_undecided),
     "C07": ("mudança da porta habitual, com aprovação", case_approved_move),
     "C08": ("mudança da porta habitual, com liberação por prazo", case_probation),
-    "C09": ("clone na porta antiga, com histórico recente na nova", case_recent_history),
+    "C09": ("retorno do legítimo depois de o clone ficar mais tempo", case_long_stay),
     "C10": ("primeiro acesso, com aprovação do operador", case_first_access),
     "C11": ("rajada de solicitações DHCP", case_flood),
     "C12": ("clone só do MAC", case_mac_only),
+    "C13": ("clone na porta antiga, depois de mudança aprovada", case_clone_after_approval),
     "R01": ("802.1X: mudança de porta", radius_move),
     "R03": ("802.1X: revogação", radius_revoke),
     "R04": ("802.1X: clone simultâneo sem credencial", radius_simultaneous),
@@ -789,7 +838,7 @@ def run(repetitions: int, seed: int, selected: tuple[str, ...]) -> dict[str, obj
         "historico_minimo_ms": MINIMUM_HISTORY_MS,
         "conexao_anterior_ms": HABIT_S * 1000,
         "periodo_provisorio_ms": PROBATION_MS,
-        "historico_recente": {**RECENT, "porta_antiga_ms": OLD_HABIT_S * 1000, "porta_nova_ms": RECENT_HABIT_S * 1000},
+        "permanencia_do_clone": {**LONG_STAY, "porta_antiga_ms": OLD_HABIT_S * 1000, "porta_nova_ms": CLONE_STAY_S * 1000},
         "casos": cases,
         "aprovado": all(bool(record["passou"]) for record in records),
         "registros": records,

@@ -55,8 +55,8 @@ para manter a visualização consistente mesmo sem esse canal.
 - Em uma porta ocupada, mova o cabo para outra porta livre ou desconecte-o.
   A movimentação legítima envia `link-down` antes da nova observação.
 - Conectar a mesma identidade em duas portas sem a desconexão anterior produz
-  a recusa da porta com menos histórico. Se o histórico não decidir, as duas
-  ficam bloqueadas. O registro aparece também em **Eventos**.
+  a recusa da porta de entrada mais recente. Se nenhuma delas tiver o tempo
+  mínimo de conexão, as duas ficam bloqueadas. O registro aparece também em **Eventos**.
 
 No simulador, uma lease criada por uma conexão física fica **vinculada ao
 enlace**: ela é exibida como `enlace ativo` e não desaparece pelo TTL de cinco

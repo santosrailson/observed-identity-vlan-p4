@@ -62,7 +62,7 @@
       provisional_access: "Acesso provisório em porta incomum",
       access_released: "Acesso completo liberado",
       port_change: "Mudança de porta correlacionada",
-      clone_refused: "Clone recusado pelo histórico",
+      clone_refused: "Duplicidade decidida pelo histórico",
       identity_collision: "Colisão de identidade contida",
       identity_collision_resolved: "Bloqueio resolvido pelo operador",
     };
@@ -85,7 +85,10 @@
     if (event.event_type === "clone_refused") {
       const times = event.connected_time_s || {};
       const place = (port) => `p${escapeHtml(port ?? "—")} (${escapeHtml(formatDuration(times[port]))} no histórico)`;
-      return `A porta habitual ${place(event.kept_port)} ficou com o acesso. A porta ${place(event.refused_port)} foi recusada e deve ser inspecionada.`;
+      if (event.decision === "oldest_port_restored") {
+        return `O dispositivo apareceu na porta mais antiga ${place(event.kept_port)}, que recebeu só os destinos essenciais. A porta ${place(event.refused_port)} perdeu o acesso. Inspecione as duas e libere a correta.`;
+      }
+      return `A porta mais antiga ${place(event.kept_port)} ficou com o acesso. A porta ${place(event.refused_port)} foi recusada e deve ser inspecionada.`;
     }
     if (event.event_type === "identity_collision") {
       return `Portas ${escapeHtml((event.ports || []).join(", ") || "—")} permaneceram bloqueadas até revisão humana.`;
@@ -253,7 +256,7 @@
       <td><span class="tag-cell" title="${escapeHtml(lease.fingerprint_tag)}">${escapeHtml(lease.fingerprint_tag_short)}</span></td>
       <td>${escapeHtml(formatDate(lease.connected_at_utc))}</td>
       <td><span class="ttl-pill">${escapeHtml(leaseValidity(lease))}</span></td>
-      <td>${lease.access === "provisional" ? `<span class="status-pill status-pill--suspended">${escapeHtml(leaseStateLabel(lease))}</span> <button class="row-action" type="button" data-approve-port="${escapeHtml(lease.fingerprint_tag)}">Liberar acesso</button>` : lease.state === "active" ? `<span class="status-pill status-pill--approved">${escapeHtml(leaseStateLabel(lease))}</span>` : `<span class="status-pill status-pill--suspended">${escapeHtml(leaseStateLabel(lease))}</span>`}</td>
+      <td>${lease.access === "provisional" ? `<span class="status-pill status-pill--suspended">${escapeHtml(leaseStateLabel(lease))}</span> <button class="row-action" type="button" data-approve-port="${escapeHtml(lease.fingerprint_tag)}">Liberar acesso</button>` : lease.state === "active" ? `<span class="status-pill status-pill--approved">${escapeHtml(leaseStateLabel(lease))}</span>${lease.yields_to ? ` <button class="row-action" type="button" title="Liberada por prazo. Enquanto não for confirmada, a porta p${escapeHtml(lease.yields_to)}, mais antiga, prevalece em uma duplicidade." data-approve-port="${escapeHtml(lease.fingerprint_tag)}">Confirmar porta</button>` : ""}` : `<span class="status-pill status-pill--suspended">${escapeHtml(leaseStateLabel(lease))}</span>`}</td>
     </tr>`).join("") : emptyRow(7, "Nenhuma lease ativa no fast path.");
   }
 

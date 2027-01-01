@@ -792,8 +792,11 @@ class SQLiteIdentityStore:
 
     def load_port_time(
         self, *, weight: Callable[[float, float], float]
-    ) -> tuple[dict[tuple[str, int], float], dict[tuple[str, int], int]]:
-        """Histórico ponderado e tempo provisório, por dispositivo e porta."""
+    ) -> tuple[dict[tuple[str, int], float], dict[tuple[str, int], int], dict[tuple[str, int], int]]:
+        """Histórico ponderado, tempo provisório e tempo liberado, por porta.
+
+        O tempo liberado não tem peso e segue a ordem da primeira entrada.
+        """
 
         rows = self._read(
             lambda connection: list(
@@ -802,6 +805,7 @@ class SQLiteIdentityStore:
                     SELECT fingerprint_tag, ingress_port, duration_ns, disconnected_at_utc, counts_as
                     FROM device_connections
                     WHERE duration_ns IS NOT NULL AND counts_as <> 'none'
+                    ORDER BY connection_seq
                     """
                 )
             )
@@ -809,14 +813,17 @@ class SQLiteIdentityStore:
         now = datetime.now(timezone.utc)
         habit: dict[tuple[str, int], float] = {}
         probation: dict[tuple[str, int], int] = {}
+        entries: dict[tuple[str, int], int] = {}
         for row in rows:
             place = (str(row["fingerprint_tag"]), int(row["ingress_port"]))
+            entries.setdefault(place, 0)
             if row["counts_as"] == "probation":
                 probation[place] = probation.get(place, 0) + int(row["duration_ns"])
             else:
                 age = (now - datetime.fromisoformat(str(row["disconnected_at_utc"]))).total_seconds() * 1e9
                 habit[place] = habit.get(place, 0.0) + weight(int(row["duration_ns"]), age)
-        return habit, probation
+                entries[place] += int(row["duration_ns"])
+        return habit, probation, entries
 
     def load_connections(self, *, limit: int) -> list[dict[str, object]]:
         """As últimas conexões, da mais antiga para a mais recente."""
