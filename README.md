@@ -15,7 +15,7 @@ dispositivo, ela instala no *switch* uma autorização temporária, a *lease*:
 
 Quando a *lease* deixa de valer, a controladora retira a entrada do *switch*.
 Isso acontece na queda do enlace, na expiração, na revogação e quando a porta
-perde a disputa com a porta habitual do dispositivo.
+perde a disputa com a porta mais antiga do dispositivo.
 
 ### Primeiro acesso
 
@@ -44,13 +44,19 @@ operador precise defini-la:
 | Situação | Decisão |
 | --- | --- |
 | O dispositivo tem porta habitual e aparece em outra | acesso provisório, só aos destinos essenciais, com alerta ao operador |
-| Ele aparece em duas portas, e a ativa é a habitual | ela mantém o acesso e a porta nova é recusada |
-| O clone entrou primeiro e o dispositivo volta à porta habitual | a porta habitual recebe o acesso e o clone o perde |
-| O histórico não decide | as duas portas ficam bloqueadas até a revisão do operador |
+| Ele aparece em duas portas ao mesmo tempo | a porta de entrada mais antiga fica com o acesso, e a outra é recusada |
+| O clone entrou na ausência do dispositivo, que depois volta à porta antiga | o dispositivo recupera o acesso e o clone o perde, mesmo que tenha ficado mais tempo |
+| A porta antiga vence, mas o histórico recente aponta a outra | o acesso na porta antiga é provisório até a aprovação ou o fim do prazo |
+| Nenhuma das portas soma cinco minutos de conexão | as duas ficam bloqueadas até a revisão do operador |
 
 Uma porta é habitual quando soma pelo menos cinco minutos de conexão e o dobro
 do tempo da outra. As conexões recentes pesam mais, já que o tempo perde metade
 do peso a cada sete dias.
+
+A porta mais antiga é a da primeira entrada, entre as que já somam cinco minutos
+com acesso completo. Uma mudança liberada só por prazo não altera essa ordem.
+Quando o operador aprova a porta nova ou a confirma depois do prazo, o histórico
+das outras portas é encerrado, e ela passa a ter a preferência.
 
 O acesso provisório vira completo quando o operador aprova a mudança ou depois
 de um dia de conexão sem conflito. Os destinos essenciais ficam em
@@ -74,20 +80,21 @@ completas estão em [`resultados/`](resultados/README.md), e os códigos dos cas
 | --- | --- |
 | Os quadros autorizados chegam? | 5 entregas esperadas, 30/30 em cada uma |
 | Os quadros proibidos vazam? | 6 casos, 0/30 em cada um |
-| Em quanto tempo o operador é avisado de um dispositivo desconhecido? | mediana de 2,56 ms após o pedido DHCP |
-| Em quanto tempo o primeiro acesso começa? | mediana de 10,36 ms após a aprovação, sem acesso antes dela (0 de 9.404 sondas) |
-| Uma rajada de 1.000 pedidos DHCP sobrecarrega a controladora? | chegam 14 ou 15 pedidos, e o dispositivo já conectado não perde sondas |
-| Depois da mudança de porta, a porta antiga ainda aceita quadros? | 0 de 9.508 sondas |
-| E se a controladora ignorar a queda do enlace? | 7.351 de 7.351 sondas aceitas |
-| Em quanto tempo a autorização sai do *switch*? | medianas de 2,55 a 7,85 ms, conforme o evento |
-| Em quanto tempo a porta nova funciona? | mediana de 8,49 ms após o pedido DHCP |
-| O clone simultâneo recebe acesso? | não, 0 sondas aceitas, e o legítimo mantém o acesso (7.731 de 7.731 sondas) |
+| Em quanto tempo o operador é avisado de um dispositivo desconhecido? | mediana de 2,06 ms após o pedido DHCP |
+| Em quanto tempo o primeiro acesso começa? | mediana de 8,18 ms após a aprovação, sem acesso antes dela (0 de 9.406 sondas) |
+| Uma rajada de 1.000 pedidos DHCP sobrecarrega a controladora? | chegam 15 pedidos, e o dispositivo já conectado não perde sondas |
+| Depois da mudança de porta, a porta antiga ainda aceita quadros? | 0 de 9.424 sondas |
+| E se a controladora ignorar a queda do enlace? | 7.355 de 7.355 sondas aceitas |
+| Em quanto tempo a autorização sai do *switch*? | medianas de 1,86 a 6,40 ms, conforme o evento |
+| Em quanto tempo a porta nova funciona? | mediana de 7,24 ms após o pedido DHCP |
+| O clone simultâneo recebe acesso? | não, 0 sondas aceitas, e o legítimo mantém o acesso (7.788 de 7.788 sondas) |
 | E um clone que copia só o MAC? | é recusado, 30/30 |
 | E se ainda não houver histórico suficiente? | o clone é recusado, mas o legítimo também é bloqueado |
 | O clone sequencial recebe acesso? | **sim, 30/30**, mas só ao destino essencial, até o legítimo voltar à porta habitual |
-| O acesso provisório alcança outro destino da VLAN? | 0 de 8.038 sondas antes da aprovação e 0 de 6.057 antes do prazo |
-| Em quanto tempo o acesso completo começa? | medianas de 5,48 ms após a aprovação e 5,96 ms após o prazo |
-| Depois de uma mudança, um clone na porta antiga é favorecido? | não, se o histórico recente já for da porta nova (7.708 de 7.708 sondas do legítimo) |
+| O acesso provisório alcança outro destino da VLAN? | 0 de 8.000 sondas antes da aprovação e 0 de 6.048 antes do prazo |
+| Em quanto tempo o acesso completo começa? | medianas de 4,50 ms após a aprovação e 4,86 ms após o prazo |
+| E se o clone ficar mais tempo conectado do que o legítimo? | na volta à porta antiga, o legítimo recupera o acesso ao destino essencial (mediana de 9,08 ms), e o clone é recusado, 30/30 |
+| Depois de uma mudança aprovada, um clone na porta antiga recebe acesso? | não, 0 sondas aceitas, e o legítimo mantém o acesso (7.792 de 7.792 sondas) |
 
 ![Tempo até a retirada da lease, um ponto por repetição](resultados/figuras/retirada_da_lease.png)
 
@@ -114,7 +121,7 @@ recusar a porta nova.
 | Clone simultâneo | recusado pelo histórico, e o legítimo mantém o acesso | sessão movida: **clone com acesso completo**, legítimo sem acesso; porta nova recusada: clone recusado | recusado, e o legítimo mantém o acesso |
 | Clone sequencial | **aceito, 30/30**, só no destino essencial, até o legítimo voltar | **aceito, 30/30, com acesso completo**; o legítimo fica sem acesso ou o perde quando o clone insiste | recusado, 30/30 |
 | Clone só do MAC | recusado, 30/30 | recusado, 30/30 | não avaliado |
-| Revogação | mediana de 5,80 ms, com a gravação em disco | mediana de 2,14 ms | mediana de 2,59 ms |
+| Revogação | mediana de 4,17 ms, com a gravação em disco | mediana de 1,61 ms | mediana de 1,91 ms |
 
 ![Tempos medidos nos três cenários](resultados/figuras/comparacao.png)
 
@@ -133,7 +140,7 @@ Os testes e o modelo de eventos exigem Python 3.10 ou superior:
 python3 -m pip install -r requirements.txt
 python3 -m unittest discover -s tests -t .
 
-python3 -m avaliacao.eventos      # casos E01 a E10
+python3 -m avaliacao.eventos      # casos E01 a E12
 python3 -m avaliacao.relatorio    # tabelas e gráficos em resultados/
 ```
 
@@ -188,7 +195,7 @@ eventos mostra o registro de conexões.
 2. [`motor.py`](controladora/motor.py) decide. A admissão exige o MAC e pelo
    menos dois dos outros três sinais, com pontuação mínima de 0,80. O perfil
    de tráfego ainda não é coletado, por isso a coleta exige os outros três. Se
-   houver duplicidade, o histórico de conexões escolhe a porta. Em uma porta
+   houver duplicidade, a porta de entrada mais antiga prevalece. Em uma porta
    incomum, a *lease* é provisória.
 3. [`plano_vlan.py`](controladora/plano_vlan.py) calcula as entradas que as
    *leases* atuais exigem.
@@ -212,13 +219,19 @@ cada execução.
 
 - **Clone sequencial.** Quem copia o MAC e o pedido DHCP e espera a queda do enlace é
   tratado como uma mudança legítima de porta. O acesso provisório limita o
-  alcance, mas um clone conectado durante todo o prazo também é liberado.
+  alcance, mas um clone conectado durante todo o prazo também é liberado, até o
+  dispositivo legítimo voltar à porta antiga.
 - **O histórico mostra hábito, não identidade.** Sem porta habitual, o
-  dispositivo e o seu clone recebem acesso completo. Depois de uma mudança
-  liberada por prazo, a porta antiga continua favorecida por alguns dias.
+  dispositivo e o seu clone recebem acesso completo.
+- **Mudança sem aprovação.** Enquanto o operador não confirma a porta nova, um
+  clone na porta antiga tira o acesso do dispositivo legítimo e alcança os
+  destinos essenciais e, depois de um dia, os demais. A controladora não
+  distingue esse caso da volta do legítimo, por isso alerta o operador.
+- **Reinício da controladora.** Uma conexão aberta durante a parada não soma
+  tempo ao histórico.
 - **Mudança legítima.** O dispositivo que muda de porta também passa pelo acesso
   provisório, a menos que o operador aprove a mudança.
-- **Bloqueio sem histórico.** Quando o histórico não decide, o dispositivo
+- **Bloqueio sem histórico.** Se nenhuma porta soma o tempo mínimo, o dispositivo
   legítimo também perde o acesso até a revisão do operador.
 - **Só DHCPv4.** Um dispositivo com IP configurado manualmente não envia o pedido
   e não é admitido por este caminho. Uma reserva no servidor DHCP mantém o

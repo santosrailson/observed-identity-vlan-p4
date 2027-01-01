@@ -94,17 +94,58 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(self.engine.port_time_ns(tag, 3, HOUR + MINUTE), 0)
         self.assertFalse(self.engine.observe(self.observation, port=3, now_ns=HOUR + MINUTE + 1)["accepted"])
 
-    def test_history_without_a_clear_winner_locks_both_ports(self) -> None:
-        """As duas portas têm histórico parecido: nenhuma é favorecida."""
+    def test_oldest_port_wins_with_provisional_access_when_the_history_is_unclear(self) -> None:
+        """As duas portas têm histórico parecido: a de entrada mais antiga prevalece."""
 
         engine = self.new_engine(probation_ns=MINUTE)
         engine.observe(self.observation, port=1, now_ns=0, lease_ttl_ns=2 * HOUR)
         engine.link_down(1, now_ns=HOUR)
         engine.observe(self.observation, port=3, now_ns=HOUR + 1, lease_ttl_ns=2 * HOUR)
         result = engine.observe(self.observation, port=1, now_ns=HOUR + 40 * MINUTE)
-        self.assertFalse(result["accepted"])
-        self.assertEqual(result["blocked_ports"], [1, 3])
-        self.assertEqual(engine.lease_report(), [])
+        self.assertEqual((result["accepted"], result["access"]), (True, "provisional"))
+        self.assertEqual(result["history_events"][0]["decision"], "oldest_port_restored")
+        self.assertEqual(engine.active_ports(self.profile.fingerprint_tag), [1])
+
+    def test_long_staying_clone_never_beats_the_oldest_port(self) -> None:
+        """O legítimo sai, o clone fica semanas na porta 3 e o legítimo volta."""
+
+        day = 24 * HOUR
+        tag = self.profile.fingerprint_tag
+        for stay, access in ((1, "full"), (7, "provisional"), (30, "provisional"), (400, "provisional")):
+            with self.subTest(stay):
+                engine = self.new_engine()
+                engine.observe(self.observation, port=1, now_ns=0, link_bound=True)
+                engine.link_down(1, now_ns=30 * day)
+                engine.observe(self.observation, port=3, now_ns=30 * day, link_bound=True)
+                now = (30 + stay) * day
+                returned = engine.observe(self.observation, port=1, now_ns=now, link_bound=True)
+                self.assertEqual((returned["accepted"], returned["access"]), (True, access))
+                self.assertEqual(engine.active_ports(tag), [1])
+                # O clone insiste e continua recusado.
+                self.assertFalse(engine.observe(self.observation, port=3, now_ns=now + MINUTE)["accepted"])
+                self.assertEqual(engine.active_ports(tag), [1])
+                # Reconectar o cabo não encerra o período provisório.
+                engine.link_down(1, now_ns=now + HOUR)
+                again = engine.observe(self.observation, port=1, now_ns=now + HOUR, link_bound=True)
+                self.assertEqual(again["access"], access)
+
+    def test_operator_confirms_a_port_released_by_the_deadline(self) -> None:
+        engine = self.new_engine(probation_ns=MINUTE)
+        self.move(engine)
+        tag = self.profile.fingerprint_tag
+        lease = engine.lease_report(now_ns=5 * HOUR)[0]
+        self.assertEqual((lease["port"], lease["access"], lease["yields_to"]), (3, "full", 1))
+        engine.approve_port(tag, 5 * HOUR)
+        self.assertIsNone(engine.lease_report()[0]["yields_to"])
+        self.assertFalse(engine.observe(self.observation, port=1, now_ns=6 * HOUR)["accepted"])
+        self.assertEqual(engine.active_ports(tag), [3])
+
+    def test_port_used_for_less_than_the_minimum_is_not_the_oldest(self) -> None:
+        self.engine.observe(self.observation, port=1, now_ns=0)
+        self.engine.link_down(1, now_ns=MINIMUM_HISTORY_NS // 2)
+        self.engine.observe(self.observation, port=3, now_ns=HOUR, lease_ttl_ns=100 * HOUR)
+        self.assertFalse(self.engine.observe(self.observation, port=1, now_ns=3 * HOUR)["accepted"])
+        self.assertEqual(self.engine.active_ports(self.profile.fingerprint_tag), [3])
 
     def new_engine(self, **options: object) -> ObservedIdentityEngine:
         return ObservedIdentityEngine(profiles_from_devices(self.devices.values()), **options)
@@ -185,9 +226,11 @@ class EngineTests(unittest.TestCase):
         engine.observe(self.observation, port=1, now_ns=0, lease_ttl_ns=20 * HOUR)
         engine.link_down(1, now_ns=10 * HOUR)
         engine.observe(self.observation, port=3, now_ns=10 * HOUR, lease_ttl_ns=20 * HOUR)
-        clone = engine.observe(self.observation, port=1, now_ns=13 * HOUR)
-        self.assertEqual(clone["failure_reason"], "clone_refused_by_port_history")
-        self.assertEqual(engine.active_ports(self.profile.fingerprint_tag), [3])
+        tag = self.profile.fingerprint_tag
+        engine.lease_report(now_ns=13 * HOUR)
+        self.assertGreater(engine.port_time_ns(tag, 3, 13 * HOUR), 2 * engine.port_time_ns(tag, 1, 13 * HOUR))
+        # O histórico recente não tira a vez da porta antiga, mas limita o acesso.
+        self.assertEqual(engine.observe(self.observation, port=1, now_ns=13 * HOUR)["access"], "provisional")
 
     def test_half_life_is_exact(self) -> None:
         engine = self.new_engine(half_life_ns=HOUR)

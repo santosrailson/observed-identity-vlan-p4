@@ -167,6 +167,21 @@ class EnforcerTests(unittest.TestCase):
             self.assertAlmostEqual(again.port_time_ns(self.tag, 4, self.now) / HOUR, 1, places=2)
             self.assertEqual(again.observe(self.observation, 4, self.now)["access"], "full")
 
+    def test_oldest_port_survives_a_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteIdentityStore(Path(directory) / "inventario.sqlite3")
+            enforcer = LeaseEnforcer(new_engine(identity_store=store), MemorySwitch(), TOPOLOGY, clock=lambda: self.now)
+            self.move(enforcer)
+            self.now += 48 * HOUR
+            enforcer.expire()
+            enforcer.link_down(4)
+
+            restarted = ObservedIdentityEngine(identity_store=store)
+            restarted.observe(self.observation, 4, self.now, link_bound=True)
+            returned = restarted.observe(self.observation, 1, self.now + 1)
+            self.assertEqual((returned["accepted"], returned["access"]), (True, "provisional"))
+            self.assertEqual(returned["history_events"][0]["decision"], "oldest_port_restored")
+
     def test_inventory_from_the_previous_version_is_migrated(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "inventario.sqlite3"

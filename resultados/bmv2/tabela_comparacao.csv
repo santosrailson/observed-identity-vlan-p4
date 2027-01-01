@@ -1,15 +1,15 @@
 evento,cenario,caso,exige_no_dispositivo,mensagens_eapol,mensagens_radius,acoes_humanas,medida,mediana_ms,p95_ms,resultado,repeticoes
-Reentrada,Identidade observada,C01,nada,0,0,0,readmissão,"8,49","9,43",Autorizado na porta nova,30
-Reentrada,MAB com profiling,M01,nada,0,2,0,readmissão,"10,70","12,36",Autorizado na porta nova,30
-Reentrada,802.1X/RADIUS,R01,suplicante e credencial,14,14,0,readmissão,"22,07","24,82",Autorizado na porta nova,30
+Reentrada,Identidade observada,C01,nada,0,0,0,readmissão,"7,24","8,47",Autorizado na porta nova,30
+Reentrada,MAB com profiling,M01,nada,0,2,0,readmissão,"8,58","11,80",Autorizado na porta nova,30
+Reentrada,802.1X/RADIUS,R01,suplicante e credencial,14,14,0,readmissão,"16,55","25,29",Autorizado na porta nova,30
 Clone simultâneo,Identidade observada,C04,nada,0,0,0,,,,Clone recusado; legítimo mantém o acesso,30
 Clone simultâneo,"MAB com profiling, sessão movida",M04,nada,0,2,0,,,,Clone aceito com acesso completo; legítimo perde o acesso,30
 Clone simultâneo,"MAB com profiling, porta nova recusada",M06,nada,0,0,0,,,,Clone recusado; legítimo mantém o acesso,30
 Clone simultâneo,802.1X/RADIUS,R04,suplicante e credencial,10,8,0,,,,Clone recusado; legítimo mantém o acesso,30
-Clone sequencial,Identidade observada,C05,nada,0,0,0,readmissão do legítimo,"11,82","14,09","Clone aceito só no destino essencial, até o legítimo voltar à porta habitual",30
-Clone sequencial,"MAB com profiling, sessão movida",M05,nada,0,2,0,readmissão do legítimo,"13,23","16,02","Clone aceito com acesso completo; legítimo volta, mas perde o acesso quando o clone insiste",30
+Clone sequencial,Identidade observada,C05,nada,0,0,0,readmissão do legítimo,"8,66","12,07","Clone aceito só no destino essencial, até o legítimo voltar à porta habitual",30
+Clone sequencial,"MAB com profiling, sessão movida",M05,nada,0,2,0,readmissão do legítimo,"10,56","13,51","Clone aceito com acesso completo; legítimo volta, mas perde o acesso quando o clone insiste",30
 Clone sequencial,"MAB com profiling, porta nova recusada",M07,nada,0,2,0,,,,Clone aceito com acesso completo; legítimo é recusado ao voltar,30
-Clone sequencial,802.1X/RADIUS,R05,suplicante e credencial,10,8,0,readmissão do legítimo,"19,83","23,07",Clone recusado; legítimo volta a ter acesso,30
-Revogação,Identidade observada,C03,nada,0,0,1,retirada,"5,80","6,67",Acesso retirado,30
-Revogação,MAB com profiling,M03,nada,0,2,1,retirada,"2,14","2,56",Acesso retirado,30
-Revogação,802.1X/RADIUS,R03,suplicante e credencial,0,4,1,retirada,"2,59","3,34",Acesso retirado,30
+Clone sequencial,802.1X/RADIUS,R05,suplicante e credencial,10,8,0,readmissão do legítimo,"15,83","20,80",Clone recusado; legítimo volta a ter acesso,30
+Revogação,Identidade observada,C03,nada,0,0,1,retirada,"4,17","5,05",Acesso retirado,30
+Revogação,MAB com profiling,M03,nada,0,2,1,retirada,"1,61","1,92",Acesso retirado,30
+Revogação,802.1X/RADIUS,R03,suplicante e credencial,0,4,1,retirada,"1,91","2,61",Acesso retirado,30

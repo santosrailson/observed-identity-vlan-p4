@@ -223,6 +223,7 @@ class ControllerService:
             "source_mac": str(lease["source_mac"]),
             "vlan": int(lease["vlan"]),
             "access": str(lease["access"]),
+            "yields_to": lease.get("yields_to"),
             "connected_at_utc": str(lease["connected_at_utc"]),
             "ttl_seconds": ttl_seconds,
             "state": "active" if link_bound or ttl_seconds > 0 else "expired",

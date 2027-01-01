@@ -364,10 +364,13 @@ class ObservedIdentityEngine:
         # vazio até o primeiro uso, pois o relógio monotônico muda no reinício.
         self._habit: dict[tuple[str, int], tuple[float, int | None]] = {}
         self._probation: dict[tuple[str, int], int] = {}
+        # Tempo já liberado por porta, na ordem da primeira entrada. Esse tempo
+        # não perde peso: serve para saber qual porta é a mais antiga.
+        self._entries: dict[tuple[str, int], int] = {}
         self._recent_connections: deque[dict[str, object]] = deque(maxlen=200)
         if identity_store is not None:
             identity_store.close_interrupted_connections()
-            habit, self._probation = identity_store.load_port_time(weight=self._weighted_ns)
+            habit, self._probation, self._entries = identity_store.load_port_time(weight=self._weighted_ns)
             self._habit = {place: (value, None) for place, value in habit.items()}
             self._recent_connections.extend(identity_store.load_connections(limit=200))
         # Um clone que insiste gera um único evento até a porta cair ou a
@@ -493,6 +496,7 @@ class ObservedIdentityEngine:
             "end_reason": None,
         }
         self._open_connections[key] = connection
+        self._entries.setdefault((str(lease["fingerprint_tag"]), key[0]), 0)
         self._recent_connections.append(connection)
         if self.identity_store is not None:
             store, opened = self.identity_store, dict(connection)
@@ -509,10 +513,13 @@ class ObservedIdentityEngine:
             # O tempo de um clone não vira hábito nem adianta a liberação.
             connection["counts_as"] = "none"
             self._probation.pop(place, None)
+            if not self._entries.get(place):
+                self._entries.pop(place, None)
         elif connection["counts_as"] == "probation":
             self._probation[place] = self._probation.get(place, 0) + duration_ns
         else:
             self._add_habit(place, self._weighted_ns(duration_ns), ended_ns)
+            self._entries[place] = self._entries.get(place, 0) + duration_ns
         if self.identity_store is not None:
             store, closed = self.identity_store, dict(connection)
             self._persist(lambda: store.close_connection(closed))
@@ -559,6 +566,9 @@ class ObservedIdentityEngine:
         """Tipo de acesso na porta e a porta habitual que justifica a restrição."""
 
         others = {place[1] for place in self._habit if place[0] == fingerprint_tag} - {port}
+        if (fingerprint_tag, port) in self._probation:
+            # Desconectar e voltar não encerra um período provisório em curso.
+            return PROVISIONAL, max(others, key=lambda other: self.port_time_ns(fingerprint_tag, other, now_ns), default=None)
         if not others:
             return FULL, None
         longest, habitual = max((self.port_time_ns(fingerprint_tag, other, now_ns), other) for other in others)
@@ -597,7 +607,11 @@ class ObservedIdentityEngine:
             # O operador confirmou a mudança: o hábito nas outras portas acabou.
             for place in [place for place in self._habit if place[0] == tag and place[1] != port]:
                 del self._habit[place]
-        self._add_habit((tag, port), self._weighted_ns(self._probation.pop((tag, port), 0)), now_ns)
+            for place in [place for place in self._entries if place[0] == tag and place[1] != port]:
+                del self._entries[place]
+        released_ns = self._probation.pop((tag, port), 0)
+        self._add_habit((tag, port), self._weighted_ns(released_ns), now_ns)
+        self._entries[(tag, port)] = self._entries.get((tag, port), 0) + released_ns
         connection["counts_as"] = "habit"
         self.leases[key]["access"] = FULL
         if self.identity_store is not None:
@@ -622,13 +636,36 @@ class ObservedIdentityEngine:
                 self._promote(key, now_ns, "probation_completed")
 
     def approve_port(self, fingerprint_tag: str, now_ns: int) -> dict[str, object]:
-        """O operador confirma que o dispositivo mudou mesmo de porta."""
+        """O operador confirma que o dispositivo mudou mesmo de porta.
+
+        Vale também para uma porta já liberada por prazo, que continua cedendo
+        à mais antiga até ser confirmada.
+        """
 
         self._expire(now_ns)
         for key, connection in self._open_connections.items():
-            if connection["fingerprint_tag"] == fingerprint_tag and connection["counts_as"] == "probation":
+            if connection["fingerprint_tag"] == fingerprint_tag and (
+                connection["counts_as"] == "probation" or self._yields_to(fingerprint_tag, key[0], now_ns) is not None
+            ):
                 return self._promote(key, now_ns, "operator_approval")
-        raise ValueError("o dispositivo não tem uma lease provisória ativa")
+        raise ValueError("o dispositivo não tem uma porta a confirmar")
+
+    def _oldest_port(self, fingerprint_tag: str, ports: Iterable[int], now_ns: int) -> int | None:
+        """Porta de entrada mais antiga entre as que já somam o tempo mínimo."""
+
+        candidates = set(ports)
+        for place, released_ns in self._entries.items():
+            if place[0] != fingerprint_tag or place[1] not in candidates:
+                continue
+            if released_ns + self._open_time_ns(place, "habit", now_ns) >= self.minimum_history_ns:
+                return place[1]
+        return None
+
+    def _yields_to(self, fingerprint_tag: str, port: int, now_ns: int) -> int | None:
+        """Porta mais antiga à qual ``port`` ainda cede em uma duplicidade."""
+
+        oldest = self._oldest_port(fingerprint_tag, [place[1] for place in self._entries if place[0] == fingerprint_tag], now_ns)
+        return None if oldest == port else oldest
 
     def _habitual_port(self, fingerprint_tag: str, ports: Iterable[int], now_ns: int) -> int | None:
         """Porta que o histórico favorece, ou ``None`` quando ele não decide."""
@@ -764,7 +801,15 @@ class ObservedIdentityEngine:
         if now_ns is not None:
             self._expire(now_ns)
         return sorted(
-            (self._copy(lease) for lease in self.leases.values()),
+            (
+                {
+                    **self._copy(lease),
+                    "yields_to": self._yields_to(str(lease["fingerprint_tag"]), int(lease["port"]), now_ns)
+                    if now_ns is not None and lease["access"] == FULL
+                    else None,
+                }
+                for lease in self.leases.values()
+            ),
             key=lambda lease: (int(lease["port"]), str(lease["source_mac"])),
         )
 
@@ -946,7 +991,7 @@ class ObservedIdentityEngine:
         kept_port: int,
         now_ns: int,
     ) -> dict[str, object]:
-        """Recusa a porta nova e mantém a conexão da porta habitual."""
+        """Recusa a porta nova e mantém a conexão da porta mais antiga."""
 
         event = self._clone_refused(
             fingerprint_tag=fingerprint_tag,
@@ -1048,17 +1093,20 @@ class ObservedIdentityEngine:
                 conflict=active_conflict,
             )
 
-        # Leases que perdem para a porta habitual, se a observação for aceita.
+        # Leases que perdem para a porta mais antiga, se a observação for aceita.
         displaced: list[dict[str, object]] = []
+        history_agrees = True
         if fingerprint_tag is not None:
             active_for_tag = self._active_leases(fingerprint_tag)
             other_tag_ports = [lease for lease in active_for_tag if int(lease["port"]) != port]
             if other_tag_ports:
-                habitual = self._habitual_port(fingerprint_tag, [port, *(int(item["port"]) for item in other_tag_ports)], now_ns)
-                if habitual == port:
+                ports = [port, *(int(item["port"]) for item in other_tag_ports)]
+                oldest = self._oldest_port(fingerprint_tag, ports, now_ns)
+                if oldest == port:
                     displaced = other_tag_ports
-                elif habitual is not None:
-                    return self._refuse_clone(fingerprint_tag, observed, match, port, habitual, now_ns)
+                    history_agrees = self._habitual_port(fingerprint_tag, ports, now_ns) == port
+                elif oldest is not None:
+                    return self._refuse_clone(fingerprint_tag, observed, match, port, oldest, now_ns)
             if other_tag_ports and not displaced:
                 return self._declare_conflict(
                     reason="duplicate_fingerprint_tag_active_on_multiple_ports",
@@ -1075,9 +1123,10 @@ class ObservedIdentityEngine:
         if other_mac_ports:
             # Só o MAC coincide: a porta nova pode ser recusada, nunca favorecida.
             owner = str(other_mac_ports[0]["fingerprint_tag"])
-            habitual = self._habitual_port(owner, [port, *(int(item["port"]) for item in other_mac_ports)], now_ns)
-            if habitual is not None and habitual != port:
-                return self._refuse_clone(owner, observed, match, port, habitual, now_ns)
+            ports = [port, *(int(item["port"]) for item in other_mac_ports)]
+            for kept in (self._oldest_port(owner, ports, now_ns), self._habitual_port(owner, ports, now_ns)):
+                if kept is not None and kept != port:
+                    return self._refuse_clone(owner, observed, match, port, kept, now_ns)
             return self._declare_conflict(
                 reason="duplicate_source_mac_active_on_multiple_ports",
                 fingerprint_tag=fingerprint_tag,
@@ -1105,7 +1154,7 @@ class ObservedIdentityEngine:
                 kept_port=port,
                 refused_port=int(item["port"]),
                 now_ns=now_ns,
-                decision="habitual_port_restored",
+                decision="habitual_port_restored" if history_agrees else "oldest_port_restored",
             )
             self._end_lease((int(item["port"]), str(item["source_mac"])), now_ns, "clone_refused")
             self._refused.add((fingerprint_tag, int(item["port"]), str(item["source_mac"])))
@@ -1121,6 +1170,10 @@ class ObservedIdentityEngine:
             access, habitual_port = str(existing_same_key["access"]), None
         else:
             access, habitual_port = self._access_for(fingerprint_tag, port, now_ns)
+        if not history_agrees:
+            # A porta mais antiga prevalece, mas o histórico recente aponta a
+            # outra. Até o operador decidir, só os destinos essenciais.
+            access, habitual_port = PROVISIONAL, int(displaced[0]["port"])
         retain_while_link_up = bool(link_bound) or bool(existing_same_key and existing_same_key.get("link_bound", False))
         lease = {
             "fingerprint_tag": fingerprint_tag,

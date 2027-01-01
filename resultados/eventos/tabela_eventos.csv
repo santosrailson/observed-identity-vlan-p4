@@ -8,4 +8,6 @@ E06,Duplicidade sem histórico suficiente,drop,,,identity_collision,0,30
 E07,Retorno à porta habitual com clone ativo,autoriza,1,full,provisional_access port_change clone_refused,0,30
 E08,Mudança a partir da porta habitual,autoriza,4,provisional,provisional_access port_change,0,30
 E09,Mudança aprovada pelo operador,autoriza,4,full,provisional_access port_change access_released,0,30
-E10,"Duplicidade na porta antiga, com hábito recente na nova",drop,4,full,provisional_access port_change access_released clone_refused,0,30
+E10,Retorno à porta antiga depois de o clone ficar 15 dias na nova,autoriza,1,provisional,provisional_access port_change access_released clone_refused provisional_access,0,30
+E11,"Clone na porta antiga, mudança liberada por prazo",autoriza,1,provisional,provisional_access port_change access_released clone_refused provisional_access,30,30
+E12,"Clone na porta antiga, mudança aprovada pelo operador",drop,4,full,provisional_access port_change access_released clone_refused,0,30

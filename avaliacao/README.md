@@ -5,7 +5,7 @@ os resultados estão em [`resultados/`](../resultados/README.md).
 
 | Letra | Onde o caso roda | Casos | O que verifica |
 | --- | --- | --- | --- |
-| **E** | modelo de eventos, só com o motor de identidade e um relógio virtual | E01 a E10 | a decisão do motor, sem medir tempo |
+| **E** | modelo de eventos, só com o motor de identidade e um relógio virtual | E01 a E12 | a decisão do motor, sem medir tempo |
 | **C** | *switch* BMv2, com a identidade observada | C00 a C12 | o que o *switch* aceita e em quanto tempo a autorização entra e sai |
 | **R** | *switch* BMv2, com 802.1X e FreeRADIUS | R01, R03, R04 e R05 | os mesmos eventos de C01, C03, C04 e C05, com credencial |
 | **M** | *switch* BMv2, com MAB e *profiling* | M01 e M03 a M08 | os mesmos eventos, com autorização pelo MAC e pelos sinais do DHCP |
@@ -29,10 +29,14 @@ que copia os sinais dele. A porta 1 é a antiga, e a porta 4, a nova.
 | E07 | o clone entrou na porta 4, e o legítimo volta à porta 1, que é a habitual | devolve o acesso ao legítimo e o retira do clone |
 | E08 | o dispositivo sai da porta habitual e aparece na porta 4 | autoriza com acesso provisório, só aos destinos essenciais |
 | E09 | o operador aprova a mudança do caso E08 | libera o acesso completo |
-| E10 | o hábito recente já é da porta 4, e um clone aparece na porta 1 | recusa o clone, mesmo com mais tempo total na porta 1 |
+| E10 | o clone fica 15 dias na porta 4, é liberado por prazo, e o legítimo volta à porta 1, a mais antiga | devolve o acesso à porta 1, só aos destinos essenciais, e o retira do clone |
+| E11 | o legítimo mudou para a porta 4, sem aprovação, e um clone aparece na porta 1 | a mesma decisão de E10, e o clone alcança os destinos essenciais (**falsa aceitação**, limite declarado) |
+| E12 | o operador aprovou a mudança para a porta 4, e um clone aparece na porta 1 | recusa o clone e mantém o legítimo |
 
 E01 e E05 têm os mesmos eventos. O motor não consegue distinguir uma mudança
-legítima de um clone sequencial, e é isso que os dois casos mostram.
+legítima de um clone sequencial, e é isso que os dois casos mostram. E10 e E11
+também têm os mesmos eventos: a porta mais antiga prevalece com acesso limitado,
+e só a aprovação do operador (E12) passa essa preferência para a porta nova.
 
 ## Identidade observada no BMv2 (C)
 
@@ -47,10 +51,11 @@ legítima de um clone sequencial, e é isso que os dois casos mostram.
 | C06 | clone simultâneo, sem histórico suficiente | as duas portas são bloqueadas |
 | C07 | mudança a partir da porta habitual, com aprovação do operador | acesso provisório até a aprovação |
 | C08 | mudança a partir da porta habitual, sem aprovação | acesso provisório até o fim do prazo |
-| C09 | clone na porta antiga, com histórico recente na nova | o clone é recusado |
+| C09 | o clone fica na porta 4 além do prazo, e o legítimo volta à porta 1 | o clone perde o acesso, e o legítimo volta só com os destinos essenciais |
 | C10 | primeiro acesso de um dispositivo desconhecido | fica sem acesso até a aprovação do operador |
 | C11 | uma porta envia 1.000 pedidos DHCP, cada um com um MAC | o *switch* limita os pedidos, e a espera para em oito |
 | C12 | o clone copia só o MAC | é recusado |
+| C13 | o operador aprovou a mudança para a porta 4, e um clone aparece na porta 1 | o clone é recusado |
 
 ## 802.1X com FreeRADIUS (R)
 

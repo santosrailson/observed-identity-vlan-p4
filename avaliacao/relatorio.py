@@ -253,7 +253,7 @@ def report(
 ) -> str:
     repetitions = functional["repeticoes"]
     cases = lifecycle["casos"]
-    recent = lifecycle["historico_recente"]
+    stay = lifecycle["permanencia_do_clone"]
     lifecycle_rows = []
     for case, data in cases.items():
         times = "; ".join(f"{name} {_interval(data[key])}" for key, name in MEASURES.items() if key in data)
@@ -284,11 +284,11 @@ def report(
         "entrada. *Recusa* e *readmissão* são vistas pelas sondas, enviadas a cada "
         f"{lifecycle['intervalo_entre_sondas_ms']:.0f} ms. *Conforme previsto* inclui a entrada do clone em C05 "
         "enquanto o legítimo está ausente, que é um limite declarado da proposta, e os clones aceitos pelo MAB. A admissão começa com um "
-        "DHCPDISCOVER enviado pelo dispositivo, coletado pelo switch. Em C04, C05, C07 e C08, uma conexão anterior de "
+        "DHCPDISCOVER enviado pelo dispositivo, coletado pelo switch. Em C04, C05, C07, C08 e C13, uma conexão anterior de "
         f"{lifecycle['conexao_anterior_ms']:.0f} ms forma o histórico, com tempo mínimo reduzido de cinco minutos para "
         f"{lifecycle['historico_minimo_ms']} ms. O acesso provisório é reduzido de um dia para {lifecycle['periodo_provisorio_ms']} ms em C08. "
-        f"Em C09, a porta antiga soma {recent['porta_antiga_ms']:.0f} ms e a nova, {recent['porta_nova_ms']:.0f} ms, com meia-vida de "
-        f"{recent['half_life_ms']} ms no lugar de sete dias. Conexões, eventos e revogações são gravados em SQLite.",
+        f"Em C09, o legítimo soma {stay['porta_antiga_ms']:.0f} ms na porta antiga e o clone fica cerca de {stay['porta_nova_ms']:.0f} ms na nova, "
+        f"com acesso provisório de {stay['probation_ms']} ms e meia-vida de {stay['half_life_ms']} ms no lugar de sete dias. Conexões, eventos e revogações são gravados em SQLite.",
         markdown(("Caso", "Evento", "Conforme previsto", "Tempos", "Sondas aceitas"), lifecycle_rows),
         f"Em C11, uma porta enviou {cases['C11']['solicitacoes_enviadas'][0]} solicitações DHCP, cada uma com um MAC, em cerca de um segundo. "
         f"O limite do switch deixou passar {_count(cases['C11']['solicitacoes_na_controladora'])}, e a lista de espera parou em "
